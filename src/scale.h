@@ -22,8 +22,8 @@
  * Siebträgers abgezogen – die Anzeige startet bei z. B. -520 g und zeigt nach
  * dem Auflegen des gefüllten Siebträgers direkt das Kaffeemehl.
  *
- * Ist die Erweiterung ausgeschaltet, wird Bluetooth gar nicht gestartet
- * (spart Speicher).
+ * Ist die Erweiterung (und die Maschinen-Anbindung) ausgeschaltet, wird
+ * Bluetooth gar nicht gestartet (spart Speicher).
  */
 #pragma once
 

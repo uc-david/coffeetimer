@@ -15,6 +15,7 @@
 
 #include "app.h"
 #include "battery.h"
+#include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
 #include "vibration.h"
@@ -74,7 +75,7 @@ void handleStatus() {
   JsonDocument doc;
   doc["running"] = s.timerRunning;
   doc["timerMs"] = s.timerMs;
-  doc["pumpOn"] = s.detector.pumpOn;
+  doc["pumpOn"] = s.pumpRunning;
   doc["uptimeMs"] = millis();
   doc["audioFrames"] = s.audioFrames;
 
@@ -183,6 +184,49 @@ void handleStatus() {
     o["name"] = String(f.name);
     o["addr"] = String(f.addr);
     o["rssi"] = f.rssi;
+  }
+
+  JsonObject ma = doc["machine"].to<JsonObject>();
+  {
+    const machine::Config mc = machine::config();
+    const machine::Status& m = s.machine;
+    ma["enabled"] = mc.enabled;
+    ma["shotSource"] = mc.shotSource;
+    ma["shotActive"] = s.shotFromMachine;
+    ma["hasToken"] = mc.token[0] != '\0';  // der Token selbst verlässt das Gerät nicht
+    ma["state"] = machine::stateText();
+    ma["connected"] = s.machineConnected;
+    ma["name"] = String(m.name);
+    ma["address"] = String(m.addr);
+    ma["model"] = String(m.model);
+    ma["mode"] = machine::modeText(m.mode);
+    ma["on"] = m.mode == machine::Mode::On;
+    if (!isnan(m.coffeeTemp)) ma["coffeeTemp"] = m.coffeeTemp;
+    if (!isnan(m.coffeeTarget)) ma["coffeeTarget"] = m.coffeeTarget;
+    if (!isnan(m.steamTemp)) ma["steamTemp"] = m.steamTemp;
+    if (!isnan(m.steamTarget)) ma["steamTarget"] = m.steamTarget;
+    if (m.steamEnabled >= 0) ma["steamOn"] = m.steamEnabled == 1;
+    if (m.waterOk >= 0) ma["waterOk"] = m.waterOk == 1;
+    ma["brewing"] = m.brewing;
+    ma["backflush"] = m.backflush;
+    if (!isnan(m.lastShotS)) ma["lastShotS"] = m.lastShotS;
+    if (m.standbyEnabled >= 0) {
+      ma["standbyEnabled"] = m.standbyEnabled == 1;
+      ma["standbyMinutes"] = m.standbyMinutes;
+      ma["standbyAfterBrew"] = m.standbyAfterBrew;
+    }
+    ma["result"] = machine::lastResult();
+    ma["readingToken"] = machine::readingToken();
+    ma["boundAddr"] = String(mc.boundAddr);
+    ma["boundName"] = String(mc.boundName);
+    ma["searching"] = machine::searching();
+    JsonArray mf = ma["found"].to<JsonArray>();
+    for (const machine::Found& f : machine::found()) {
+      JsonObject o = mf.add<JsonObject>();
+      o["name"] = String(f.name);
+      o["addr"] = String(f.addr);
+      o["rssi"] = f.rssi;
+    }
   }
 
   JsonObject cls = doc["classifier"].to<JsonObject>();
@@ -516,6 +560,85 @@ void begin() {
     if (!scale::connected()) return sendOk(false, "Waage nicht verbunden");
     scale::tare();
     sendOk(true, "Tariert");
+  });
+  // Kaffeemaschine: Einstellungen {"enabled", "shotSource", "token"}
+  server.on("/api/machine", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    machine::Config c = machine::config();
+    c.enabled = in["enabled"] | c.enabled;
+    c.shotSource = in["shotSource"] | c.shotSource;
+    if (in["token"].is<const char*>()) {  // nur übernehmen, wenn mitgeschickt
+      String t = in["token"].as<String>();
+      t.trim();
+      strlcpy(c.token, t.c_str(), sizeof(c.token));
+    }
+    machine::setConfig(c);
+    sendOk(true, !c.enabled ? "Maschine deaktiviert"
+                 : c.token[0] ? "Gespeichert – verbinde mit der Maschine …"
+                              : "Gespeichert – Token fehlt noch");
+  });
+  server.on("/api/machine/search", HTTP_POST, [] {
+    if (!machine::config().enabled) return sendOk(false, "Maschine zuerst einschalten");
+    machine::startSearch();
+    sendOk(true, "Suche läuft (ca. 5 s) …");
+  });
+  server.on("/api/machine/bind", HTTP_POST, [] {
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const char* addr = in["addr"] | "";
+    if (strlen(addr) < 11) return sendOk(false, "Ungültige Adresse");
+    machine::bind(addr, in["name"] | "");
+    sendOk(true, "Maschine gekoppelt");
+  });
+  server.on("/api/machine/unbind", HTTP_POST, [] {
+    machine::unbind();
+    sendOk(true, "Kopplung gelöst – erste passende Maschine wird verwendet");
+  });
+  server.on("/api/machine/read-token", HTTP_POST, [] {
+    if (!machine::config().enabled) return sendOk(false, "Maschine zuerst einschalten");
+    machine::readToken();
+    sendOk(true, "Token wird gelesen – Maschine muss im Pairing-Modus sein");
+  });
+  // Steuerung: {"on": bool} bzw. {"value": x} / {"level": n} / {"enabled", "minutes", "afterBrew"}
+  server.on("/api/machine/power", HTTP_POST, [] {
+    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    machine::setPower(in["on"] | false);
+    sendOk(true, "Befehl gesendet");
+  });
+  server.on("/api/machine/steam", HTTP_POST, [] {
+    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    machine::setSteam(in["on"] | false);
+    sendOk(true, "Befehl gesendet");
+  });
+  server.on("/api/machine/coffee-temp", HTTP_POST, [] {
+    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const float v = in["value"] | 0.0f;
+    if (v < machine::kCoffeeTempMin || v > machine::kCoffeeTempMax) return sendOk(false, "Temperatur 80–100 °C");
+    machine::setCoffeeTemp(v);
+    sendOk(true, "Befehl gesendet");
+  });
+  server.on("/api/machine/steam-level", HTTP_POST, [] {
+    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const int level = in["level"] | 0;
+    if (level < 1 || level > 3) return sendOk(false, "Dampfstufe 1–3");
+    machine::setSteamLevel(level);
+    sendOk(true, "Befehl gesendet");
+  });
+  server.on("/api/machine/standby", HTTP_POST, [] {
+    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    machine::setStandby(in["enabled"] | false, in["minutes"] | 30, in["afterBrew"] | true);
+    sendOk(true, "Befehl gesendet");
   });
   // Erkennungsquelle: Body {"mode": 0|1|2, "thresholdDb": x}
   server.on("/api/vibration", HTTP_POST, [] {

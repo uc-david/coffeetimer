@@ -13,6 +13,8 @@
 #include <atomic>
 #include <vector>
 
+#include "ble_bus.h"
+
 namespace {
 
 using Bytes = std::vector<uint8_t>;
@@ -490,6 +492,7 @@ void collectFound(NimBLEScanResults& results) {
 /// Sucht eine unterstützte Waage und verbindet sich. true = verbunden.
 bool findAndConnect() {
   state = scale::State::Scanning;
+  blebus::Guard lock;  // Suche und Verbindungsaufbau nicht parallel zur Maschine
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setActiveScan(true);  // Name steht oft erst in der Scan-Antwort
   scan->setInterval(100);
@@ -557,7 +560,6 @@ bool findAndConnect() {
 
 /// Waagen-Task: Verbindung halten, Befehle senden.
 void scaleTask(void*) {
-  bool bleStarted = false;
   for (;;) {
     if (!cfg.enabled) {
       disconnect();
@@ -566,13 +568,11 @@ void scaleTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
-    if (!bleStarted) {
-      NimBLEDevice::init("CoffeeTimer");
-      bleStarted = true;
-    }
+    blebus::init();
     // Vom Benutzer gestartete Suche (auch während einer Verbindung möglich)
     if (searchRequested.exchange(false)) {
       searchRunning = true;
+      blebus::Guard lock;
       NimBLEScan* scan = NimBLEDevice::getScan();
       scan->setActiveScan(true);
       scan->setInterval(100);

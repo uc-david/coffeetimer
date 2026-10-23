@@ -13,6 +13,7 @@
 #include "app.h"
 #include "battery.h"
 #include "datetime.h"
+#include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
 #include "vibration.h"
@@ -253,6 +254,43 @@ String formatSeconds(uint32_t ms) {
 // Screens
 // ---------------------------------------------------------------------------
 
+/// Temperatur mit einer Nachkommastelle, "–" wenn unbekannt.
+String formatTemp(float t) {
+  if (isnan(t)) return "–";
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%.1f", t);
+  return buf;
+}
+
+/// Zwei Zeilen zur Kaffeemaschine im Hauptbildschirm.
+void drawMachine() {
+  const machine::Status& m = snap.machine;
+  canvas.setTextDatum(textdatum_t::middle_center);
+  if (!snap.machineConnected) {
+    canvas.setFont(kFontSmall);
+    canvas.setTextColor(kColMuted);
+    String txt = String(m.name[0] ? m.name : "Maschine") + " " + machine::stateText();
+    canvas.drawString(txt, kW / 2, 182);
+    return;
+  }
+  // Zeile 1: Betriebsart und Temperaturen
+  String l1 = String(m.model[0] ? m.model : "Maschine") + " " + machine::modeText(m.mode) + "  ·  " +
+              formatTemp(m.coffeeTemp) + " °C";
+  l1 += m.steamEnabled == 0 ? String("  ·  Dampf aus") : "  ·  Dampf " + formatTemp(m.steamTemp) + " °C";
+  canvas.setFont(kFontText);
+  canvas.setTextColor(m.mode == machine::Mode::On ? kColText : kColMuted);
+  canvas.drawString(l1, kW / 2, 174);
+  // Zeile 2: Wassermangel hat Vorrang, sonst woher der Timer kommt
+  canvas.setFont(kFontSmall);
+  if (m.waterOk == 0) {
+    canvas.setTextColor(kColErr);
+    canvas.drawString("Wassertank leer!", kW / 2, 192);
+  } else {
+    canvas.setTextColor(kColMuted);
+    canvas.drawString(snap.shotFromMachine ? "Timer folgt der Maschine" : "Timer: Mikrofon/Vibration", kW / 2, 192);
+  }
+}
+
 void drawMain() {
   // --- Statuszeile -----------------------------------------------------------
   const char* statusTxt;
@@ -260,8 +298,8 @@ void drawMain() {
   if (!snap.lastSaveOk) {
     statusTxt = "Speichern fehlgeschlagen!";
     statusCol = kColErr;
-  } else if (snap.detector.pumpOn) {
-    statusTxt = "Pumpe läuft";
+  } else if (snap.pumpRunning) {
+    statusTxt = snap.shotFromMachine && snap.machine.backflush ? "Rückspülen" : "Pumpe läuft";
     statusCol = kColRun;
   } else if (snap.grinderOn) {
     static char grindTxt[GrinderProfile::kNameLen + 8];
@@ -381,6 +419,15 @@ void drawMain() {
     canvas.setTextColor(kColMuted);
     canvas.setTextDatum(textdatum_t::middle_center);
     canvas.drawString(hist, kW / 2, 156);
+  }
+
+  // --- Kaffeemaschine (statt der Messbalken; die zeigt die Webseite) -------------
+  if (snap.machineEnabled) {
+    drawMachine();
+    drawButton(btnTeach);
+    drawButton(btnReset);
+    drawButton(btnInfo);
+    return;
   }
 
   // --- Live-Messwerte ----------------------------------------------------------
@@ -625,15 +672,16 @@ void drawInfo() {
 /// Einträge des Einstellungs-Screens.
 enum class SetItem {
   Profile, Source, VibThreshold, Level, OnDelay, OffDelay, MinShot, MicGain, Scale, ScaleSearch, ScaleChoose,
-  ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Grinder, Noise, ClearHistory,
-  ResetProfile
+  ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Machine, MachineShot, MachinePower,
+  MachineSteam, MachineCoffee, MachineSteamLevel, MachineToken, MachineSearch, MachineChoose, MachineBound, Grinder,
+  Noise, ClearHistory, ResetProfile
 };
 
 constexpr int kSetRowY = 30;                                ///< erste Zeile
 constexpr int kSetRowH = 22;                                ///< Zeilenhöhe
 constexpr int kSetRows = 7;                                 ///< Zeilen je Seite
 constexpr int kSetPagerY = kSetRowY + kSetRows * kSetRowH;  ///< Blätter-Leiste
-constexpr int kMaxSetItems = 24;
+constexpr int kMaxSetItems = 32;
 
 Button btnMinus  {  4, kBtnY, 75, kBtnH, "-",       kColLine,   kColText, true};
 Button btnPlus   { 83, kBtnY, 75, kBtnH, "+",       kColLine,   kColText, true};
@@ -645,6 +693,7 @@ int setPage = 0;              ///< aktuelle Seite
 uint8_t noiseSel = 0;         ///< gewähltes Störgeräusch (zum Löschen)
 uint8_t grinderSel = 0;       ///< gewählte Mühle (zum Löschen)
 uint8_t scaleSel = 0;         ///< gewählte Waage aus der Suche (zum Koppeln)
+uint8_t machineSel = 0;       ///< gewählte Maschine aus der Suche (zum Koppeln)
 SetItem confirmItem = SetItem::Profile;
 uint32_t confirmUntil = 0;    ///< Löschen erst nach zweitem Tippen bis zu diesem Zeitpunkt
 
@@ -674,6 +723,20 @@ int buildItems(SetItem* out) {
     if (!scale::found().empty()) out[n++] = SetItem::ScaleChoose;
     out[n++] = SetItem::ScaleBound;
   }
+  out[n++] = SetItem::Machine;
+  if (snap.machineEnabled) {
+    if (snap.machineConnected) {
+      out[n++] = SetItem::MachinePower;
+      out[n++] = SetItem::MachineSteam;
+      out[n++] = SetItem::MachineCoffee;
+      out[n++] = SetItem::MachineSteamLevel;
+    }
+    out[n++] = SetItem::MachineShot;
+    out[n++] = SetItem::MachineToken;
+    out[n++] = SetItem::MachineSearch;
+    if (!machine::found().empty()) out[n++] = SetItem::MachineChoose;
+    out[n++] = SetItem::MachineBound;
+  }
   if (snap.grinderCount > 0) out[n++] = SetItem::Grinder;
   if (snap.noiseCount > 0) out[n++] = SetItem::Noise;
   out[n++] = SetItem::ClearHistory;
@@ -699,6 +762,16 @@ const char* itemLabel(SetItem it) {
     case SetItem::ScaleSearch:  return "Waage suchen";
     case SetItem::ScaleChoose:  return "Waage wählen";
     case SetItem::ScaleBound:   return "Gekoppelt";
+    case SetItem::Machine:      return "Maschine";
+    case SetItem::MachineShot:  return "Bezug von Masch.";
+    case SetItem::MachinePower: return "Maschine an";
+    case SetItem::MachineSteam: return "Dampfkessel";
+    case SetItem::MachineCoffee: return "Kaffee-Temp.";
+    case SetItem::MachineSteamLevel: return "Dampfstufe";
+    case SetItem::MachineToken: return "Token";
+    case SetItem::MachineSearch: return "Masch. suchen";
+    case SetItem::MachineChoose: return "Masch. wählen";
+    case SetItem::MachineBound: return "Masch. gekoppelt";
     case SetItem::Grinder:      return "Mühle";
     case SetItem::Noise:        return "Störgeräusch";
     case SetItem::ClearHistory: return "Historie";
@@ -710,20 +783,24 @@ const char* itemLabel(SetItem it) {
 /// Eintrag hat einen mit -/+ änderbaren Wert?
 bool hasValue(SetItem it) {
   return it != SetItem::ClearHistory && it != SetItem::ResetProfile && it != SetItem::ScaleSearch &&
-         it != SetItem::ScaleBound;
+         it != SetItem::ScaleBound && it != SetItem::MachineToken && it != SetItem::MachineSearch &&
+         it != SetItem::MachineBound;
 }
 
 /// Eintrag hat eine Aktion (Löschen/Zurücksetzen)?
 bool hasAction(SetItem it) {
   return it == SetItem::Noise || it == SetItem::Grinder || it == SetItem::ClearHistory ||
          it == SetItem::ResetProfile || it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch ||
-         it == SetItem::ScaleChoose || (it == SetItem::ScaleBound && scale::config().boundAddr[0]);
+         it == SetItem::ScaleChoose || (it == SetItem::ScaleBound && scale::config().boundAddr[0]) ||
+         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
+         (it == SetItem::MachineBound && machine::config().boundAddr[0]);
 }
 
 /// Aktionen, die ohne Sicherheitsabfrage sofort ausgeführt werden.
 bool isHarmless(SetItem it) {
   // Kopplung lösen (ScaleBound) bewusst mit Rückfrage
-  return it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch || it == SetItem::ScaleChoose;
+  return it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch || it == SetItem::ScaleChoose ||
+         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose;
 }
 
 String itemValue(SetItem it) {
@@ -770,6 +847,54 @@ String itemValue(SetItem it) {
     }
     case SetItem::ScaleBound: {
       const scale::Config c = scale::config();
+      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
+      break;
+    }
+    case SetItem::Machine:
+      snprintf(buf, sizeof(buf), "%s", snap.machineEnabled ? machine::stateText() : "aus");
+      break;
+    case SetItem::MachineShot: snprintf(buf, sizeof(buf), machine::config().shotSource ? "an" : "aus"); break;
+    case SetItem::MachinePower:
+      snprintf(buf, sizeof(buf), "%s", machine::modeText(snap.machine.mode));
+      break;
+    case SetItem::MachineSteam:
+      snprintf(buf, sizeof(buf), "%s", snap.machine.steamEnabled < 0 ? "–" : snap.machine.steamEnabled ? "an" : "aus");
+      break;
+    case SetItem::MachineCoffee:
+      snprintf(buf, sizeof(buf), "%s °C", formatTemp(snap.machine.coffeeTarget).c_str());
+      break;
+    case SetItem::MachineSteamLevel: {
+      const float t = snap.machine.steamTarget;
+      if (isnan(t)) {
+        snprintf(buf, sizeof(buf), "–");
+      } else {
+        snprintf(buf, sizeof(buf), "%d (%.0f °C)", t < 128.0f ? 1 : t <= 130.0f ? 2 : 3, t);
+      }
+      break;
+    }
+    case SetItem::MachineToken:
+      snprintf(buf, sizeof(buf), "%s", machine::readingToken() ? "liest …"
+                                       : machine::config().token[0] ? "gespeichert" : "fehlt");
+      break;
+    case SetItem::MachineSearch:
+      if (machine::searching()) {
+        snprintf(buf, sizeof(buf), "sucht …");
+      } else {
+        snprintf(buf, sizeof(buf), "%u gefunden", (unsigned)machine::found().size());
+      }
+      break;
+    case SetItem::MachineChoose: {
+      const std::vector<machine::Found> list = machine::found();
+      if (machineSel >= list.size()) machineSel = 0;
+      if (list.empty()) {
+        snprintf(buf, sizeof(buf), "-");
+      } else {
+        snprintf(buf, sizeof(buf), "%.14s (%u/%u)", list[machineSel].name, machineSel + 1, (unsigned)list.size());
+      }
+      break;
+    }
+    case SetItem::MachineBound: {
+      const machine::Config c = machine::config();
       snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
       break;
     }
@@ -834,6 +959,31 @@ void adjustItem(SetItem it, int dir) {
       if (n) scaleSel = (scaleSel + n + dir) % n;
       return;
     }
+    case SetItem::Machine:
+    case SetItem::MachineShot: {
+      machine::Config c = machine::config();
+      (it == SetItem::Machine ? c.enabled : c.shotSource) = dir > 0;
+      machine::setConfig(c);
+      return;
+    }
+    case SetItem::MachinePower: machine::setPower(dir > 0); return;
+    case SetItem::MachineSteam: machine::setSteam(dir > 0); return;
+    case SetItem::MachineCoffee: {
+      const float t = isnan(snap.machine.coffeeTarget) ? 93.0f : snap.machine.coffeeTarget;
+      machine::setCoffeeTemp(roundf(t * 2.0f) / 2.0f + 0.5f * dir);  // 0,5-°C-Schritte
+      return;
+    }
+    case SetItem::MachineSteamLevel: {
+      const float t = snap.machine.steamTarget;
+      const int level = isnan(t) ? 2 : t < 128.0f ? 1 : t <= 130.0f ? 2 : 3;
+      machine::setSteamLevel(constrain(level + dir, 1, 3));
+      return;
+    }
+    case SetItem::MachineChoose: {
+      const size_t n = machine::found().size();
+      if (n) machineSel = (machineSel + n + dir) % n;
+      return;
+    }
     case SetItem::ScalePortafilter: {
       scale::Config c = scale::config();
       c.portafilterG = fmaxf(0.0f, roundf(c.portafilterG) + dir);
@@ -866,6 +1016,14 @@ void runAction(SetItem it) {
       break;
     }
     case SetItem::ScaleBound:   scale::unbind(); break;
+    case SetItem::MachineToken: machine::readToken(); break;
+    case SetItem::MachineSearch: machine::startSearch(); machineSel = 0; break;
+    case SetItem::MachineChoose: {
+      const std::vector<machine::Found> list = machine::found();
+      if (machineSel < list.size()) machine::bind(list[machineSel].addr, list[machineSel].name);
+      break;
+    }
+    case SetItem::MachineBound: machine::unbind(); break;
     default: break;
   }
 }
@@ -912,9 +1070,10 @@ void drawSettings() {
   btnAction.label = confirming ? "SICHER?"
                   : sel == SetItem::ResetProfile ? "RESET"
                   : sel == SetItem::ScalePortafilter ? "WIEGEN"
-                  : sel == SetItem::ScaleSearch  ? "SUCHEN"
-                  : sel == SetItem::ScaleChoose  ? "KOPPELN"
-                  : sel == SetItem::ScaleBound   ? "LÖSEN"
+                  : sel == SetItem::ScaleSearch || sel == SetItem::MachineSearch ? "SUCHEN"
+                  : sel == SetItem::ScaleChoose || sel == SetItem::MachineChoose ? "KOPPELN"
+                  : sel == SetItem::ScaleBound || sel == SetItem::MachineBound   ? "LÖSEN"
+                  : sel == SetItem::MachineToken ? "LESEN"
                                                  : "LÖSCHEN";
   btnAction.color = isHarmless(sel) ? kColAccent : kColErr;
   btnAction.textColor = isHarmless(sel) ? kColDark : kColText;

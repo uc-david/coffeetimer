@@ -12,6 +12,7 @@
 
 #include <new>
 
+#include "machine.h"
 #include "scale.h"
 #include "vibration.h"
 
@@ -140,6 +141,11 @@ void App::handleFrame(AudioFrame& f) {
   // Mühle, Störgeräusch – rechnet selbst auf die Verstärkung seiner Aufnahme um.
   detector_.setMicGain(micGain_);
 
+  // Bezugsmeldung der Maschine immer abholen – auch wenn sie gerade nicht
+  // verwendet wird, damit sich keine alten Meldungen ansammeln.
+  machine::Event me;
+  const bool hasMachineEvent = machine::pollEvent(me);
+
   // Während des Teach-Modus (inkl. Ergebnisanzeige) ruht die Erkennung,
   // damit das Lernen nicht versehentlich Bezüge auslöst.
   if (teach_.engaged()) {
@@ -151,16 +157,60 @@ void App::handleFrame(AudioFrame& f) {
   const auto source = vib.available ? static_cast<PumpDetector::Source>(vibration::config().mode)
                                     : PumpDetector::Source::Mic;
   detector_.setVibration(source, vib.active, vib.sinceMs);
-  const PumpDetector::Event ev = detector_.process(f);
+  const PumpDetector::Event detEv = detector_.process(f);
   const DetectorStatus& st = detector_.status();
   if (st.rejected) ++rejectedFrames_;
   handleGrinder(f);
-  if (ev == PumpDetector::Event::Started) current_ = DetectionEvent{};
-  if (st.pumpOn || ev == PumpDetector::Event::Stopped) accumulateEvent(st.scores);
+
+  // Diagnose: jede vom Detektor erkannte Pumpenphase protokollieren
+  if (detEv == PumpDetector::Event::Started) current_ = DetectionEvent{};
+  if (st.pumpOn || detEv == PumpDetector::Event::Stopped) accumulateEvent(st.scores);
+  if (detEv == PumpDetector::Event::Stopped) {
+    current_.durationMs = detector_.lastActiveMs() - detector_.onsetMs();
+    const time_t now = time(nullptr);
+    current_.endEpoch = now > cfg::kValidEpoch ? now : 0;
+    if (current_.frames > 0) {
+      FrameScores& m = current_.mean;
+      const float n = current_.frames;
+      m.levelRatio /= n;
+      m.steadiness /= n;
+      m.clsPump /= n;
+    }
+    if (eventCount_ == kMaxEvents) {
+      memmove(&events_[0], &events_[1], sizeof(DetectionEvent) * (kMaxEvents - 1));
+      --eventCount_;
+    }
+    events_[eventCount_++] = current_;
+  }
+
+  // Timer: Bezugsmeldungen der Maschine (falls verbunden und gewählt), sonst der Detektor
+  PumpDetector::Event ev = detEv;
+  uint32_t startMs = detector_.onsetMs();
+  uint32_t endMs = detector_.lastActiveMs();
+  bool flush = false;  ///< Spülen/Rückspülen laut Maschine: nicht in die Historie
+  // Eine noch offene Stopp-Meldung (z. B. Verbindung mitten im Bezug verloren)
+  // gehört noch zur Maschine – sonst fehlte der Bezug in der Historie.
+  const bool fromMachine =
+      machine::shotSourceActive() || (shotFromMachine_ && hasMachineEvent && !me.started);
+  if (fromMachine != shotFromMachine_ && timer_.running()) {
+    // Quelle gewechselt (Maschine verbunden bzw. getrennt): Der laufende Timer
+    // bekäme sein Ende von der anderen Quelle nie -> ohne Historien-Eintrag beenden.
+    timer_.stop(f.timestampMs, UINT32_MAX);
+  }
+  shotFromMachine_ = fromMachine;
+  if (shotFromMachine_) {
+    ev = PumpDetector::Event::None;
+    if (hasMachineEvent) {
+      ev = me.started ? PumpDetector::Event::Started : PumpDetector::Event::Stopped;
+      startMs = endMs = me.atMs;
+      flush = me.flush;
+    }
+  }
 
   switch (ev) {
     case PumpDetector::Event::Started: {
-      timer_.start(detector_.onsetMs());
+      if (timer_.running()) break;  // z. B. Rückspülen nach einem Bezug ohne Stopp-Meldung
+      timer_.start(startMs);
       weightUntilMs_ = 0;
       // Waage: Dosier-Tara beenden, tarieren und ggf. ihren Timer mitstarten
       scale::clearDoseOffset();
@@ -172,30 +222,18 @@ void App::handleFrame(AudioFrame& f) {
           scale::timerStart();
         }
       }
-      Serial.printf("[detect] Pumpe EIN (ki=%.2f lvl=%.2f)\n", st.scores.clsPump, st.scores.levelRatio);
+      if (shotFromMachine_) {
+        Serial.println("[detect] Bezug EIN (Maschine)");
+      } else {
+        Serial.printf("[detect] Pumpe EIN (ki=%.2f lvl=%.2f)\n", st.scores.clsPump, st.scores.levelRatio);
+      }
       break;
     }
     case PumpDetector::Event::Stopped: {
-      // Diagnose-Eintrag abschließen
-      current_.durationMs = detector_.lastActiveMs() - detector_.onsetMs();
-      const time_t now = time(nullptr);
-      current_.endEpoch = now > cfg::kValidEpoch ? now : 0;
-      if (current_.frames > 0) {
-        FrameScores& m = current_.mean;
-        const float n = current_.frames;
-        m.levelRatio /= n;
-        m.steadiness /= n;
-        m.clsPump /= n;
-      }
-      if (eventCount_ == kMaxEvents) {
-        memmove(&events_[0], &events_[1], sizeof(DetectionEvent) * (kMaxEvents - 1));
-        --eventCount_;
-      }
-      events_[eventCount_++] = current_;
-
-      const uint32_t minMs = static_cast<uint32_t>(settings_.minShotSeconds * 1000.0f);
-      if (timer_.stop(detector_.lastActiveMs(), minMs)) {
-        Serial.printf("[detect] Pumpe AUS nach %.1f s\n", timer_.displayMs(millis()) / 1000.0f);
+      const uint32_t minMs = flush ? UINT32_MAX : static_cast<uint32_t>(settings_.minShotSeconds * 1000.0f);
+      if (timer_.stop(endMs, minMs)) {
+        Serial.printf("[detect] %s AUS nach %.1f s%s\n", shotFromMachine_ ? "Bezug" : "Pumpe",
+                      timer_.displayMs(millis()) / 1000.0f, flush ? " (Spülen)" : "");
         if (scale::connected() && scale::config().syncTimer) scale::timerStop();
         // Endgewicht: jetzt übernehmen und während des Nachtropfens nachführen
         if (timer_.lastStopRecorded() && !isnan(scale::weight())) {
@@ -320,6 +358,7 @@ void App::diagnosticsText(String& out) {
   if (!lastNoiseTeach_.isEmpty()) out += "Teach Stoer: " + lastNoiseTeach_ + "\n";
 
   scale::diagnostics(out);
+  machine::diagnostics(out);
   {
     const vibration::Status v = vibration::status();
     add("Vibration: Modus %s, Sensor %s, Pegel %.1f dB, Ruhepegel %.1f dB, Schwelle +%.1f dB, "
@@ -394,6 +433,10 @@ void App::snapshot(StatusSnapshot& out) {
   out.scaleBattery = scale::battery();
   out.scaleDoseMode = scale::doseMode();
   out.doseG = doseG_;
+  out.machineEnabled = machine::config().enabled;
+  out.machineConnected = machine::connected();
+  out.shotFromMachine = shotFromMachine_;
+  out.machine = machine::status();
   out.grinderCount = grinders_.count;
   memcpy(out.grinderNames, grinders_.names, sizeof(out.grinderNames));
   out.grinderActive = detector_.status().grinderIndex;
@@ -427,6 +470,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.detector = detector_.status();
   out.settings = settings_;
 
+  out.pumpRunning = shotFromMachine_ ? timer_.running() : detector_.status().pumpOn;
   out.timerRunning = timer_.running();
   out.timerMs = timer_.displayMs(now);
   out.historyCount = timer_.historyCount();

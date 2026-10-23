@@ -16,7 +16,7 @@
 namespace cfg {
 
 /// Firmware-Version (wird auf Webseite und Info-Screen angezeigt).
-constexpr const char* kFirmwareVersion = "2.0 (" __DATE__ ")";
+constexpr const char* kFirmwareVersion = "2.1 (" __DATE__ ")";
 
 // ---------------------------------------------------------------------------
 // Audio-Erfassung und Merkmale

@@ -37,3 +37,10 @@ nachimplementiert; es wurde kein fremder Code übernommen. Quellen:
 - Decent Scale API – https://decentespresso.com/decentscale_api
 - AcaiaArduinoBLE (Acaia, Bookoo, Felicita) – https://github.com/tatemazer/AcaiaArduinoBLE
 - Beanconqueror (Felicita u. a.) – https://github.com/graphefruit/Beanconqueror
+
+## La-Marzocco-Protokoll
+
+Die Bluetooth-Anbindung der La-Marzocco-Maschinen (`src/machine.cpp`) wurde anhand des Open-Source-Projekts
+pylamarzocco nachimplementiert (Characteristics, Nachrichtenformat, Auswertung der Bezugsmeldungen); es wurde kein
+Code übernommen. pylamarzocco steht unter der MIT-Lizenz, © Josef Zweck –
+https://github.com/zweckj/pylamarzocco

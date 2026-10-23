@@ -89,6 +89,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <button style="min-width:0;padding:4px 10px;font-size:13px" onclick="post('/api/scale/timer-reset')" title="Timer an der Waage auf 0">Waagen-Zeit 0</button>
     </div>
     <div id="hint" class="hint"></div>
+    <div id="machineLine" class="hint hidden" style="margin-top:4px"></div>
     <div id="profileLine" class="hint" style="margin-top:4px"></div>
     <div class="meter">
       <label><span>Pegel</span><span id="lvlTxt"></span></label>
@@ -202,6 +203,68 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       Mühlen-Tara: jede Mühle einmal über „Einlernen → Mühle“ lernen (bis zu 3 Mühlen). Läuft eine davon, wird die
       leere Waage tariert und zeigt −Siebträgergewicht; mit dem gefüllten Siebträger darauf steht dort der gemahlene Kaffee.
       Die Dosis landet beim nächsten Bezug in der Historie.</small>
+  </section>
+
+  <!-- Kaffeemaschine ------------------------------------------------------- -->
+  <section class="card">
+    <h2>Kaffeemaschine (La Marzocco, Bluetooth)</h2>
+    <div class="kv" id="maInfo"></div>
+    <div id="maControls" class="hidden">
+      <div class="row" style="margin-top:12px">
+        <button id="maPowerBtn" class="primary" onclick="machinePower()">Einschalten</button>
+        <button id="maSteamBtn" onclick="machineSteam()">Dampf an</button>
+      </div>
+      <div class="field">
+        <label>Kaffee-Temperatur</label>
+        <div class="row"><input type="number" id="maCoffee" min="80" max="100" step="0.1" style="width:110px"> °C
+          <button onclick="machineCoffee()">Setzen</button></div>
+      </div>
+      <div class="field">
+        <label>Dampfstufe (Micra / Mini R)</label>
+        <div class="row">
+          <select id="maSteamLevel" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;width:160px">
+            <option value="1">1 (126 °C)</option><option value="2">2 (128 °C)</option><option value="3">3 (131 °C)</option>
+          </select>
+          <button onclick="machineSteamLevel()">Setzen</button></div>
+      </div>
+      <div class="field">
+        <label><span><input type="checkbox" id="maStandby"> Smart-Standby nach
+          <input type="number" id="maStandbyMin" min="1" max="240" step="1" style="width:70px"> min ab</span></label>
+        <div class="row">
+          <select id="maStandbyMode" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;width:180px">
+            <option value="1">letztem Bezug</option><option value="0">Einschalten</option>
+          </select>
+          <button onclick="machineStandby()">Übernehmen</button></div>
+      </div>
+    </div>
+    <div class="field"><label><span><input type="checkbox" id="maEnabled"> Maschine verwenden (Bluetooth)</span></label></div>
+    <div class="field"><label><span><input type="checkbox" id="maShotSource"> Bezugszeit von der Maschine (statt Mikrofon/Vibration)</span></label>
+      <small>Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie.
+        Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.</small></div>
+    <div class="field">
+      <label>Bluetooth-Token <b id="maTokenState"></b></label>
+      <input type="password" id="maToken" placeholder="nur zum Ändern eintragen" autocomplete="off">
+      <div class="row">
+        <button onclick="readMachineToken()" id="maTokenBtn">Token von der Maschine lesen</button>
+      </div>
+      <small>Die Maschine verlangt einen Token. War sie schon mit einem La-Marzocco-Konto verbunden, lässt er sich
+        nicht von der Maschine lesen: dann einmalig mit dem Mac/PC-Tool „LM Token“
+        (github.com/mlsorensen/Apollo2, Releases „lmtoken“) holen – Maschine dabei im Pairing-Modus (aus, Brühhebel
+        links, einschalten, 5 s warten, Hebel rechts) – und hier eintragen. Steht er schon in Home Assistant
+        (La-Marzocco-Integration, <code>.storage/core.config_entries</code>, Feld <code>token</code>), geht auch der.
+        „Token von der Maschine lesen“ funktioniert nur bei Maschinen ohne Cloud-Konto.</small>
+    </div>
+    <div class="field">
+      <label>Gekoppelte Maschine <b id="maBound"></b></label>
+      <div class="row">
+        <button onclick="searchMachines()" id="maSearchBtn">Maschinen suchen</button>
+        <button onclick="unbindMachine()" id="maUnbind" class="hidden">Kopplung lösen</button>
+      </div>
+      <table id="maFound" style="margin-top:6px"></table>
+    </div>
+    <div class="row"><button class="primary" onclick="saveMachine()">Übernehmen</button></div>
+    <small style="color:var(--muted)">Direkt per Bluetooth – ohne Cloud und ohne WLAN. Getestet wurde das Protokoll der
+      Linea Micra; Linea Mini (R) und GS3 mit Bluetooth sollten ebenso funktionieren.</small>
   </section>
 
   <!-- Vibration ---------------------------------------------------------- -->
@@ -345,6 +408,7 @@ function toggleBigView() {
   poll();  // sofort neu zeichnen
 }
 let vibLoaded = false;
+let machineLoaded = false, machineFilled = false, lastMachine = {}, maFoundKey = '';
 let lastOk = Date.now();
 
 // --- Hilfsfunktionen -------------------------------------------------------
@@ -440,6 +504,8 @@ function render(s) {
     $('scGrindTare').checked = sc.grindTare; $('scPortafilter').value = sc.portafilterG.toFixed(1);
     scaleLoaded = true;
   }
+
+  renderMachine(s.machine);
 
   // Vibration
   const v = s.vibration;
@@ -752,6 +818,92 @@ function bindFound(i) {
 }
 function learnPortafilter() {
   post('/api/scale/portafilter').then(j => { if (j && j.ok) scaleLoaded = false; });
+}
+// --- Kaffeemaschine ----------------------------------------------------------
+const fmtTemp = (t, target) => t === undefined ? '–' : t.toFixed(1) + (target !== undefined ? ' / ' + target.toFixed(1) : '') + ' °C';
+function renderMachine(m) {
+  lastMachine = m;
+  // Kurzzeile unter dem Timer
+  const line = $('machineLine');
+  line.classList.toggle('hidden', !m.enabled);
+  line.innerHTML = !m.connected ? `${esc(m.name || 'Maschine')}: ${esc(m.state)}`
+    : `${esc(m.model || m.name)}: <b>${esc(m.mode)}</b> · Kaffee ${fmtTemp(m.coffeeTemp)} · Dampf ` +
+      (m.steamOn === false ? 'aus' : fmtTemp(m.steamTemp)) +
+      (m.waterOk === false ? ' · <b style="color:var(--err)">Wasser leer!</b>' : '') +
+      (m.shotActive ? ' · Timer folgt der Maschine' : '');
+
+  $('maInfo').innerHTML = `<span>Status: <b>${esc(m.state)}</b></span>` +
+    (m.connected ? `<span>Gerät: <b>${esc(m.name)}</b>${m.model ? ' (' + esc(m.model) + ')' : ''}</span>` +
+      `<span>Betrieb: <b>${esc(m.mode)}</b></span>` +
+      `<span>Kaffeekessel: <b>${fmtTemp(m.coffeeTemp, m.coffeeTarget)}</b></span>` +
+      `<span>Dampfkessel: <b>${m.steamOn === false ? 'aus' : fmtTemp(m.steamTemp, m.steamTarget)}</b></span>` +
+      `<span>Wasser: <b${m.waterOk === false ? ' style="color:var(--err)"' : ''}>${m.waterOk === undefined ? '–' : m.waterOk ? 'ok' : 'leer'}</b></span>` +
+      (m.brewing ? `<span>Jetzt: <b>${m.backflush ? 'Rückspülen' : 'Bezug'}</b></span>` : '') +
+      (m.lastShotS !== undefined ? `<span>Letzter Bezug: <b>${m.lastShotS.toFixed(1)} s</b></span>` : '') : '') +
+    (m.result ? `<span>Zuletzt: <b>${esc(m.result)}</b></span>` : '');
+  $('maControls').classList.toggle('hidden', !m.connected);
+  $('maPowerBtn').textContent = m.on ? 'Standby' : 'Einschalten';
+  $('maSteamBtn').textContent = m.steamOn ? 'Dampf aus' : 'Dampf an';
+  $('maTokenState').textContent = m.hasToken ? 'gespeichert' : 'fehlt';
+  $('maTokenBtn').disabled = !!m.readingToken;
+  $('maTokenBtn').textContent = m.readingToken ? 'Token wird gelesen …' : 'Token von der Maschine lesen';
+
+  const bound = m.boundAddr || '';
+  $('maBound').textContent = bound ? `${m.boundName || 'Maschine'} (${bound})` : 'keine – erste passende Maschine';
+  $('maUnbind').classList.toggle('hidden', !bound);
+  $('maSearchBtn').disabled = !!m.searching;
+  $('maSearchBtn').textContent = m.searching ? 'Suche läuft …' : 'Maschinen suchen';
+  const list = m.found || [];
+  const key = JSON.stringify(list) + bound;
+  if (key !== maFoundKey) {
+    maFoundKey = key;
+    $('maFound').innerHTML = list.map((f, i) => {
+      const isBound = bound && f.addr.toLowerCase() === bound.toLowerCase();
+      return `<tr><td><b>${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.addr)} · ${f.rssi ? f.rssi + ' dBm' : 'verbunden'}</small></td>` +
+        `<td>${isBound ? '✓ gekoppelt'
+          : `<button style="min-width:0;padding:6px 10px" onclick="bindMachine(${i})">Koppeln</button>`}</td></tr>`;
+    }).join('');
+  }
+
+  if (!machineLoaded) {
+    $('maEnabled').checked = m.enabled; $('maShotSource').checked = m.shotSource;
+    machineLoaded = true;
+  }
+  // Steuerfelder einmalig je Verbindung mit den Werten der Maschine füllen
+  if (m.connected && !machineFilled) {
+    if (m.coffeeTarget !== undefined) $('maCoffee').value = m.coffeeTarget.toFixed(1);
+    if (m.steamTarget !== undefined) $('maSteamLevel').value = m.steamTarget < 128 ? 1 : m.steamTarget <= 130 ? 2 : 3;
+    if (m.standbyEnabled !== undefined) {
+      $('maStandby').checked = m.standbyEnabled; $('maStandbyMin').value = m.standbyMinutes;
+      $('maStandbyMode').value = m.standbyAfterBrew ? 1 : 0;
+    }
+    machineFilled = m.coffeeTarget !== undefined;
+  }
+  if (!m.connected) machineFilled = false;
+}
+function saveMachine() {
+  const body = { enabled: $('maEnabled').checked, shotSource: $('maShotSource').checked };
+  if ($('maToken').value.trim()) body.token = $('maToken').value.trim();
+  post('/api/machine', body).then(() => { $('maToken').value = ''; });
+}
+function readMachineToken() { post('/api/machine/read-token'); }
+function searchMachines() { post('/api/machine/search'); }
+function bindMachine(i) {
+  const f = (lastMachine.found || [])[i];
+  if (f) post('/api/machine/bind', { addr: f.addr, name: f.name });
+}
+function unbindMachine() { post('/api/machine/unbind'); }
+function machinePower() {
+  const on = !lastMachine.on;
+  if (!on && !confirm('Maschine in den Standby schalten?')) return;
+  post('/api/machine/power', { on });
+}
+function machineSteam() { post('/api/machine/steam', { on: !lastMachine.steamOn }); }
+function machineCoffee() { post('/api/machine/coffee-temp', { value: parseFloat($('maCoffee').value) }); }
+function machineSteamLevel() { post('/api/machine/steam-level', { level: parseInt($('maSteamLevel').value) }); }
+function machineStandby() {
+  post('/api/machine/standby', { enabled: $('maStandby').checked, minutes: parseInt($('maStandbyMin').value) || 30,
+                                 afterBrew: $('maStandbyMode').value === '1' });
 }
 function updateVibLabel() { $('v_vib').textContent = '+' + $('vibTh').value + ' dB'; }
 $('vibTh').addEventListener('input', updateVibLabel);

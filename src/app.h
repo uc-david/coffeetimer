@@ -22,6 +22,7 @@
 
 #include "audio_features.h"
 #include "classifier.h"
+#include "machine.h"
 #include "pump_detector.h"
 #include "settings.h"
 #include "shot_timer.h"
@@ -71,6 +72,7 @@ struct StatusSnapshot {
   DetectorSettings settings;
 
   // Timer
+  bool pumpRunning = false;       ///< Pumpe läuft (Detektor bzw. Maschine, je nach Quelle)
   bool timerRunning = false;
   uint32_t timerMs = 0;
   size_t historyCount = 0;
@@ -95,6 +97,12 @@ struct StatusSnapshot {
   int scaleBattery = -1;
   bool scaleDoseMode = false;     ///< Dosier-Tara aktiv (Gewicht = Kaffeemehl)
   float doseG = NAN;              ///< zuletzt gewogene Dosis (für den nächsten Bezug)
+
+  // Kaffeemaschine (optional, Bluetooth)
+  bool machineEnabled = false;
+  bool machineConnected = false;
+  bool shotFromMachine = false;   ///< Timer folgt den Bezugsmeldungen der Maschine
+  machine::Status machine;
 
   // Mühle
   uint8_t grinderCount = 0;       ///< gelernte Mühlen
@@ -266,6 +274,7 @@ class App {
   /// Klangbilder je Art (Pumpe, Mühle, Störgeräusch, Ruhe) eines Trainingssatzes.
   static void countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]);
   bool grinderWasOn_ = false;
+  bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis
   uint32_t doseAtMs_ = 0;       ///< Zeitpunkt der Dosis
   uint32_t doseTareMs_ = 0;     ///< Zeitpunkt der letzten Dosier-Tara

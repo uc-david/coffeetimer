@@ -23,6 +23,8 @@
  *   vibration       Pumpenerkennung über den Beschleunigungssensor (optional)
  *   datetime        Uhrzeit/Datum, eingebaute RTC (per NTP gestellt)
  *   scale           optionale Bluetooth-Waage (Felicita, Acaia, Bookoo, Decent)
+ *   machine         optionale La-Marzocco-Maschine über Bluetooth (Bezug, Status, Steuerung)
+ *   ble_bus         gemeinsamer Bluetooth-Stack für Waage und Maschine
  *   settings        Persistenz (Profile im LittleFS, kleine Werte im NVS)
  */
 #include <M5Unified.h>
@@ -30,6 +32,7 @@
 #include "app.h"
 #include "battery.h"
 #include "datetime.h"
+#include "machine.h"
 #include "net_manager.h"
 #include "ota.h"
 #include "scale.h"
@@ -53,6 +56,7 @@ void setup() {
   app().begin();
   vibration::begin();  // Beschleunigungssensor (nur aktiv, wenn als Quelle gewählt)
   scale::begin();  // optionale Waage (Bluetooth nur, wenn eingeschaltet)
+  machine::begin();  // optionale La-Marzocco-Maschine (ebenfalls Bluetooth)
 
   WifiSettings wifi;
   settings::loadWifi(wifi);

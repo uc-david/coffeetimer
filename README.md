@@ -15,6 +15,9 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 - **Mühlen-Tara:** Läuft eine eingelernte Mühle, wird die leere Waage auf *−Siebträgergewicht* tariert. Legst du
   danach den gefüllten Siebträger auf, steht dort direkt der gemahlene Kaffee – groß auf dem Display. Die Dosis wird dem
   nächsten Bezug zugeordnet (Historie: `18,0 g → 36,2 g (1:2,0)`).
+- **La Marzocco (Linea Micra u. a.) per Bluetooth – ohne Cloud und ohne WLAN:** Die Maschine meldet Start und
+  Ende des Bezugs selbst (Timer exakt mit dem Brühventil), zeigt Betriebsart, Kessel-Temperaturen und Wassertank
+  und lässt sich schalten: Ein/Standby, Dampfkessel, Kaffee-Temperatur, Dampfstufe, Smart-Standby.
 - **Bis zu 3 Mühlen** und 3 Störgeräusche je Profil, **5 Profile** (z. B. verschiedene Maschinen).
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
 - **Webseite** mit allen Einstellungen, Historie, Profil-Export/-Import, Diagnosebericht und Firmware-Update.
@@ -24,6 +27,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 
 - **M5Stack CoreS3** (ESP32-S3, Touch-Display, Mikrofon, Beschleunigungssensor, RTC, Akku)
 - optional eine der oben genannten Bluetooth-Waagen
+- optional eine La-Marzocco-Maschine mit Bluetooth (Linea Micra; Linea Mini (R) und GS3 nutzen dasselbe Protokoll)
 
 ## Installation
 
@@ -146,6 +150,45 @@ Die Waagen selbst zeigen das Rohgewicht – den Siebträger zieht der Coffee Tim
 per Bluetooth nur „auf 0 tarieren“ kennen. Der Diagnosebericht zeigt das erkannte Waagenmodell, die gesendeten
 Befehle und das letzte Rohpaket (hilfreich, um weitere Waagen zu unterstützen).
 
+## Kaffeemaschine (La Marzocco)
+
+Die Maschine wird direkt per Bluetooth angesprochen – ohne La-Marzocco-Cloud und ohne WLAN. Waage und Maschine
+können gleichzeitig verbunden sein.
+
+1. Auf der Webseite unter *Kaffeemaschine* „Maschine verwenden“ anhaken und *Übernehmen* (oder am Display
+   *EINST. → Maschine +*).
+2. **Token:** Die Maschine verlangt beim Verbinden einen Token. Er wird einmalig eingetragen, nur im Gerät
+   gespeichert und nie über die Webseite ausgegeben.
+   - **Maschine mit La-Marzocco-Konto (Regelfall):** Token mit dem Tool **LM Token** holen
+     ([Apollo2-Releases](https://github.com/mlsorensen/Apollo2/releases), „lmtoken“, für macOS/Windows/Linux). Die
+     Maschine muss dabei im **Pairing-Modus** sein (Micra / Mini: aus, Brühhebel nach links, einschalten, 5 s
+     warten, Hebel zurück nach rechts) – ist der Token im Konto noch leer, legt das Tool ihn über Bluetooth an.
+     Nur dieser Schritt braucht einmal Internet und das La-Marzocco-Konto.
+   - Steht der Token schon in Home Assistant: `/config/.storage/core.config_entries`, Eintrag
+     `"domain": "lamarzocco"`, `data` → `token`.
+   - **Maschine ohne Cloud-Konto:** Pairing-Modus und **Token von der Maschine lesen** (Display: *Token → LESEN*).
+     Bei Maschinen, die schon mit einem Konto verbunden waren, liefert die Maschine hier keinen Token.
+3. Danach verbindet sich der Coffee Timer automatisch und bei Abbruch neu. Stehen mehrere Maschinen in
+   Reichweite: *Maschinen suchen* → *Koppeln*.
+
+| Funktion | Webseite | Display |
+|---|---|---|
+| Betriebsart, Kaffee-/Dampfkessel (Ist und Soll), Wassertank | Karte *Kaffeemaschine*, Kurzzeile unter dem Timer | Hauptbildschirm (statt der Messbalken) |
+| Ein / Standby, Dampfkessel an/aus | Schaltflächen | *EINST. → Maschine an / Dampfkessel* |
+| Kaffee-Temperatur (80–100 °C) | 0,1-°C-genau | in 0,5-°C-Schritten |
+| Dampfstufe 1–3 (126 / 128 / 131 °C, Micra / Mini R) | Auswahl | *EINST. → Dampfstufe* |
+| Smart-Standby (Minuten, ab letztem Bezug oder Einschalten) | ja | – |
+
+**Bezugszeit von der Maschine** (Standard: an): Solange die Maschine verbunden ist, startet und stoppt der Timer
+mit ihren Bezugsmeldungen statt über Mikrofon/Vibration – unabhängig von Raumgeräuschen. Spülen und Rückspülen
+landen nicht in der Historie. Auto-Tara, Waagen-Timer, Endgewicht und Dosis funktionieren wie gewohnt. Die
+Mühlen-Erkennung bleibt beim Mikrofon. Ist die Maschine nicht verbunden, gilt automatisch wieder die normale
+Erkennung.
+
+Das Protokoll stammt aus dem Open-Source-Projekt [pylamarzocco](https://github.com/zweckj/pylamarzocco) (auch
+von Home Assistant genutzt). Der Diagnosebericht zeigt Zustand, Anzahl der Meldungen, die letzte Rohmeldung
+und die Antwort auf den letzten Befehl.
+
 ## Profile
 
 - **5 Plätze** – jeder speichert Pumpe, Mühlen, Störgeräusche, Einstellungen und KI-Trainingsdaten.
@@ -189,6 +232,8 @@ Befehle und das letzte Rohpaket (hilfreich, um weitere Waagen zu unterstützen).
 | `src/shot_timer.*` | Timer und Historie |
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
+| `src/machine.*` | La-Marzocco-Maschine über Bluetooth (Bezugsmeldungen, Status, Steuerung) |
+| `src/ble_bus.*` | gemeinsamer Bluetooth-Stack für Waage und Maschine |
 | `src/ui.*` | Display und Touch |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
 | `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |
