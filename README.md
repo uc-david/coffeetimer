@@ -73,6 +73,11 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
 **EINST.** enthält alle Einstellungen: Zeile antippen, mit **− / +** ändern, unten auf „< Seite >“ blättern.
 Lösch-Aktionen erst nach zweitem Tippen („SICHER?“). Änderungen wirken sofort und werden kurz danach gespeichert.
 
+**Energiesparen:** Nach der unter *EINST. → Display dimmen* bzw. auf der Webseite unter *Display* gewählten Zeit ohne Aktivität (Standard 5 min, „nie“
+schaltet es ab) wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth laufen weiter.
+Berühren, ein Bezug, die Mühle, Teach oder eine Gewichtsänderung an der Waage wecken es; die weckende Berührung
+löst keinen Button aus.
+
 ## Einlernen (Teach)
 
 Jede Aufnahme beginnt mit **3 s Ruhe** – dabei wird der Hintergrund gemessen. Jedes Geräusch speichert seinen

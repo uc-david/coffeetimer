@@ -308,6 +308,25 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="row"><button class="primary" onclick="saveMic()">Verstärkung übernehmen</button></div>
   </section>
 
+  <!-- Display / Energiesparen ---------------------------------------------- -->
+  <section class="card">
+    <h2>Display</h2>
+    <div class="field">
+      <label>Energiesparen: Display dimmen nach</label>
+      <select id="screenOff" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;width:100%">
+        <option value="0">nie</option>
+        <option value="1">1 min</option>
+        <option value="2">2 min</option>
+        <option value="5">5 min</option>
+        <option value="10">10 min</option>
+        <option value="30">30 min</option>
+      </select>
+      <small>Ohne Aktivität wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth
+        laufen weiter. Berühren, ein Bezug, die Mühle oder eine Gewichtsänderung an der Waage wecken es.</small>
+    </div>
+    <div class="row"><button class="primary" onclick="saveDisplay()">Übernehmen</button></div>
+  </section>
+
   <!-- Einstellungen ------------------------------------------------------- -->
   <section class="card">
     <h2>Erkennung</h2>
@@ -398,6 +417,7 @@ let grinderNames = [];  // gelernte Mühlen
 let maxGrinders = 3;    // vom Gerät (profile.maxGrinders)
 let lastSlot = -1;
 let micLoaded = false;
+let displayLoaded = false;
 let scaleLoaded = false;
 // Große Anzeige: 'auto' | 'timer' | 'weight'
 let bigView = 'auto', bigLastDose = false, bigLastRunning = false;
@@ -522,6 +542,7 @@ function render(s) {
 
   // Mikrofon
   if (!micLoaded) { $('micGain').value = s.mic.gain; updateGainLabel(); micLoaded = true; }
+  if (!displayLoaded && s.display) { $('screenOff').value = s.display.offMin; displayLoaded = true; }
   $('clipWarn').textContent = s.mic.clip > 0.001
     ? `Übersteuerung: ${(s.mic.clip * 100).toFixed(1)} % der Samples am Anschlag – Verstärkung verringern.` : '';
 
@@ -928,6 +949,10 @@ function saveVib() {
   post('/api/vibration', { mode: parseInt($('vibMode').value), thresholdDb: parseFloat($('vibTh').value) });
 }
 function saveMic() { post('/api/mic', { gain: parseInt($('micGain').value) }); }
+function saveDisplay() {
+  // Am Display geänderter Wert soll danach wieder übernommen werden
+  post('/api/display', { offMin: parseInt($('screenOff').value) }).then(() => { displayLoaded = false; });
+}
 
 function saveTeach(mode) {
   // Ausschaltverzögerung wird beim Speichern ggf. verlängert -> Formular neu laden

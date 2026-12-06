@@ -208,4 +208,17 @@ constexpr uint32_t kSettingsSaveDelayMs = 2000;
 /// Bildwiederholintervall des Displays.
 constexpr uint32_t kDisplayIntervalMs = 50;
 
+// --- Energiesparen (Display) ---
+/// Standard: Display nach 5 min ohne Aktivität dimmen (0 = nie).
+constexpr uint8_t kScreenOffMinDefault = 5;
+/// So lange bleibt es gedimmt, bevor es ganz ausgeht.
+constexpr uint32_t kScreenDimToOffMs = 30000;
+/// Helligkeit wach bzw. gedimmt (0..255).
+constexpr uint8_t kBrightnessAwake = 160;
+constexpr uint8_t kBrightnessDim = 12;
+/// Neuzeichnen im gedimmten Zustand (ausgeschaltet: gar nicht).
+constexpr uint32_t kDisplayDimIntervalMs = 500;
+/// Gewichtsänderung, die als Aktivität zählt (weckt das Display).
+constexpr float kWakeWeightG = 1.0f;
+
 }  // namespace cfg

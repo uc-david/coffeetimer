@@ -160,6 +160,10 @@ void saveActiveSlot(uint8_t slot);
 uint8_t loadMicGain();
 void saveMicGain(uint8_t gain);
 
+/// Energiesparen: Display nach so vielen Minuten ohne Aktivität dimmen (0 = nie).
+uint8_t loadScreenOffMin();
+void saveScreenOffMin(uint8_t minutes);
+
 void loadWifi(WifiSettings& w);
 void saveWifi(const WifiSettings& w);
 

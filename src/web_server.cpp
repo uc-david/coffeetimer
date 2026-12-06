@@ -259,6 +259,9 @@ void handleStatus() {
   mic["gain"] = s.micGain;
   mic["clip"] = s.clipRatio;
 
+  JsonObject disp = doc["display"].to<JsonObject>();
+  disp["offMin"] = ui::screenOffMin();
+
   JsonObject bat = doc["battery"].to<JsonObject>();
   bat["level"] = battery::level();
   bat["charging"] = battery::charging();
@@ -667,6 +670,13 @@ void begin() {
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
     app().cmdSetMicGain(in["gain"] | cfg::kMicGainDefault);
     sendOk(true, "Mikrofon-Verstärkung gesetzt");
+  });
+  server.on("/api/display", HTTP_POST, [] {
+    // Body {"offMin": 0 | 1 | 2 | 5 | 10 | 30}  (0 = nie dimmen)
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    ui::setScreenOffMin(in["offMin"] | ui::screenOffMin());
+    sendOk(true, ui::screenOffMin() ? "Energiesparen gespeichert" : "Display bleibt immer an");
   });
 
   server.on("/api/diag", HTTP_GET, [] {

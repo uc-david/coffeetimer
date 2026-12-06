@@ -16,6 +16,7 @@
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
+#include "settings.h"
 #include "vibration.h"
 
 namespace {
@@ -106,6 +107,63 @@ bool lastTimerRunning = false;
 constexpr int kBigTop = 56;
 constexpr int kBigBottom = 140;
 StatusSnapshot snap;  // groß -> statisch statt auf dem Stack
+
+// ---------------------------------------------------------------------------
+// Energiesparen: Display nach einer Weile ohne Aktivität dimmen, dann aus.
+// Mikrofon, Erkennung, WLAN und Bluetooth laufen unverändert weiter.
+// ---------------------------------------------------------------------------
+enum class Power { Awake, Dim, Off };
+Power power = Power::Awake;
+uint8_t offMinutes = cfg::kScreenOffMinDefault;  ///< 0 = nie dimmen
+uint32_t lastActivityMs = 0;
+bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
+float lastWakeWeight = NAN;
+
+/// Auswahlstufen für "Display dimmen" (Minuten, 0 = nie).
+constexpr uint8_t kScreenOffSteps[] = {0, 1, 2, 5, 10, 30};
+
+void setPower(Power p) {
+  if (p == power) return;
+  if (power == Power::Off) M5.Display.wakeup();
+  switch (p) {
+    case Power::Awake: M5.Display.setBrightness(cfg::kBrightnessAwake); break;
+    case Power::Dim:   M5.Display.setBrightness(cfg::kBrightnessDim); break;
+    case Power::Off:
+      M5.Display.setBrightness(0);
+      M5.Display.sleep();  // Panel in den Schlafmodus, Hintergrundbeleuchtung aus
+      break;
+  }
+  power = p;
+}
+
+void wake() {
+  lastActivityMs = millis();
+  setPower(Power::Awake);
+}
+
+/// Aktivität aus dem Zustand erkennen (Bezug, Mühle, Teach, Waage) und
+/// danach dimmen bzw. abschalten.
+void updatePower() {
+  const uint32_t now = millis();
+  bool active = snap.pumpRunning || snap.timerRunning || snap.grinderOn || snap.teachPhase != TeachPhase::Idle;
+  if (!isnan(snap.scaleWeight)) {
+    if (isnan(lastWakeWeight) || fabsf(snap.scaleWeight - lastWakeWeight) >= cfg::kWakeWeightG) {
+      if (!isnan(lastWakeWeight)) active = true;
+      lastWakeWeight = snap.scaleWeight;
+    }
+  }
+  if (active || offMinutes == 0) {
+    wake();
+    return;
+  }
+  const uint32_t idle = now - lastActivityMs;
+  const uint32_t dimAfter = offMinutes * 60000UL;
+  if (idle >= dimAfter + cfg::kScreenDimToOffMs) {
+    setPower(Power::Off);
+  } else if (idle >= dimAfter) {
+    setPower(Power::Dim);
+  }
+}
 uint32_t lastDrawMs = 0;
 
 // ---------------------------------------------------------------------------
@@ -674,7 +732,7 @@ enum class SetItem {
   Profile, Source, VibThreshold, Level, OnDelay, OffDelay, MinShot, MicGain, Scale, ScaleSearch, ScaleChoose,
   ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Machine, MachineShot, MachinePower,
   MachineSteam, MachineCoffee, MachineSteamLevel, MachineToken, MachineSearch, MachineChoose, MachineBound, Grinder,
-  Noise, ClearHistory, ResetProfile
+  Noise, ScreenOff, ClearHistory, ResetProfile
 };
 
 constexpr int kSetRowY = 30;                                ///< erste Zeile
@@ -739,6 +797,7 @@ int buildItems(SetItem* out) {
   }
   if (snap.grinderCount > 0) out[n++] = SetItem::Grinder;
   if (snap.noiseCount > 0) out[n++] = SetItem::Noise;
+  out[n++] = SetItem::ScreenOff;
   out[n++] = SetItem::ClearHistory;
   out[n++] = SetItem::ResetProfile;
   return n;
@@ -774,6 +833,7 @@ const char* itemLabel(SetItem it) {
     case SetItem::MachineBound: return "Masch. gekoppelt";
     case SetItem::Grinder:      return "Mühle";
     case SetItem::Noise:        return "Störgeräusch";
+    case SetItem::ScreenOff:    return "Display dimmen";
     case SetItem::ClearHistory: return "Historie";
     case SetItem::ResetProfile: return "Profil zurücks.";
   }
@@ -905,6 +965,10 @@ String itemValue(SetItem it) {
                snap.grinderCount);
       break;
     case SetItem::Noise:       snprintf(buf, sizeof(buf), "%u von %u", noiseSel + 1, snap.noiseCount); break;
+    case SetItem::ScreenOff:
+      if (offMinutes) snprintf(buf, sizeof(buf), "nach %u min", offMinutes);
+      else snprintf(buf, sizeof(buf), "nie");
+      break;
     case SetItem::ClearHistory: snprintf(buf, sizeof(buf), "%u Einträge", (unsigned)snap.historyCount); break;
     case SetItem::ResetProfile: snprintf(buf, sizeof(buf), snap.profileDefault ? "Standard" : "gelernt"); break;
   }
@@ -998,6 +1062,13 @@ void adjustItem(SetItem it, int dir) {
     case SetItem::Noise:
       if (snap.noiseCount) noiseSel = (noiseSel + snap.noiseCount + dir) % snap.noiseCount;
       return;
+    case SetItem::ScreenOff: {
+      int idx = 0;
+      while (idx + 1 < (int)sizeof(kScreenOffSteps) && kScreenOffSteps[idx] < offMinutes) ++idx;
+      idx = constrain(idx + dir, 0, (int)sizeof(kScreenOffSteps) - 1);
+      ui::setScreenOffMin(kScreenOffSteps[idx]);
+      return;
+    }
     default:
       return;
   }
@@ -1140,6 +1211,14 @@ void changeSensitivity(float delta) {
 
 void handleTouch() {
   const auto t = M5.Touch.getDetail();
+  if (t.wasPressed()) {
+    if (power != Power::Awake) swallowTouch = true;  // erste Berührung weckt nur
+    wake();
+  }
+  if (swallowTouch) {
+    if (!t.isPressed()) swallowTouch = false;  // nach dem Loslassen wieder normal
+    return;
+  }
   if (!t.wasClicked()) return;
   const int x = t.x, y = t.y;
 
@@ -1234,7 +1313,9 @@ namespace ui {
 
 void begin() {
   M5.Display.setRotation(1);
-  M5.Display.setBrightness(160);
+  M5.Display.setBrightness(cfg::kBrightnessAwake);
+  offMinutes = settings::loadScreenOffMin();
+  lastActivityMs = millis();
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   canvas.createSprite(kW, kH);
@@ -1244,10 +1325,14 @@ void loop() {
   handleTouch();
 
   const uint32_t now = millis();
-  if (now - lastDrawMs < cfg::kDisplayIntervalMs) return;
+  // Gedimmt seltener neu zeichnen; aus: nur den Zustand prüfen (weckt bei Aktivität)
+  const uint32_t interval = power == Power::Awake ? cfg::kDisplayIntervalMs : cfg::kDisplayDimIntervalMs;
+  if (now - lastDrawMs < interval) return;
   lastDrawMs = now;
 
   app().snapshot(snap);
+  updatePower();
+  if (power == Power::Off) return;
 
   // Teach-Modus wurde ggf. über die Webseite gestartet/beendet -> Screen folgen.
   if (snap.teachPhase != TeachPhase::Idle) {
@@ -1274,6 +1359,7 @@ void showUpdateProgress(int percent, const char* title) {
   static int lastPercent = -2;
   if (percent == lastPercent && percent >= 0 && percent < 100) return;
   lastPercent = percent;
+  wake();
 
   canvas.fillScreen(kColBg);
   drawHeader();
@@ -1292,6 +1378,21 @@ void showUpdateProgress(int percent, const char* title) {
     canvas.drawString("Bitte nicht ausschalten", kW / 2, 190);
   }
   canvas.pushSprite(0, 0);
+}
+
+uint8_t screenOffMin() { return offMinutes; }
+
+void setScreenOffMin(uint8_t minutes) {
+  // auf die nächstgelegene wählbare Stufe runden
+  uint8_t best = kScreenOffSteps[0];
+  for (uint8_t s : kScreenOffSteps) {
+    if (abs((int)s - (int)minutes) < abs((int)best - (int)minutes)) best = s;
+  }
+  if (best != offMinutes) {
+    offMinutes = best;
+    settings::saveScreenOffMin(best);
+  }
+  wake();
 }
 
 }  // namespace ui

@@ -16,6 +16,8 @@
  */
 #pragma once
 
+#include <stdint.h>
+
 namespace ui {
 
 /// Initialisiert Display und Zeichenpuffer.
@@ -31,5 +33,10 @@ void loop();
  * @param title    Überschrift
  */
 void showUpdateProgress(int percent, const char* title);
+
+/// Energiesparen: Display nach so vielen Minuten ohne Aktivität dimmen (0 = nie).
+uint8_t screenOffMin();
+/// Setzt die Zeit (wird auf die nächste wählbare Stufe gerundet), speichert sie und weckt das Display.
+void setScreenOffMin(uint8_t minutes);
 
 }  // namespace ui

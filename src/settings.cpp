@@ -434,6 +434,10 @@ uint8_t loadMicGain() {
 
 void saveMicGain(uint8_t gain) { prefs.putUChar("micGain", gain); }
 
+uint8_t loadScreenOffMin() { return prefs.getUChar("scrOff", cfg::kScreenOffMinDefault); }
+
+void saveScreenOffMin(uint8_t minutes) { prefs.putUChar("scrOff", minutes); }
+
 void loadWifi(WifiSettings& w) {
   w.ssid = prefs.getString("ssid", "");
   w.password = prefs.getString("pass", "");
