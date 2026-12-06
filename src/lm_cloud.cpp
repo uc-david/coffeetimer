@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 uc-david
+/**
+ * @file lm_cloud.cpp
+ * @brief Bluetooth-Token aus der La-Marzocco-Cloud (siehe lm_cloud.h).
+ *
+ * Signatur der Anfragen (wie pylamarzocco, util/_authentication.py):
+ *  - Schlüssel: ECDSA P-256, öffentlicher Schlüssel als DER (SubjectPublicKeyInfo).
+ *  - secret   = SHA256("<id>.<b64(pubDer)>.<b64(SHA256(id))>")
+ *  - proof(s) = eigener Misch-Algorithmus über s mit secret, danach SHA256, Base64
+ *  - /auth/init: X-App-Installation-Id, X-Request-Proof = proof("<id>.<b64(SHA256(pubDer))>"),
+ *    Body {"pk": b64(pubDer)}
+ *  - sonst: X-App-Installation-Id, X-Timestamp (ms), X-Nonce (UUID),
+ *    X-Request-Signature = b64(ECDSA-SHA256-DER("<id>.<nonce>.<ts>.<proof("<id>.<nonce>.<ts>")>"))
+ */
+#include "lm_cloud.h"
+
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <esp_heap_caps.h>
+#include <esp_random.h>
+#include <mbedtls/base64.h>
+#include <mbedtls/ecdsa.h>
+#include <mbedtls/platform.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
+#include <sys/time.h>
+
+#include <functional>
+#include <vector>
+
+#if MBEDTLS_VERSION_MAJOR >= 3
+#define LM_PRIV(x) MBEDTLS_PRIVATE(x)
+#else
+#define LM_PRIV(x) x
+#endif
+
+namespace {
+
+constexpr const char* kHost = "lion.lamarzocco.io";
+constexpr const char* kApi = "/api/customer-app";
+constexpr time_t kValidEpoch = 1735689600;  ///< 01.01.2025 – davor ist die Uhr nicht gestellt
+
+/// Wurzelzertifikate für lion.lamarzocco.io (Amazon, gültig bis 2038 bzw. 2037).
+/// Das Passwort geht so nur an den echten Server.
+const char kRootCa[] = R"PEM(-----BEGIN CERTIFICATE-----
+MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF
+ADA5MQswCQYDVQQGEwJVUzEPMA0GA1UEChMGQW1hem9uMRkwFwYDVQQDExBBbWF6
+b24gUm9vdCBDQSAxMB4XDTE1MDUyNjAwMDAwMFoXDTM4MDExNzAwMDAwMFowOTEL
+MAkGA1UEBhMCVVMxDzANBgNVBAoTBkFtYXpvbjEZMBcGA1UEAxMQQW1hem9uIFJv
+b3QgQ0EgMTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALJ4gHHKeNXj
+ca9HgFB0fW7Y14h29Jlo91ghYPl0hAEvrAIthtOgQ3pOsqTQNroBvo3bSMgHFzZM
+9O6II8c+6zf1tRn4SWiw3te5djgdYZ6k/oI2peVKVuRF4fn9tBb6dNqcmzU5L/qw
+IFAGbHrQgLKm+a/sRxmPUDgH3KKHOVj4utWp+UhnMJbulHheb4mjUcAwhmahRWa6
+VOujw5H5SNz/0egwLX0tdHA114gk957EWW67c4cX8jJGKLhD+rcdqsq08p8kDi1L
+93FcXmn/6pUCyziKrlA4b9v7LWIbxcceVOF34GfID5yHI9Y/QCB/IIDEgEw+OyQm
+jgSubJrIqg0CAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMC
+AYYwHQYDVR0OBBYEFIQYzIU07LwMlJQuCFmcx7IQTgoIMA0GCSqGSIb3DQEBCwUA
+A4IBAQCY8jdaQZChGsV2USggNiMOruYou6r4lK5IpDB/G/wkjUu0yKGX9rbxenDI
+U5PMCCjjmCXPI6T53iHTfIUJrU6adTrCC2qJeHZERxhlbI1Bjjt/msv0tadQ1wUs
+N+gDS63pYaACbvXy8MWy7Vu33PqUXHeeE6V/Uq2V8viTO96LXFvKWlJbYK8U90vv
+o/ufQJVtMVT8QtPHRh8jrdkPSHCa2XV4cdFyQzR1bldZwgJcJmApzyMZFo6IQ6XU
+5MsI+yMRQ+hDKXJioaldXgjUkK642M4UwtBV8ob2xJNDd2ZhwLnoQdeXeGADbkpy
+rqXRfboQnoZsG4q5WTP468SQvvG5
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIID7zCCAtegAwIBAgIBADANBgkqhkiG9w0BAQsFADCBmDELMAkGA1UEBhMCVVMx
+EDAOBgNVBAgTB0FyaXpvbmExEzARBgNVBAcTClNjb3R0c2RhbGUxJTAjBgNVBAoT
+HFN0YXJmaWVsZCBUZWNobm9sb2dpZXMsIEluYy4xOzA5BgNVBAMTMlN0YXJmaWVs
+ZCBTZXJ2aWNlcyBSb290IENlcnRpZmljYXRlIEF1dGhvcml0eSAtIEcyMB4XDTA5
+MDkwMTAwMDAwMFoXDTM3MTIzMTIzNTk1OVowgZgxCzAJBgNVBAYTAlVTMRAwDgYD
+VQQIEwdBcml6b25hMRMwEQYDVQQHEwpTY290dHNkYWxlMSUwIwYDVQQKExxTdGFy
+ZmllbGQgVGVjaG5vbG9naWVzLCBJbmMuMTswOQYDVQQDEzJTdGFyZmllbGQgU2Vy
+dmljZXMgUm9vdCBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkgLSBHMjCCASIwDQYJKoZI
+hvcNAQEBBQADggEPADCCAQoCggEBANUMOsQq+U7i9b4Zl1+OiFOxHz/Lz58gE20p
+OsgPfTz3a3Y4Y9k2YKibXlwAgLIvWX/2h/klQ4bnaRtSmpDhcePYLQ1Ob/bISdm2
+8xpWriu2dBTrz/sm4xq6HZYuajtYlIlHVv8loJNwU4PahHQUw2eeBGg6345AWh1K
+Ts9DkTvnVtYAcMtS7nt9rjrnvDH5RfbCYM8TWQIrgMw0R9+53pBlbQLPLJGmpufe
+hRhJfGZOozptqbXuNC66DQO4M99H67FrjSXZm86B0UVGMpZwh94CDklDhbZsc7tk
+6mFBrMnUVN+HL8cisibMn1lUaJ/8viovxFUcdUBgF4UCVTmLfwUCAwEAAaNCMEAw
+DwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFJxfAN+q
+AdcwKziIorhtSpzyEZGDMA0GCSqGSIb3DQEBCwUAA4IBAQBLNqaEd2ndOxmfZyMI
+bw5hyf2E3F/YNoHN2BtBLZ9g3ccaaNnRbobhiCPPE95Dz+I0swSdHynVv/heyNXB
+ve6SbzJ08pGCL72CQnqtKrcgfU28elUSwhXqvfdqlS5sdJ/PHLTyxQGjhdByPq1z
+qwubdQxtRbeOlKyWN7Wg0I8VRw7j6IPdj/3vQQF3zCepYoUz8jcI73HPdwbeyBkd
+iEDPfUYd/x7H4c7/I9vG+o1VTqkC50cRRj70/b17KSa7qWFiNyi2LSr2EIZkyXCn
+0q23KXB56jzaYyWf/Wi3MOxw+3WKt21gZ7IeyLnp2KhvAotnDU0mV3HaIPzBSlCN
+sSi6
+-----END CERTIFICATE-----
+)PEM";
+
+/// Anfang des DER-kodierten öffentlichen P-256-Schlüssels; danach folgt der Punkt (04 || X || Y).
+constexpr uint8_t kSpkiPrefix[26] = {0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+                                     0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00};
+constexpr size_t kPubDerLen = sizeof(kSpkiPrefix) + 65;
+
+int rng(void*, unsigned char* buf, size_t len) {
+  esp_fill_random(buf, len);  // Hardware-Zufall (bei aktivem WLAN echter Zufall)
+  return 0;
+}
+
+void sha256(const void* data, size_t len, uint8_t out[32]) {
+#if MBEDTLS_VERSION_MAJOR >= 3
+  mbedtls_sha256(static_cast<const unsigned char*>(data), len, out, 0);
+#else
+  mbedtls_sha256_ret(static_cast<const unsigned char*>(data), len, out, 0);
+#endif
+}
+
+String b64(const uint8_t* data, size_t len) {
+  std::vector<unsigned char> buf(4 * ((len + 2) / 3) + 1);
+  size_t olen = 0;
+  if (mbedtls_base64_encode(buf.data(), buf.size(), &olen, data, len) != 0) return String();
+  return String(reinterpret_cast<const char*>(buf.data()));  // mbedtls schließt mit '\0' ab
+}
+
+String uuid4() {
+  uint8_t b[16];
+  esp_fill_random(b, sizeof(b));
+  b[6] = (b[6] & 0x0F) | 0x40;
+  b[8] = (b[8] & 0x3F) | 0x80;
+  char s[37];
+  snprintf(s, sizeof(s), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2],
+           b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+  return s;
+}
+
+/// "Proof" der App (pylamarzocco: generate_request_proof).
+String proof(const String& base, const uint8_t secret[32]) {
+  uint8_t w[32];
+  memcpy(w, secret, sizeof(w));
+  for (size_t i = 0; i < base.length(); ++i) {
+    const uint8_t b = static_cast<uint8_t>(base[i]);
+    const uint8_t idx = b % 32;
+    const uint8_t shift = w[(idx + 1) % 32] & 7;
+    const uint8_t x = b ^ w[idx];
+    w[idx] = static_cast<uint8_t>((x << shift) | (x >> (8 - shift)));
+  }
+  uint8_t h[32];
+  sha256(w, sizeof(w), h);
+  return b64(h, sizeof(h));
+}
+
+/// Schlüssel dieser Installation (im NVS, Namensraum "lmcloud").
+struct Key {
+  String id;
+  mbedtls_ecdsa_context ec;
+  uint8_t pubDer[kPubDerLen] = {};
+  uint8_t secret[32] = {};
+  bool registered = false;
+
+  Key() { mbedtls_ecdsa_init(&ec); }
+  ~Key() {
+    mbedtls_ecdsa_free(&ec);
+    memset(secret, 0, sizeof(secret));
+  }
+  Key(const Key&) = delete;
+  Key& operator=(const Key&) = delete;
+
+  /// Lädt den gespeicherten Schlüssel oder erzeugt (fresh = immer) einen neuen.
+  bool load(bool fresh) {
+    mbedtls_ecdsa_free(&ec);
+    mbedtls_ecdsa_init(&ec);
+    Preferences p;
+    p.begin("lmcloud", false);
+    uint8_t d[32];
+    String storedId = p.getString("id", "");
+    const bool have = !fresh && storedId.length() == 36 && p.getBytes("d", d, sizeof(d)) == sizeof(d);
+    bool ok;
+    if (have) {
+      id = storedId;
+      registered = p.getBool("reg", false);
+      ok = mbedtls_ecp_group_load(&ec.LM_PRIV(grp), MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+           mbedtls_mpi_read_binary(&ec.LM_PRIV(d), d, sizeof(d)) == 0 &&
+           mbedtls_ecp_mul(&ec.LM_PRIV(grp), &ec.LM_PRIV(Q), &ec.LM_PRIV(d), &ec.LM_PRIV(grp).G, rng, nullptr) == 0;
+    } else {
+      id = uuid4();
+      registered = false;
+      ok = mbedtls_ecdsa_genkey(&ec, MBEDTLS_ECP_DP_SECP256R1, rng, nullptr) == 0 &&
+           mbedtls_mpi_write_binary(&ec.LM_PRIV(d), d, sizeof(d)) == 0;
+      if (ok) {
+        p.putString("id", id);
+        p.putBytes("d", d, sizeof(d));
+        p.putBool("reg", false);
+        Serial.println("[lmcloud] neuer Schlüssel erzeugt");
+      }
+    }
+    memset(d, 0, sizeof(d));
+    p.end();
+    if (!ok) return false;
+
+    memcpy(pubDer, kSpkiPrefix, sizeof(kSpkiPrefix));
+    size_t olen = 0;
+    if (mbedtls_ecp_point_write_binary(&ec.LM_PRIV(grp), &ec.LM_PRIV(Q), MBEDTLS_ECP_PF_UNCOMPRESSED, &olen,
+                                       pubDer + sizeof(kSpkiPrefix), 65) != 0 ||
+        olen != 65) {
+      return false;
+    }
+    uint8_t idHash[32];
+    sha256(id.c_str(), id.length(), idHash);
+    const String triple = id + "." + b64(pubDer, sizeof(pubDer)) + "." + b64(idHash, sizeof(idHash));
+    sha256(triple.c_str(), triple.length(), secret);
+    return true;
+  }
+
+  void markRegistered() {
+    Preferences p;
+    p.begin("lmcloud", false);
+    p.putBool("reg", true);
+    p.end();
+    registered = true;
+  }
+
+  /// Kopfzeilen für normale Anfragen (signiert).
+  bool sign(HTTPClient& http) {
+    const String nonce = uuid4();
+    timeval tv;
+    gettimeofday(&tv, nullptr);
+    char ts[24];
+    snprintf(ts, sizeof(ts), "%llu", (unsigned long long)tv.tv_sec * 1000ULL + tv.tv_usec / 1000);
+    const String input = id + "." + nonce + "." + ts;
+    const String data = input + "." + proof(input, secret);
+    uint8_t h[32];
+    sha256(data.c_str(), data.length(), h);
+    uint8_t sig[MBEDTLS_ECDSA_MAX_LEN];
+    size_t slen = 0;
+#if MBEDTLS_VERSION_MAJOR >= 3
+    const int rc = mbedtls_ecdsa_write_signature(&ec, MBEDTLS_MD_SHA256, h, sizeof(h), sig, sizeof(sig), &slen, rng,
+                                                 nullptr);
+#else
+    const int rc = mbedtls_ecdsa_write_signature(&ec, MBEDTLS_MD_SHA256, h, sizeof(h), sig, &slen, rng, nullptr);
+#endif
+    if (rc != 0) return false;
+    http.addHeader("X-App-Installation-Id", id);
+    http.addHeader("X-Timestamp", ts);
+    http.addHeader("X-Nonce", nonce);
+    http.addHeader("X-Request-Signature", b64(sig, slen));
+    return true;
+  }
+};
+
+/// Eine HTTPS-Anfrage. Rückgabe: HTTP-Status oder < 0 bei Verbindungsfehler.
+int call(WiFiClientSecure& tls, const char* method, const String& path, const String& body,
+         const std::function<bool(HTTPClient&)>& headers, String& response) {
+  HTTPClient http;
+  http.setConnectTimeout(10000);
+  http.setTimeout(15000);
+  http.useHTTP10(true);  // keine Chunked-Antwort
+  if (!http.begin(tls, String("https://") + kHost + kApi + path)) return HTTPC_ERROR_CONNECTION_REFUSED;
+  http.addHeader("Accept", "application/json");
+  if (body.length()) http.addHeader("Content-Type", "application/json");
+  if (!headers(http)) {
+    http.end();
+    return HTTPC_ERROR_SEND_HEADER_FAILED;
+  }
+  const int code = !strcmp(method, "GET") ? http.GET() : http.POST(body);
+  response = code > 0 ? http.getString() : String();
+  http.end();
+  return code;
+}
+
+String errorText(int code, const String& response, const char* what) {
+  if (code < 0) return String("Cloud nicht erreichbar (") + HTTPClient::errorToString(code) + ")";
+  if (code == 401) return "Cloud: E-Mail oder Passwort falsch";
+  if (code == 403 && response.indexOf("USER_MUST_ACCEPT_POLICY") >= 0)
+    return "Cloud: in der La-Marzocco-App zuerst die neue Datenschutzerklärung bestätigen";
+  return String("Cloud: ") + what + " fehlgeschlagen (HTTP " + code + ")";
+}
+
+/// mbedtls (TLS) holt seinen Speicher bevorzugt aus dem PSRAM – der interne RAM ist mit
+/// WLAN und Bluetooth knapp. Freigeben funktioniert für beide Bereiche gleich.
+void* tlsCalloc(size_t n, size_t size) {
+  void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+void tlsFree(void* p) { heap_caps_free(p); }
+
+String jsonString(const char* key1, const char* val1, const char* key2, const char* val2) {
+  JsonDocument doc;
+  doc[key1] = val1;
+  if (key2) doc[key2] = val2;
+  String s;
+  serializeJson(doc, s);
+  return s;
+}
+
+}  // namespace
+
+namespace lmcloud {
+
+Result fetchBleToken(const char* user, const char* password, const char* bleName, String& token, String& message) {
+  token = "";
+  if (!user || !user[0] || !password || !password[0]) {
+    message = "La-Marzocco-Konto (E-Mail/Passwort) fehlt";
+    return Result::Error;
+  }
+  if (!WiFi.isConnected()) {
+    message = "Token aus der Cloud: kein WLAN";
+    return Result::Error;
+  }
+  if (time(nullptr) < kValidEpoch) {
+    message = "Token aus der Cloud: Uhrzeit noch nicht gestellt";
+    return Result::Error;
+  }
+  if (psramFound()) mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
+
+  WiFiClientSecure tls;
+  tls.setCACert(kRootCa);
+  tls.setHandshakeTimeout(15);
+
+  // 1.–2. Registrieren (einmalig) und anmelden. Kennt die Cloud die Installation nicht
+  //       mehr, wird einmal mit neuem Schlüssel neu registriert.
+  Key key;
+  String response, accessToken;
+  const String signinBody = jsonString("username", user, "password", password);
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (!key.load(attempt > 0)) {
+      message = "Token aus der Cloud: Schlüssel fehlerhaft";
+      return Result::Error;
+    }
+    const bool justRegistered = !key.registered;
+    if (!key.registered) {
+      const String body = jsonString("pk", b64(key.pubDer, sizeof(key.pubDer)).c_str(), nullptr, nullptr);
+      uint8_t pubHash[32];
+      sha256(key.pubDer, sizeof(key.pubDer), pubHash);
+      const String initProof = proof(key.id + "." + b64(pubHash, sizeof(pubHash)), key.secret);
+      const int code = call(tls, "POST", "/auth/init", body,
+                            [&](HTTPClient& http) {
+                              http.addHeader("X-App-Installation-Id", key.id);
+                              http.addHeader("X-Request-Proof", initProof);
+                              return true;
+                            },
+                            response);
+      if (code < 200 || code >= 300) {
+        message = errorText(code, response, "Registrierung");
+        Serial.printf("[lmcloud] /auth/init: %d %s\n", code, response.c_str());
+        return Result::Error;
+      }
+      key.markRegistered();
+      Serial.println("[lmcloud] Installation registriert");
+    }
+    const int code = call(tls, "POST", "/auth/signin", signinBody,
+                          [&](HTTPClient& http) { return key.sign(http); }, response);
+    if (code >= 200 && code < 300) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, response)) accessToken = doc["accessToken"] | "";
+      break;
+    }
+    Serial.printf("[lmcloud] /auth/signin: HTTP %d\n", code);
+    if ((code == 401 || code == 403) && !justRegistered && response.indexOf("USER_MUST_ACCEPT_POLICY") < 0) continue;
+    message = errorText(code, response, "Anmeldung");
+    return code == 401 ? Result::BadLogin : Result::Error;
+  }
+  if (accessToken.isEmpty()) {
+    message = "Cloud: Anmeldung ohne Zugangs-Token";
+    return Result::Error;
+  }
+
+  // 3. Geräteliste mit den Bluetooth-Tokens
+  const String bearer = "Bearer " + accessToken;
+  const int code = call(tls, "GET", "/things", "",
+                        [&](HTTPClient& http) {
+                          http.addHeader("Authorization", bearer);
+                          return key.sign(http);
+                        },
+                        response);
+  if (code < 200 || code >= 300) {
+    message = errorText(code, response, "Geräteliste");
+    return Result::Error;
+  }
+  JsonDocument filter;
+  filter[0]["serialNumber"] = true;
+  filter[0]["bleAuthToken"] = true;
+  filter[0]["connected"] = true;
+  filter[0]["offlineMode"] = true;
+  JsonDocument doc;
+  if (deserializeJson(doc, response, DeserializationOption::Filter(filter)) || !doc.is<JsonArray>()) {
+    message = "Cloud: Geräteliste unlesbar";
+    return Result::Error;
+  }
+
+  // Seriennummer aus dem Bluetooth-Namen: "MICRA_MR012345" -> "MR012345"
+  String serial = bleName ? bleName : "";
+  const int sep = serial.lastIndexOf('_');
+  if (sep >= 0) serial = serial.substring(sep + 1);
+  String fallback, fallbackSerial, fallbackInfo, all;
+  int withToken = 0;
+  for (JsonObjectConst t : doc.as<JsonArrayConst>()) {
+    const String sn = t["serialNumber"] | "";
+    const String tk = t["bleAuthToken"] | "";
+    // Ist die Maschine nicht mit der Cloud verbunden, kann ihr Token dort veraltet sein.
+    const String info = String(t["offlineMode"] | false ? ", Offline-Modus" : "") +
+                        (t["connected"] | false ? ", Maschine online" : ", Maschine NICHT online");
+    if (all.length()) all += ", ";
+    all += sn;
+    if (tk.isEmpty()) continue;
+    ++withToken;
+    fallback = tk;
+    fallbackSerial = sn;
+    fallbackInfo = info;
+    if (serial.length() && sn.equalsIgnoreCase(serial)) {
+      token = tk;
+      message = "Token aus der Cloud geholt (" + sn + info + ")";
+      return Result::Ok;
+    }
+  }
+  if (withToken == 1) {  // nur eine Maschine im Konto -> die ist es
+    token = fallback;
+    message = "Token aus der Cloud geholt (" + fallbackSerial + fallbackInfo + ")";
+    return Result::Ok;
+  }
+  if (withToken == 0) {
+    message = all.length() ? "Cloud: kein Bluetooth-Token im Konto (" + all + ")"
+                           : String("Cloud: keine Maschine im Konto");
+  } else {
+    message = "Cloud: Maschine " + serial + " nicht im Konto (" + all + ")";
+  }
+  return Result::Error;
+}
+
+}  // namespace lmcloud

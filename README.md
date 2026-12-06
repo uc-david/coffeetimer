@@ -157,17 +157,21 @@ können gleichzeitig verbunden sein.
 
 1. Auf der Webseite unter *Kaffeemaschine* „Maschine verwenden“ anhaken und *Übernehmen* (oder am Display
    *EINST. → Maschine +*).
-2. **Token:** Die Maschine verlangt beim Verbinden einen Token. Er wird einmalig eingetragen, nur im Gerät
-   gespeichert und nie über die Webseite ausgegeben.
-   - **Maschine mit La-Marzocco-Konto (Regelfall):** Token mit dem Tool **LM Token** holen
-     ([Apollo2-Releases](https://github.com/mlsorensen/Apollo2/releases), „lmtoken“, für macOS/Windows/Linux). Die
-     Maschine muss dabei im **Pairing-Modus** sein (Micra / Mini: aus, Brühhebel nach links, einschalten, 5 s
-     warten, Hebel zurück nach rechts) – ist der Token im Konto noch leer, legt das Tool ihn über Bluetooth an.
-     Nur dieser Schritt braucht einmal Internet und das La-Marzocco-Konto.
-   - Steht der Token schon in Home Assistant: `/config/.storage/core.config_entries`, Eintrag
-     `"domain": "lamarzocco"`, `data` → `token`.
-   - **Maschine ohne Cloud-Konto:** Pairing-Modus und **Token von der Maschine lesen** (Display: *Token → LESEN*).
-     Bei Maschinen, die schon mit einem Konto verbunden waren, liefert die Maschine hier keinen Token.
+2. **Token:** Die Maschine verlangt beim Verbinden einen Token. Er wird nur im Gerät gespeichert und nie über
+   die Webseite ausgegeben.
+   - **Mit La-Marzocco-Konto (Regelfall):** unter *Kaffeemaschine → La-Marzocco-Konto* E-Mail und Passwort der
+     La-Marzocco-App eintragen und *Token aus der Cloud holen*. Lehnt die Maschine die Anmeldung später ab, holt
+     sich der Coffee Timer automatisch den aktuellen Token (höchstens alle 15 min, nur mit WLAN). Ablauf wie Home
+     Assistant: einmalige Registrierung des Geräts mit eigenem Schlüssel, Anmeldung, Geräteliste → `bleAuthToken`.
+     Die Verbindung geht nur an `lion.lamarzocco.io` mit geprüftem Zertifikat. Werden E-Mail/Passwort abgelehnt,
+     wird erst nach einer Änderung wieder versucht. Verlangt die Cloud eine neue Datenschutzerklärung, diese einmal
+     in der App bestätigen.
+   - **Ohne Konto:** Maschine in den Pairing-Modus bringen (Micra / Mini: aus, Brühhebel nach links, einschalten,
+     5 s warten, Hebel zurück nach rechts), dann am Display *EINST. → Token → HOLEN*. Bei Maschinen, die schon mit
+     einem Konto verbunden waren, liefert die Maschine hier keinen Token.
+   - Lehnt die Maschine die Anmeldung ab, obwohl der Token stimmt (z. B. kurz nach dem Einschalten), versucht der
+     Coffee Timer es nach 3 Fehlversuchen alle 2 min erneut. Der Diagnosebericht zeigt unter „Letzte Anmeldung“
+     die Antwort der Maschine.
 3. Danach verbindet sich der Coffee Timer automatisch und bei Abbruch neu. Stehen mehrere Maschinen in
    Reichweite: *Maschinen suchen* → *Koppeln*.
 
@@ -233,6 +237,7 @@ und die Antwort auf den letzten Befehl.
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
 | `src/machine.*` | La-Marzocco-Maschine über Bluetooth (Bezugsmeldungen, Status, Steuerung) |
+| `src/lm_cloud.*` | Bluetooth-Token aus der La-Marzocco-Cloud (Anmeldung, signierte Anfragen) |
 | `src/ble_bus.*` | gemeinsamer Bluetooth-Stack für Waage und Maschine |
 | `src/ui.*` | Display und Touch |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |

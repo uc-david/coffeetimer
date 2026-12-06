@@ -873,8 +873,10 @@ String itemValue(SetItem it) {
       break;
     }
     case SetItem::MachineToken:
-      snprintf(buf, sizeof(buf), "%s", machine::readingToken() ? "liest …"
-                                       : machine::config().token[0] ? "gespeichert" : "fehlt");
+      snprintf(buf, sizeof(buf), "%s", machine::readingToken()         ? "liest …"
+                                       : machine::fetchingCloudToken() ? "Cloud …"
+                                       : machine::config().token[0]    ? "gespeichert"
+                                                                       : "fehlt");
       break;
     case SetItem::MachineSearch:
       if (machine::searching()) {
@@ -1016,7 +1018,11 @@ void runAction(SetItem it) {
       break;
     }
     case SetItem::ScaleBound:   scale::unbind(); break;
-    case SetItem::MachineToken: machine::readToken(); break;
+    case SetItem::MachineToken:
+      // Mit Konto aus der Cloud, sonst von der Maschine (Pairing-Modus)
+      if (machine::config().cloudUser[0] && machine::config().cloudPass[0]) machine::fetchCloudToken();
+      else machine::readToken();
+      break;
     case SetItem::MachineSearch: machine::startSearch(); machineSel = 0; break;
     case SetItem::MachineChoose: {
       const std::vector<machine::Found> list = machine::found();
@@ -1073,7 +1079,7 @@ void drawSettings() {
                   : sel == SetItem::ScaleSearch || sel == SetItem::MachineSearch ? "SUCHEN"
                   : sel == SetItem::ScaleChoose || sel == SetItem::MachineChoose ? "KOPPELN"
                   : sel == SetItem::ScaleBound || sel == SetItem::MachineBound   ? "LÖSEN"
-                  : sel == SetItem::MachineToken ? "LESEN"
+                  : sel == SetItem::MachineToken ? "HOLEN"
                                                  : "LÖSCHEN";
   btnAction.color = isHarmless(sel) ? kColAccent : kColErr;
   btnAction.textColor = isHarmless(sel) ? kColDark : kColText;

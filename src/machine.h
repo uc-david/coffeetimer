@@ -10,7 +10,9 @@
  *
  * Anmeldung: Die Maschine verlangt nach dem Verbinden einen Token. Er lässt
  * sich einmalig von der Maschine lesen, solange sie im Pairing-Modus ist
- * (readToken()), oder von Hand eintragen.
+ * (readToken()), von Hand eintragen oder – mit hinterlegtem La-Marzocco-Konto –
+ * aus der Cloud holen (lm_cloud). Lehnt die Maschine den Token ab, wird er mit
+ * dem Konto automatisch erneuert.
  *
  * Was die Maschine per Bluetooth liefert bzw. annimmt:
  *  - Live-Meldungen zum Bezug (Start, laufende Zeit, Ende, Spülen) – damit
@@ -36,6 +38,7 @@ namespace machine {
 constexpr size_t kAddrLen = 18;   ///< "aa:bb:cc:dd:ee:ff" + '\0'
 constexpr size_t kNameLen = 24;
 constexpr size_t kTokenLen = 160;  ///< Länge ist nicht dokumentiert -> großzügig
+constexpr size_t kCloudLen = 64;   ///< E-Mail bzw. Passwort des La-Marzocco-Kontos
 
 /// Einstellungen (im NVS gespeichert, gelten für alle Profile).
 struct Config {
@@ -46,6 +49,9 @@ struct Config {
   char boundAddr[kAddrLen] = "";
   char boundName[kNameLen] = "";
   char token[kTokenLen] = "";  ///< Bluetooth-Token der Maschine
+  /// La-Marzocco-Konto: damit wird ein abgelehnter Token automatisch erneuert. Leer = aus.
+  char cloudUser[kCloudLen] = "";
+  char cloudPass[kCloudLen] = "";
 };
 
 /// Bei der Suche gefundene Maschine.
@@ -114,6 +120,15 @@ void unbind();
  */
 void readToken();
 bool readingToken();
+/**
+ * Holt den Token mit dem hinterlegten Konto aus der La-Marzocco-Cloud (WLAN nötig)
+ * und meldet sich damit neu an. Passiert auch automatisch, wenn die Maschine den
+ * Token ablehnt. Ergebnis über lastResult().
+ */
+void fetchCloudToken();
+bool fetchingCloudToken();
+/// Die Cloud hat E-Mail/Passwort abgelehnt (bis sie geändert werden kein automatischer Versuch).
+bool cloudLoginRejected();
 
 // Befehle (werden vom Maschinen-Task gesendet, Rückmeldung über lastResult())
 void setPower(bool on);

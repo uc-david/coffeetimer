@@ -66,7 +66,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   .field label { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
   .field small { color: var(--muted); display: block; margin-top: 2px; font-size: 12px; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
-  input[type=text], input[type=password] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  input[type=text], input[type=password], input[type=email] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
            background: var(--bg); color: var(--text); font-size: 15px; margin-bottom: 8px; }
   details summary { cursor: pointer; color: var(--muted); }
   .hidden { display: none; }
@@ -242,17 +242,17 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <small>Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie.
         Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.</small></div>
     <div class="field">
-      <label>Bluetooth-Token <b id="maTokenState"></b></label>
-      <input type="password" id="maToken" placeholder="nur zum Ändern eintragen" autocomplete="off">
+      <label>La-Marzocco-Konto</label>
+      <small id="maTokenState" style="margin:0 0 8px"></small>
+      <input type="email" id="maCloudUser" placeholder="E-Mail der La-Marzocco-App" autocomplete="off">
+      <input type="password" id="maCloudPass" placeholder="Passwort – nur zum Ändern eintragen" autocomplete="new-password">
       <div class="row">
-        <button onclick="readMachineToken()" id="maTokenBtn">Token von der Maschine lesen</button>
+        <button onclick="cloudMachineToken()" id="maCloudBtn">Token aus der Cloud holen</button>
       </div>
-      <small>Die Maschine verlangt einen Token. War sie schon mit einem La-Marzocco-Konto verbunden, lässt er sich
-        nicht von der Maschine lesen: dann einmalig mit dem Mac/PC-Tool „LM Token“
-        (github.com/mlsorensen/Apollo2, Releases „lmtoken“) holen – Maschine dabei im Pairing-Modus (aus, Brühhebel
-        links, einschalten, 5 s warten, Hebel rechts) – und hier eintragen. Steht er schon in Home Assistant
-        (La-Marzocco-Integration, <code>.storage/core.config_entries</code>, Feld <code>token</code>), geht auch der.
-        „Token von der Maschine lesen“ funktioniert nur bei Maschinen ohne Cloud-Konto.</small>
+      <small>Die Maschine verlangt beim Verbinden einen Token. Mit dem La-Marzocco-Konto holt ihn der Coffee Timer aus
+        der Cloud – und automatisch neu, sobald die Maschine ihn ablehnt (WLAN nötig). E-Mail und Passwort bleiben im
+        Gerät. E-Mail leeren = Konto entfernen. Maschinen ohne Konto: am Display unter EINST. → Token → HOLEN
+        (Maschine im Pairing-Modus).</small>
     </div>
     <div class="field">
       <label>Gekoppelte Maschine <b id="maBound"></b></label>
@@ -263,7 +263,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <table id="maFound" style="margin-top:6px"></table>
     </div>
     <div class="row"><button class="primary" onclick="saveMachine()">Übernehmen</button></div>
-    <small style="color:var(--muted)">Direkt per Bluetooth – ohne Cloud und ohne WLAN. Getestet wurde das Protokoll der
+    <small style="color:var(--muted)">Direkt per Bluetooth – die Cloud wird höchstens für den Token gebraucht. Getestet wurde das Protokoll der
       Linea Micra; Linea Mini (R) und GS3 mit Bluetooth sollten ebenso funktionieren.</small>
   </section>
 
@@ -844,9 +844,10 @@ function renderMachine(m) {
   $('maControls').classList.toggle('hidden', !m.connected);
   $('maPowerBtn').textContent = m.on ? 'Standby' : 'Einschalten';
   $('maSteamBtn').textContent = m.steamOn ? 'Dampf aus' : 'Dampf an';
-  $('maTokenState').textContent = m.hasToken ? 'gespeichert' : 'fehlt';
-  $('maTokenBtn').disabled = !!m.readingToken;
-  $('maTokenBtn').textContent = m.readingToken ? 'Token wird gelesen …' : 'Token von der Maschine lesen';
+  $('maTokenState').textContent = 'Token ' + (m.hasToken ? 'gespeichert' : 'fehlt') + ' · Konto ' +
+    (!m.hasCloud ? 'nicht hinterlegt' : m.cloudLoginBad ? 'Passwort abgelehnt' : 'hinterlegt');
+  $('maCloudBtn').disabled = !!m.cloudBusy;
+  $('maCloudBtn').textContent = m.cloudBusy ? 'Token wird geholt …' : 'Token aus der Cloud holen';
 
   const bound = m.boundAddr || '';
   $('maBound').textContent = bound ? `${m.boundName || 'Maschine'} (${bound})` : 'keine – erste passende Maschine';
@@ -867,6 +868,7 @@ function renderMachine(m) {
 
   if (!machineLoaded) {
     $('maEnabled').checked = m.enabled; $('maShotSource').checked = m.shotSource;
+    $('maCloudUser').value = m.cloudUser || '';
     machineLoaded = true;
   }
   // Steuerfelder einmalig je Verbindung mit den Werten der Maschine füllen
@@ -883,10 +885,25 @@ function renderMachine(m) {
 }
 function saveMachine() {
   const body = { enabled: $('maEnabled').checked, shotSource: $('maShotSource').checked };
-  if ($('maToken').value.trim()) body.token = $('maToken').value.trim();
-  post('/api/machine', body).then(() => { $('maToken').value = ''; });
+  body.cloudUser = $('maCloudUser').value.trim();
+  if ($('maCloudPass').value) body.cloudPass = $('maCloudPass').value;
+  post('/api/machine', body).then(() => { $('maCloudPass').value = ''; });
 }
-function readMachineToken() { post('/api/machine/read-token'); }
+async function cloudMachineToken() {
+  // Eingetippte Zugangsdaten zuerst speichern – „Übernehmen“ ist dafür nicht nötig.
+  const user = $('maCloudUser').value.trim(), pass = $('maCloudPass').value;
+  if (!user) { toast('Zuerst die E-Mail des La-Marzocco-Kontos eintragen'); return; }
+  if (!pass && !lastMachine.hasCloud) { toast('Zuerst das Passwort eintragen'); return; }
+  if (pass || user !== (lastMachine.cloudUser || '') || !lastMachine.enabled) {
+    const body = { enabled: true, cloudUser: user };
+    if (pass) body.cloudPass = pass;
+    const j = await post('/api/machine', body);
+    if (!j || !j.ok) return;
+    $('maCloudPass').value = '';
+    $('maEnabled').checked = true;
+  }
+  post('/api/machine/cloud-token');
+}
 function searchMachines() { post('/api/machine/search'); }
 function bindMachine(i) {
   const f = (lastMachine.found || [])[i];

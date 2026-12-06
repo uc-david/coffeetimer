@@ -24,12 +24,14 @@
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+#include <WiFi.h>
 #include <freertos/queue.h>
 #include <math.h>
 
 #include <atomic>
 
 #include "ble_bus.h"
+#include "lm_cloud.h"
 
 namespace {
 
@@ -51,7 +53,14 @@ constexpr uint32_t kScanSeconds = 4;       ///< Dauer eines Suchlaufs
 constexpr uint32_t kSearchSeconds = 5;     ///< vom Benutzer gestartete Suche
 constexpr uint32_t kRetryMs = 3000;        ///< Pause zwischen Verbindungsversuchen
 constexpr uint32_t kAuthRetryMs = 30000;   ///< nach falschem Token seltener versuchen
+/// Nach so vielen Ablehnungen in Folge nur noch selten versuchen (wie pylamarzocco: 3).
+constexpr uint32_t kMaxAuthFailures = 3;
+constexpr uint32_t kAuthGiveUpMs = 2 * 60 * 1000;
 constexpr uint32_t kPollMs = 10000;        ///< Zustand (Kessel, Modus, Tank) so oft lesen
+/// Token automatisch aus der Cloud höchstens so oft holen (abgelehnt bzw. fehlt).
+constexpr uint32_t kCloudRetryMs = 15 * 60 * 1000;
+/// Stack des Cloud-Tasks (TLS-Verbindung); nur während der Abfrage belegt.
+constexpr uint32_t kCloudStack = 10240;
 /// Kommt während eines Bezugs so lange keine Meldung, gilt er als beendet.
 constexpr uint32_t kBrewTimeoutMs = 60000;
 constexpr size_t kMaxFound = 8;
@@ -70,6 +79,12 @@ std::atomic<bool> searchRunning{false};
 std::atomic<bool> reconnectRequested{false};
 std::atomic<bool> tokenRequested{false};
 std::atomic<bool> configChanged{false};  ///< z. B. neuer Token -> sofort neu versuchen
+std::atomic<bool> cloudRequested{false};  ///< Token aus der Cloud holen (vom Benutzer)
+std::atomic<bool> cloudRunning{false};    ///< Cloud-Task läuft
+std::atomic<bool> cloudLoginBad{false};   ///< E-Mail/Passwort falsch -> nicht automatisch wiederholen
+uint32_t lastCloudMs = 0;                 ///< letzter Cloud-Versuch (nur Maschinen-Task)
+uint32_t cloudFetches = 0;                ///< Diagnose: erneuerte Tokens
+char seenName[machine::kNameLen] = "";    ///< zuletzt gefundene Maschine (unter mux)
 char result[112] = "";                    ///< Rückmeldung des letzten Befehls
 
 // Vorgemerkte Befehle (Bits) und ihre Werte
@@ -83,6 +98,7 @@ uint16_t wantMinutes = 30;
 // Diagnose
 uint32_t notifyCount = 0, invalidCount = 0, shotCount = 0, authFailures = 0;
 char lastNotify[96] = "";
+char authInfo[96] = "";  ///< Ablauf der letzten Anmeldung (Schreiben, MTU, Antwort der Maschine)
 
 // --- Bezug aus den Meldungen ableiten (nur im Bluetooth-Callback, unter mux) ---
 /// Zusammengeführte Felder der Meldungen seit Bezugsbeginn (wie pylamarzocco).
@@ -109,6 +125,7 @@ NimBLERemoteCharacteristic* writeChr = nullptr;
 NimBLERemoteCharacteristic* shotChr = nullptr;
 uint32_t lastPollMs = 0;
 uint32_t authFailedAtMs = 0;
+uint32_t authFailStreak = 0;  ///< Ablehnungen in Folge (seit letztem Erfolg bzw. neuem Token)
 TaskHandle_t task = nullptr;  ///< erst angelegt, wenn die Maschine eingeschaltet wird
 std::atomic<bool> shotSubscribed{false};  ///< Bezugsmeldungen abonniert (von der App gelesen)
 
@@ -403,13 +420,46 @@ void fetchToken() {
 
 /// Meldet sich mit dem Token an. true = angenommen.
 bool authenticate(const char* token) {
+  char info[sizeof(authInfo)];
+  auto note = [&](const char* text) {
+    portENTER_CRITICAL(&mux);
+    copyStr(authInfo, info);
+    portEXIT_CRITICAL(&mux);
+    Serial.printf("[machine] Anmeldung: %s\n", text);
+  };
   NimBLERemoteCharacteristic* chr = findChar(kAuthUuid);
-  if (!chr || !chr->writeValue(reinterpret_cast<const uint8_t*>(token), strlen(token), true)) return false;
+  const size_t len = strlen(token);
+  if (!chr) {
+    snprintf(info, sizeof(info), "Anmelde-Kennung fehlt (Token %u Z.)", (unsigned)len);
+    note(info);
+    return false;
+  }
+  const uint16_t mtu = client->getMTU();
+  if (!chr->writeValue(reinterpret_cast<const uint8_t*>(token), len, true)) {
+    snprintf(info, sizeof(info), "Schreiben fehlgeschlagen (Token %u Z., MTU %u, verschl. %d)", (unsigned)len,
+             (unsigned)mtu, client->getConnInfo().isEncrypted() ? 1 : 0);
+    note(info);
+    return false;
+  }
+  String answer;
   for (int i = 0; i < 10; ++i) {  // die Maschine bestätigt mit 0x01
     if (i) vTaskDelay(pdMS_TO_TICKS(50));
     const auto v = chr->readValue();
-    if (v.length() >= 1 && v.data()[0] == 0x01) return true;
+    answer = "";
+    for (size_t k = 0; k < v.length() && k < 8; ++k) {
+      char hex[4];
+      snprintf(hex, sizeof(hex), "%02x ", v.data()[k]);
+      answer += hex;
+    }
+    if (v.length() >= 1 && v.data()[0] == 0x01) {
+      snprintf(info, sizeof(info), "ok nach %d Lesungen (Token %u Z., MTU %u)", i + 1, (unsigned)len, (unsigned)mtu);
+      note(info);
+      return true;
+    }
   }
+  snprintf(info, sizeof(info), "abgelehnt, Antwort [%s] (Token %u Z., MTU %u)",
+           answer.isEmpty() ? "leer" : answer.c_str(), (unsigned)len, (unsigned)mtu);
+  note(info);
   return false;
 }
 
@@ -502,6 +552,9 @@ bool findAndConnect() {
       address = dev.getAddress();
       name = n.isEmpty() ? String(c.boundName) : n;
       found = true;
+      portENTER_CRITICAL(&mux);
+      copyStr(seenName, name.c_str());
+      portEXIT_CRITICAL(&mux);
     }
   }
   scan->clearResults();
@@ -536,12 +589,14 @@ bool findAndConnect() {
     portENTER_CRITICAL(&mux);
     ++authFailures;
     portEXIT_CRITICAL(&mux);
+    ++authFailStreak;
     disconnect();
     state = machine::State::AuthFailed;
     authFailedAtMs = millis();
     return false;
   }
 
+  authFailStreak = 0;
   readChr = findChar(kReadUuid);
   writeChr = findChar(kWriteUuid);
   shotChr = findChar(kShotUuid);
@@ -627,6 +682,63 @@ bool sendPending() {
   return pollState(cmds & kCmdStandby);
 }
 
+/// Holt den Token aus der Cloud (eigener Task: TLS braucht mehr Stack als der Maschinen-Task hat).
+void cloudTask(void*) {
+  const machine::Config c = machine::config();
+  char name[machine::kNameLen];
+  portENTER_CRITICAL(&mux);
+  copyStr(name, seenName[0] ? seenName : c.boundName);
+  portEXIT_CRITICAL(&mux);
+  setResult("Token wird aus der La-Marzocco-Cloud geholt …");
+  String token, message;
+  const lmcloud::Result r = lmcloud::fetchBleToken(c.cloudUser, c.cloudPass, name, token, message);
+  cloudLoginBad = r == lmcloud::Result::BadLogin;
+  if (r == lmcloud::Result::Ok) {
+    machine::Config now = machine::config();
+    if (token.length() >= machine::kTokenLen) {
+      message = "Token aus der Cloud ist zu lang";
+    } else if (token == now.token) {
+      if (state.load() == machine::State::AuthFailed) message += " – unverändert, Maschine lehnt ihn ab";
+      else message += " – unverändert";
+      // gleich noch einmal anmelden (Token kann inzwischen wieder gelten)
+      configChanged = true;
+    } else {
+      copyStr(now.token, token.c_str());
+      machine::setConfig(now);  // meldet sich damit neu an
+      portENTER_CRITICAL(&mux);
+      ++cloudFetches;
+      portEXIT_CRITICAL(&mux);
+    }
+  }
+  token = "";
+  setResult(message.c_str());
+  Serial.printf("[machine] Cloud-Task Stack frei (min): %u Bytes\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+  cloudRunning = false;
+  vTaskDelete(nullptr);
+}
+
+/// Startet bei Bedarf den Cloud-Task: auf Wunsch oder wenn der Token abgelehnt wird bzw. fehlt.
+void maybeFetchCloudToken() {
+  if (cloudRunning.load()) return;
+  const machine::Config c = machine::config();
+  const bool haveAccount = c.cloudUser[0] && c.cloudPass[0];
+  bool start = cloudRequested.exchange(false) && haveAccount;
+  if (!start) {
+    const machine::State s = state.load();
+    start = haveAccount && !cloudLoginBad.load() && WiFi.isConnected() &&
+            (s == machine::State::AuthFailed || (s == machine::State::NoToken && !tokenRequested.load())) &&
+            (!lastCloudMs || millis() - lastCloudMs >= kCloudRetryMs);
+  }
+  if (!start) return;
+  lastCloudMs = millis();
+  if (!lastCloudMs) lastCloudMs = 1;
+  cloudRunning = true;
+  if (xTaskCreatePinnedToCore(cloudTask, "lmcloud", kCloudStack, nullptr, 1, nullptr, 0) != pdPASS) {
+    cloudRunning = false;
+    setResult("Token aus der Cloud: zu wenig Speicher");
+  }
+}
+
 /// Maschinen-Task: Verbindung halten, Zustand lesen, Befehle senden.
 void machineTask(void*);
 
@@ -657,6 +769,7 @@ void machineTask(void*) {
       continue;
     }
     blebus::init();
+    maybeFetchCloudToken();
     // Vom Benutzer gestartete Suche (auch während einer Verbindung möglich)
     if (searchRequested.exchange(false)) {
       searchRunning = true;
@@ -697,9 +810,18 @@ void machineTask(void*) {
       continue;
     }
     disconnect();
+    // Während der Token aus der Cloud kommt, nicht verbinden (Ergebnis abwarten).
+    if (cloudRunning.load()) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
     // Nach falschem Token seltener versuchen – außer der Token wurde geändert.
-    if (configChanged.exchange(false)) authFailedAtMs = 0;
-    if (state == machine::State::AuthFailed && authFailedAtMs && millis() - authFailedAtMs < kAuthRetryMs &&
+    if (configChanged.exchange(false)) {
+      authFailedAtMs = 0;
+      authFailStreak = 0;
+    }
+    const uint32_t authWait = authFailStreak >= kMaxAuthFailures ? kAuthGiveUpMs : kAuthRetryMs;
+    if (state == machine::State::AuthFailed && authFailedAtMs && millis() - authFailedAtMs < authWait &&
         !tokenRequested.load()) {
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
@@ -720,6 +842,8 @@ void begin() {
   prefs.getString("bAddr", c.boundAddr, sizeof(c.boundAddr));
   prefs.getString("bName", c.boundName, sizeof(c.boundName));
   prefs.getString("token", c.token, sizeof(c.token));
+  prefs.getString("cUser", c.cloudUser, sizeof(c.cloudUser));
+  prefs.getString("cPass", c.cloudPass, sizeof(c.cloudPass));
   portENTER_CRITICAL(&mux);
   cfg = c;
   portEXIT_CRITICAL(&mux);
@@ -745,7 +869,13 @@ void setConfig(const Config& c) {
   prefs.putString("bAddr", c.boundAddr);
   prefs.putString("bName", c.boundName);
   prefs.putString("token", c.token);
+  prefs.putString("cUser", c.cloudUser);
+  prefs.putString("cPass", c.cloudPass);
   if (c.enabled) startTask();
+  if (strcmp(old.cloudUser, c.cloudUser) != 0 || strcmp(old.cloudPass, c.cloudPass) != 0) {
+    cloudLoginBad = false;  // neues Konto -> wieder automatisch versuchen
+    lastCloudMs = 0;
+  }
   if (strcmp(old.token, c.token) != 0) {
     configChanged = true;
     if (connected()) reconnectRequested = true;  // mit dem neuen Token anmelden
@@ -761,13 +891,14 @@ Status status() {
 }
 
 const char* stateText() {
+  if (cloudRunning.load()) return "holt Token (Cloud) …";
   switch (::state.load()) {
     case State::Off:        return "aus";
     case State::NoToken:    return "Token fehlt";
     case State::Scanning:   return "sucht …";
     case State::Connecting: return "verbindet …";
     case State::Connected:  return "verbunden";
-    case State::AuthFailed: return "Token abgelehnt";
+    case State::AuthFailed: return "Anmeldung abgelehnt";
   }
   return "?";
 }
@@ -839,6 +970,15 @@ void readToken() {
 
 bool readingToken() { return tokenRequested.load(); }
 
+void fetchCloudToken() {
+  setResult("Token wird aus der La-Marzocco-Cloud geholt …");
+  cloudRequested = true;
+}
+
+bool fetchingCloudToken() { return cloudRequested.load() || cloudRunning.load(); }
+
+bool cloudLoginRejected() { return cloudLoginBad.load(); }
+
 void setPower(bool on) {
   portENTER_CRITICAL(&mux);
   wantPower = on;
@@ -889,7 +1029,7 @@ String lastResult() {
 void diagnostics(String& out) {
   const Status s = status();
   const Config c = config();
-  char buf[360];  // Rückmeldung und Rohmeldung vollständig
+  char buf[600];  // Rückmeldung und Rohmeldung vollständig
   snprintf(buf, sizeof(buf),
            "Maschine: %s%s%s (%s), Modus %s, Kaffee %.1f/%.1f C, Dampf %.1f/%.1f C (%s), Wasser %s, "
            "Bezug von Maschine %s\n",
@@ -900,10 +1040,13 @@ void diagnostics(String& out) {
   out += buf;
   portENTER_CRITICAL(&mux);
   snprintf(buf, sizeof(buf), "  Kopplung: %s, Token %s, Meldungen %lu (ungueltig %lu), Bezuege %lu, "
-           "Anmeldung abgelehnt %lu x\n  Letzte Meldung: %s\n  Letzter Befehl: %s\n",
+           "Anmeldung abgelehnt %lu x\n  Letzte Anmeldung: %s\n  Cloud-Konto: %s, Token aus Cloud erneuert %lu x\n"
+           "  Letzte Meldung: %s\n  Letzter Befehl: %s\n",
            c.boundAddr[0] ? c.boundAddr : "keine (erste passende Maschine)", c.token[0] ? "gesetzt" : "fehlt",
            (unsigned long)notifyCount, (unsigned long)invalidCount, (unsigned long)shotCount,
-           (unsigned long)authFailures, lastNotify[0] ? lastNotify : "-", result[0] ? result : "-");
+           (unsigned long)authFailures, authInfo[0] ? authInfo : "-",
+           !(c.cloudUser[0] && c.cloudPass[0]) ? "fehlt" : cloudLoginBad.load() ? "Login abgelehnt" : "gesetzt",
+           (unsigned long)cloudFetches, lastNotify[0] ? lastNotify : "-", result[0] ? result : "-");
   portEXIT_CRITICAL(&mux);
   out += buf;
   if (task) {

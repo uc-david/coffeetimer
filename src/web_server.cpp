@@ -216,7 +216,10 @@ void handleStatus() {
       ma["standbyAfterBrew"] = m.standbyAfterBrew;
     }
     ma["result"] = machine::lastResult();
-    ma["readingToken"] = machine::readingToken();
+    ma["cloudUser"] = String(mc.cloudUser);  // das Passwort verlässt das Gerät nicht
+    ma["hasCloud"] = mc.cloudUser[0] && mc.cloudPass[0];
+    ma["cloudLoginBad"] = machine::cloudLoginRejected();
+    ma["cloudBusy"] = machine::fetchingCloudToken();
     ma["boundAddr"] = String(mc.boundAddr);
     ma["boundName"] = String(mc.boundName);
     ma["searching"] = machine::searching();
@@ -561,17 +564,24 @@ void begin() {
     scale::tare();
     sendOk(true, "Tariert");
   });
-  // Kaffeemaschine: Einstellungen {"enabled", "shotSource", "token"}
+  // Kaffeemaschine: Einstellungen {"enabled", "shotSource", "cloudUser", "cloudPass"}
   server.on("/api/machine", HTTP_POST, [] {
     JsonDocument in;
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
     machine::Config c = machine::config();
     c.enabled = in["enabled"] | c.enabled;
     c.shotSource = in["shotSource"] | c.shotSource;
-    if (in["token"].is<const char*>()) {  // nur übernehmen, wenn mitgeschickt
-      String t = in["token"].as<String>();
-      t.trim();
-      strlcpy(c.token, t.c_str(), sizeof(c.token));
+    if (in["cloudUser"].is<const char*>()) {
+      String u = in["cloudUser"].as<String>();
+      u.trim();
+      if (u.length() >= sizeof(c.cloudUser)) return sendOk(false, "E-Mail zu lang");
+      strlcpy(c.cloudUser, u.c_str(), sizeof(c.cloudUser));
+      if (u.isEmpty()) c.cloudPass[0] = '\0';  // Konto entfernen
+    }
+    if (in["cloudPass"].is<const char*>() && c.cloudUser[0]) {
+      const char* p = in["cloudPass"];
+      if (strlen(p) >= sizeof(c.cloudPass)) return sendOk(false, "Passwort zu lang");
+      strlcpy(c.cloudPass, p, sizeof(c.cloudPass));
     }
     machine::setConfig(c);
     sendOk(true, !c.enabled ? "Maschine deaktiviert"
@@ -595,10 +605,12 @@ void begin() {
     machine::unbind();
     sendOk(true, "Kopplung gelöst – erste passende Maschine wird verwendet");
   });
-  server.on("/api/machine/read-token", HTTP_POST, [] {
-    if (!machine::config().enabled) return sendOk(false, "Maschine zuerst einschalten");
-    machine::readToken();
-    sendOk(true, "Token wird gelesen – Maschine muss im Pairing-Modus sein");
+  server.on("/api/machine/cloud-token", HTTP_POST, [] {
+    const machine::Config c = machine::config();
+    if (!c.enabled) return sendOk(false, "Maschine zuerst einschalten");
+    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, "Zuerst E-Mail und Passwort eintragen und übernehmen");
+    machine::fetchCloudToken();
+    sendOk(true, "Token wird aus der La-Marzocco-Cloud geholt …");
   });
   // Steuerung: {"on": bool} bzw. {"value": x} / {"level": n} / {"enabled", "minutes", "afterBrew"}
   server.on("/api/machine/power", HTTP_POST, [] {
