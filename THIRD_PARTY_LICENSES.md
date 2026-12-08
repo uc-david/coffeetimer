@@ -15,10 +15,19 @@ Alle genannten Lizenzen sind mit der GPL-3.0 vereinbar.
 | efont-Schriften (in M5GFX enthalten) | BSD-3-Clause | © 2000–2001 /efont/ The Electronic Font Open Laboratory | http://openlab.ring.gr.jp/efont/ |
 | 7-Segment-Schrift „Font 7“ (in M5GFX enthalten) | BSD-artig, siehe M5GFX/LovyanGFX | © Bodmer (TFT_eSPI) bzw. Adafruit | https://github.com/Bodmer/TFT_eSPI |
 | ArduinoJson | MIT | © 2014–2026 Benoît Blanchon | https://github.com/bblanchon/ArduinoJson |
-| NimBLE-Arduino | Apache-2.0 | © 2020 Ryan Powell; teilweise abgeleitet von esp32-snippets, © 2017 Neil Kolban | https://github.com/h2zero/NimBLE-Arduino |
+| esp-nimble-cpp | Apache-2.0 | © 2020 Ryan Powell; teilweise abgeleitet von esp32-snippets, © 2017 Neil Kolban | https://github.com/h2zero/esp-nimble-cpp |
 | Arduino-ESP32 (Core) | LGPL-2.1 | © Espressif Systems und Beitragende | https://github.com/espressif/arduino-esp32 |
-| ESP-IDF | Apache-2.0 | © Espressif Systems | https://github.com/espressif/esp-idf |
+| ESP-IDF (inkl. NimBLE-Host, mbedTLS) | Apache-2.0 | © Espressif Systems; Apache Mynewt; The Mbed TLS Contributors | https://github.com/espressif/esp-idf |
+| ESP-Hosted (Tab5: WLAN/Bluetooth über den ESP32-C6) | Apache-2.0 | © Espressif Systems | https://github.com/espressif/esp-hosted-mcu |
 | littlefs / esp_littlefs | BSD-3-Clause / MIT | © The littlefs authors; © Brian Pugh | https://github.com/littlefs-project/littlefs, https://github.com/joltwallet/esp_littlefs |
+
+## Schrift „Inter“ (Tab5)
+
+Die Tab5-Oberfläche nutzt die Schrift **Inter** (© 2020 The Inter Project Authors, https://github.com/rsms/inter)
+unter der **SIL Open Font License 1.1**. Anders als die Bibliotheken oben liegt sie im Repository: als daraus
+erzeugte VLW-Dateien in `assets/tab5/` (Erzeugung: `tools/make_fonts.py`), der Lizenztext in
+`assets/tab5/OFL-Inter.txt`. Die OFL erlaubt das Einbetten in Software; die Schrift selbst darf nicht allein
+verkauft werden.
 
 Die vollständigen Lizenztexte liegen jeweils in den genannten Projekten (nach dem ersten Build auch lokal unter
 `.pio/libdeps/` bzw. im PlatformIO-Paket des Frameworks).

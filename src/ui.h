@@ -2,9 +2,13 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file ui.h
- * @brief Bedienoberfläche auf dem CoreS3-Display (320x240, Touch).
+ * @brief Bedienoberfläche am Display (Touch).
  *
- * Screens:
+ * Zwei Umsetzungen mit dieser Schnittstelle: ui.cpp für den CoreS3 (320x240,
+ * unten beschrieben) und ui_tab5.cpp für den Tab5 (1280x720, -DCOFFEE_TAB5).
+ * Die gemeinsame Logik (Menüeinträge, Energiesparen) steckt in ui_model.
+ *
+ * Screens am CoreS3:
  *  - Main:  großer Timer, Status, Live-Messwerte, Buttons TEACH/RESET/INFO
  *  - TeachSelect: Auswahl "Pumpe" oder "Störgeräusch" (z. B. Mühle) einlernen
  *  - Teach: Anleitung, Fortschritt, Mikrofonpegel; danach Ergebnis mit Begründung

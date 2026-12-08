@@ -1,4 +1,4 @@
-# Coffee Timer für Siebträgermaschinen (M5Stack CoreS3)
+# Coffee Timer für Siebträgermaschinen (M5Stack CoreS3 und Tab5)
 
 Ein Shot-Timer, der **ohne Eingriff in die Maschine** erkennt, wann die Pumpe läuft – am Geräusch und optional
 an der Vibration. Er misst die Bezugszeit, arbeitet mit gängigen **Bluetooth-Kaffeewaagen** zusammen und wiegt
@@ -25,16 +25,21 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 
 ## Hardware
 
-- **M5Stack CoreS3** (ESP32-S3, Touch-Display, Mikrofon, Beschleunigungssensor, RTC, Akku)
+- **M5Stack CoreS3** (ESP32-S3, Touch-Display, Mikrofon, Beschleunigungssensor, RTC, Akku) **oder**
+- **M5Stack Tab5** (ESP32-P4, 5-Zoll-Display 1280×720, Mikrofon, Beschleunigungssensor, RTC, Akku; WLAN und
+  Bluetooth über den eingebauten ESP32-C6) – gleiche Funktionen, eigene Oberfläche für das große Display
+  (siehe [Bedienung am Tab5](#bedienung-am-tab5))
 - optional eine der oben genannten Bluetooth-Waagen
 - optional eine La-Marzocco-Maschine mit Bluetooth (Linea Micra; Linea Mini (R) und GS3 nutzen dasselbe Protokoll)
 
 ## Installation
 
 1. [PlatformIO](https://platformio.org/) installieren (z. B. als Erweiterung für VS Code).
-2. Repository klonen und den CoreS3 per USB anschließen.
-3. Bauen und flashen: `pio run -t upload`
-   (klappt die Verbindung nicht: Reset-Taste ca. 2 s halten, bis die grüne LED leuchtet → Download-Modus).
+2. Repository klonen und das Gerät per USB anschließen.
+3. Bauen und flashen:
+   - CoreS3: `pio run -e m5stack-cores3 -t upload`
+     (klappt die Verbindung nicht: Reset-Taste ca. 2 s halten, bis die grüne LED leuchtet → Download-Modus)
+   - Tab5: `pio run -e m5stack-tab5 -t upload`
 4. Ohne WLAN-Daten öffnet das Gerät den Access-Point **CoffeeTimer-XXXX** (offen). Damit verbinden,
    `http://192.168.4.1` öffnen, unter *WLAN* die Zugangsdaten eintragen → das Gerät startet neu.
 5. Danach ist die Webseite unter `http://coffeetimer.local` bzw. der IP oben im Display erreichbar.
@@ -77,6 +82,21 @@ Lösch-Aktionen erst nach zweitem Tippen („SICHER?“). Änderungen wirken sof
 schaltet es ab) wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth laufen weiter.
 Berühren, ein Bezug, die Mühle, Teach oder eine Gewichtsänderung an der Waage wecken es; die weckende Berührung
 löst keinen Button aus.
+
+## Bedienung am Tab5
+
+Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
+
+- **Hauptseite:** links Status, aktives Profil und die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+  **antippen** zum Umschalten). Rechts Karten für die **Maschine** (Betriebsart, Kaffee- und Dampftemperatur,
+  Wassertank), die **Waage** (Gewicht, Durchfluss, Dosis), die **Erkennung** (Messbalken) und die
+  **letzten Bezüge** mit Uhrzeit, Gewicht und Verhältnis. Unten **TEACH** · **RESET** · **MENÜ**.
+- **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Firmware), *Erkennung*, *Waage*,
+  *Maschine*, *Gelernt* (Mühlen, Störgeräusche, Profil zurücksetzen) und *Gerät* (Display dimmen, Historie,
+  Display drehen). Jede Zeile hat ihre eigenen Bedienelemente: Schalter, **− / +** oder eine Aktion
+  (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem Finger verschieben. Lösch-Aktionen erst nach
+  zweitem Tippen („SICHER?“).
+- **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
 
 ## Einlernen (Teach)
 
@@ -213,8 +233,9 @@ und die Antwort auf den letzten Befehl.
 
 ## Firmware-Update über WLAN
 
-- **Webseite:** bauen, dann unter *Firmware-Update* die Datei `.pio/build/m5stack-cores3/firmware.bin` hochladen.
-- **PlatformIO:** `pio run -e m5stack-cores3-ota -t upload`. Funktioniert `coffeetimer.local` nicht, die IP
+- **Webseite:** bauen, dann unter *Firmware-Update* die Datei `.pio/build/m5stack-cores3/firmware.bin`
+  (Tab5: `.pio/build/m5stack-tab5/firmware.bin`) hochladen.
+- **PlatformIO:** `pio run -e m5stack-cores3-ota -t upload` (Tab5: `-e m5stack-tab5-ota`). Funktioniert `coffeetimer.local` nicht, die IP
   angeben: `--upload-port 192.168.x.y` (oder `upload_port` in `platformio.ini` anpassen).
 - Das Update landet im zweiten App-Slot und wird erst nach erfolgreicher Prüfung aktiv. Profile und
   Einstellungen bleiben erhalten.
@@ -244,7 +265,11 @@ und die Antwort auf den letzten Befehl.
 | `src/machine.*` | La-Marzocco-Maschine über Bluetooth (Bezugsmeldungen, Status, Steuerung) |
 | `src/lm_cloud.*` | Bluetooth-Token aus der La-Marzocco-Cloud (Anmeldung, signierte Anfragen) |
 | `src/ble_bus.*` | gemeinsamer Bluetooth-Stack für Waage und Maschine |
-| `src/ui.*` | Display und Touch |
+| `src/ui.h` | Schnittstelle der Display-Oberfläche |
+| `src/ui.cpp` | Display und Touch am CoreS3 (320×240) |
+| `src/ui_tab5.cpp` | Display und Touch am Tab5 (1280×720) |
+| `src/ui_model.*` | gemeinsame Logik beider Oberflächen: Einstellungsmenü, Energiesparen |
+| `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
 | `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |
 | `src/net_manager.*` | WLAN, Access-Point, mDNS, NTP |

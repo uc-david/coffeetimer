@@ -12,8 +12,8 @@
 
 namespace {
 
-// --- BMI270 (am internen I2C-Bus des CoreS3) ----------------------------------
-constexpr uint8_t kAddr = 0x69;
+// --- BMI270 (am internen I2C-Bus; CoreS3: 0x69, Tab5: 0x68) -------------------
+uint8_t kAddr = 0x69;  ///< wird in begin() ermittelt
 constexpr uint32_t kI2cFreq = 400000;
 constexpr uint8_t kRegChipId = 0x00;
 constexpr uint8_t kRegFifoLength = 0x24;  ///< 2 Byte, 14 Bit
@@ -165,7 +165,16 @@ void begin() {
   cfg.thresholdDb = constrain(prefs.getFloat("thDb", cfg.thresholdDb), 2.0f, 30.0f);
 
   uint8_t id = 0;
-  const bool found = M5.Imu.isEnabled() && readRegs(kRegChipId, &id, 1) && id == kChipId;
+  bool found = false;
+  if (M5.Imu.isEnabled()) {
+    for (uint8_t addr : {0x69, 0x68}) {
+      kAddr = addr;
+      if (readRegs(kRegChipId, &id, 1) && id == kChipId) {
+        found = true;
+        break;
+      }
+    }
+  }
   if (!found) {
     Serial.println("[vib] BMI270 nicht gefunden – Vibrationserkennung nicht verfügbar");
     return;

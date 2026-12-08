@@ -450,7 +450,7 @@ bool isScaleName(String name) {
 
 /// Sucht eine Characteristic in allen Services der verbundenen Waage.
 NimBLERemoteCharacteristic* findChar(const NimBLEUUID& uuid) {
-  auto* services = client->getServices(false);
+  auto* services = blebus::services(client, false);
   if (!services) return nullptr;
   for (NimBLERemoteService* svc : *services) {
     if (NimBLERemoteCharacteristic* c = svc->getCharacteristic(uuid)) return c;
@@ -468,7 +468,7 @@ void collectFound(NimBLEScanResults& results) {
   scale::Found list[kMaxFound];
   size_t n = 0;
   for (int i = 0; i < results.getCount(); ++i) {
-    NimBLEAdvertisedDevice dev = results.getDevice(i);
+    auto&& dev = blebus::device(results, i);
     const String name = dev.getName().c_str();
     if (!isScaleName(name)) continue;
     scale::Found f;
@@ -497,7 +497,7 @@ bool findAndConnect() {
   scan->setActiveScan(true);  // Name steht oft erst in der Scan-Antwort
   scan->setInterval(100);
   scan->setWindow(99);
-  NimBLEScanResults results = scan->start(kScanSeconds, false);
+  NimBLEScanResults results = blebus::scan(scan, kScanSeconds);
   collectFound(results);
 
   // Gekoppelt: nur genau diese Adresse. Sonst die erste Waage mit passendem Namen.
@@ -506,7 +506,7 @@ bool findAndConnect() {
   String name;
   bool found = false;
   for (int i = 0; i < results.getCount() && !found; ++i) {
-    NimBLEAdvertisedDevice dev = results.getDevice(i);
+    auto&& dev = blebus::device(results, i);
     const String n = dev.getName().c_str();
     const String a = dev.getAddress().toString().c_str();
     if (bound.isEmpty() ? isScaleName(n) : a.equalsIgnoreCase(bound)) {
@@ -521,7 +521,7 @@ bool findAndConnect() {
   state = scale::State::Connecting;
   if (!client) {
     client = NimBLEDevice::createClient();
-    client->setConnectTimeout(5);
+    client->setConnectTimeout(5000);  // Millisekunden (esp-nimble-cpp 2.x)
   }
   if (!client->connect(address)) return false;
 
@@ -577,7 +577,7 @@ void scaleTask(void*) {
       scan->setActiveScan(true);
       scan->setInterval(100);
       scan->setWindow(99);
-      NimBLEScanResults results = scan->start(kSearchSeconds, false);
+      NimBLEScanResults results = blebus::scan(scan, kSearchSeconds);
       collectFound(results);
       scan->clearResults();
       searchRunning = false;

@@ -5,8 +5,8 @@
  * @brief Coffee Timer – Einstiegspunkt.
  *
  * Erkennt am Geräusch, wann die Pumpe einer Siebträger-Kaffeemaschine läuft,
- * und misst die Bezugszeit. Anzeige auf dem M5Stack CoreS3 und parallel über
- * eine Webseite (http://coffeetimer.local bzw. IP-Adresse am Display).
+ * und misst die Bezugszeit. Anzeige auf dem M5Stack CoreS3 oder Tab5 und parallel
+ * über eine Webseite (http://coffeetimer.local bzw. IP-Adresse am Display).
  *
  * Modulübersicht:
  *   audio_features  FFT-Merkmale je Audio-Frame (Pegel, Bandspektrum)
@@ -15,7 +15,8 @@
  *   teach_mode      Einlernen von Pumpe, Mühlen, Störgeräuschen inkl. Qualitätsbewertung
  *   shot_timer      Bezugs-Timer und Historie
  *   app             zentrale Logik, Audio-Task, Threadsicherheit
- *   ui              Display und Touch
+ *   ui              Display und Touch (CoreS3: ui.cpp, Tab5: ui_tab5.cpp)
+ *   ui_model        gemeinsame Logik beider Oberflächen (Menü, Energiesparen)
  *   web_server      Webseite und JSON-API
  *   net_manager     WLAN / Access-Point / mDNS / NTP
  *   ota             Firmware-Update über WLAN (PlatformIO / Webseite)

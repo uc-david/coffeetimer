@@ -279,7 +279,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <label>Pumpe erkennen über</label>
       <select id="vibMode" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;width:100%">
         <option value="0">Mikrofon (Geräusch)</option>
-        <option value="1">Vibration (CoreS3 steht auf der Maschine)</option>
+        <option value="1">Vibration (Gerät steht auf der Maschine)</option>
         <option value="2">Mikrofon + Vibration (Start: beides, danach genügt eines)</option>
       </select>
     </div>
@@ -290,7 +290,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
         den Balken beobachten: Schwelle etwa in die Mitte zwischen Ruhe und laufender Pumpe legen.</small>
     </div>
     <div class="row"><button class="primary" onclick="saveVib()">Übernehmen</button></div>
-    <small style="color:var(--muted)">Der CoreS3 misst mit seinem Beschleunigungssensor das Zittern der Maschine. Dazu muss er
+    <small style="color:var(--muted)">Das Gerät misst mit seinem Beschleunigungssensor das Zittern der Maschine. Dazu muss es
       fest auf der Maschine stehen (z. B. Tassenablage). Unabhängig von Raumgeräuschen und der Mühle; „Mikrofon + Vibration“
       ist am zuverlässigsten. Hinweis: Auch eine Nachfüllpumpe (Zweikreiser) vibriert.</small>
   </section>

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file battery.h
- * @brief Akkustand des CoreS3 (über den Power-Management-Chip, M5.Power).
+ * @brief Akkustand des Geräts (über den Power-Management-Chip, M5.Power).
  *
  * Der Wert wird zyklisch zwischengespeichert, damit Display und Webseite ihn
  * jederzeit ohne zusätzliche I2C-Zugriffe abfragen können.

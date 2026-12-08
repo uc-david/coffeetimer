@@ -2,7 +2,7 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file datetime.h
- * @brief Uhrzeit und Datum mit der eingebauten RTC (BM8563) des CoreS3.
+ * @brief Uhrzeit und Datum mit der eingebauten RTC des Geräts (CoreS3: BM8563, Tab5: RX8130).
  *
  * - Beim Start übernimmt M5.begin() die Zeit aus der RTC (UTC) als Systemzeit,
  *   die Uhr läuft damit auch ohne WLAN.

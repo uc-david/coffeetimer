@@ -297,7 +297,7 @@ void onShotNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) 
 
 /// Sucht eine Characteristic in allen Services der verbundenen Maschine.
 NimBLERemoteCharacteristic* findChar(const NimBLEUUID& uuid) {
-  auto* services = client->getServices(false);
+  auto* services = blebus::services(client, false);
   if (!services) return nullptr;
   for (NimBLERemoteService* svc : *services) {
     if (NimBLERemoteCharacteristic* c = svc->getCharacteristic(uuid)) return c;
@@ -371,7 +371,7 @@ void collectFound(NimBLEScanResults& results) {
   machine::Found list[kMaxFound];
   size_t n = 0;
   for (int i = 0; i < results.getCount(); ++i) {
-    NimBLEAdvertisedDevice dev = results.getDevice(i);
+    auto&& dev = blebus::device(results, i);
     const String name = dev.getName().c_str();
     if (!isMachineName(name)) continue;
     machine::Found f;
@@ -537,7 +537,7 @@ bool findAndConnect() {
   scan->setActiveScan(true);  // Name steht oft erst in der Scan-Antwort
   scan->setInterval(100);
   scan->setWindow(99);
-  NimBLEScanResults results = scan->start(kScanSeconds, false);
+  NimBLEScanResults results = blebus::scan(scan, kScanSeconds);
   collectFound(results);
 
   // Gekoppelt: nur genau diese Adresse. Sonst die erste Maschine mit passendem Namen.
@@ -545,7 +545,7 @@ bool findAndConnect() {
   String name;
   bool found = false;
   for (int i = 0; i < results.getCount() && !found; ++i) {
-    NimBLEAdvertisedDevice dev = results.getDevice(i);
+    auto&& dev = blebus::device(results, i);
     const String n = dev.getName().c_str();
     const String a = dev.getAddress().toString().c_str();
     if (c.boundAddr[0] ? a.equalsIgnoreCase(c.boundAddr) : isMachineName(n)) {
@@ -569,7 +569,7 @@ bool findAndConnect() {
   state = machine::State::Connecting;
   if (!client) {
     client = NimBLEDevice::createClient();
-    client->setConnectTimeout(5);
+    client->setConnectTimeout(5000);  // Millisekunden (esp-nimble-cpp 2.x)
   }
   if (!client->connect(address)) return false;
   client->getServices(true);
@@ -779,7 +779,7 @@ void machineTask(void*) {
         scan->setActiveScan(true);
         scan->setInterval(100);
         scan->setWindow(99);
-        NimBLEScanResults results = scan->start(kSearchSeconds, false);
+        NimBLEScanResults results = blebus::scan(scan, kSearchSeconds);
         collectFound(results);
         scan->clearResults();
       }

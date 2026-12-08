@@ -23,16 +23,24 @@
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <mbedtls/base64.h>
-#include <mbedtls/ecdsa.h>
 #include <mbedtls/platform.h>
-#include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
+#if MBEDTLS_VERSION_MAJOR >= 4
+// mbedTLS 4 (Arduino-Core 4.x, z. B. Tab5): ECDSA und SHA-256 nur noch über PSA Crypto
+#include <psa/crypto.h>
+#define LM_PSA 1
+#else
+#include <mbedtls/ecdsa.h>
+#include <mbedtls/sha256.h>
+#define LM_PSA 0
+#endif
 #include <sys/time.h>
 
 #include <functional>
 #include <vector>
 
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if LM_PSA
+#elif MBEDTLS_VERSION_MAJOR >= 3
 #define LM_PRIV(x) MBEDTLS_PRIVATE(x)
 #else
 #define LM_PRIV(x) x
@@ -103,7 +111,10 @@ int rng(void*, unsigned char* buf, size_t len) {
 }
 
 void sha256(const void* data, size_t len, uint8_t out[32]) {
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if LM_PSA
+  size_t olen = 0;
+  psa_hash_compute(PSA_ALG_SHA_256, static_cast<const uint8_t*>(data), len, out, 32, &olen);
+#elif MBEDTLS_VERSION_MAJOR >= 3
   mbedtls_sha256(static_cast<const unsigned char*>(data), len, out, 0);
 #else
   mbedtls_sha256_ret(static_cast<const unsigned char*>(data), len, out, 0);
@@ -144,26 +155,76 @@ String proof(const String& base, const uint8_t secret[32]) {
   return b64(h, sizeof(h));
 }
 
+#if LM_PSA
+/// ECDSA-Signatur r||s (je 32 Byte) als DER: SEQUENCE { INTEGER r, INTEGER s }.
+/// @return 0 bei Erfolg; out braucht höchstens 72 Byte.
+int rawToDer(const uint8_t* raw, size_t rawLen, uint8_t* out, size_t& outLen) {
+  if (rawLen != 64) return -1;
+  uint8_t ints[2][35];
+  size_t lens[2];
+  for (int k = 0; k < 2; ++k) {
+    const uint8_t* v = raw + 32 * k;
+    size_t skip = 0;
+    while (skip < 31 && v[skip] == 0) ++skip;  // führende Nullen weglassen
+    const bool pad = v[skip] & 0x80;           // sonst negativ -> 0x00 voranstellen
+    const size_t n = 32 - skip + (pad ? 1 : 0);
+    ints[k][0] = 0x02;
+    ints[k][1] = static_cast<uint8_t>(n);
+    if (pad) ints[k][2] = 0x00;
+    memcpy(ints[k] + 2 + (pad ? 1 : 0), v + skip, 32 - skip);
+    lens[k] = n + 2;
+  }
+  out[0] = 0x30;
+  out[1] = static_cast<uint8_t>(lens[0] + lens[1]);
+  memcpy(out + 2, ints[0], lens[0]);
+  memcpy(out + 2 + lens[0], ints[1], lens[1]);
+  outLen = 2 + lens[0] + lens[1];
+  return 0;
+}
+#endif
+
 /// Schlüssel dieser Installation (im NVS, Namensraum "lmcloud").
 struct Key {
   String id;
+#if LM_PSA
+  psa_key_id_t key = 0;
+#else
   mbedtls_ecdsa_context ec;
+#endif
   uint8_t pubDer[kPubDerLen] = {};
   uint8_t secret[32] = {};
   bool registered = false;
 
+#if LM_PSA
+  Key() { psa_crypto_init(); }
+  ~Key() {
+    if (key) psa_destroy_key(key);
+    memset(secret, 0, sizeof(secret));
+  }
+#else
   Key() { mbedtls_ecdsa_init(&ec); }
   ~Key() {
     mbedtls_ecdsa_free(&ec);
     memset(secret, 0, sizeof(secret));
   }
+#endif
   Key(const Key&) = delete;
   Key& operator=(const Key&) = delete;
 
   /// Lädt den gespeicherten Schlüssel oder erzeugt (fresh = immer) einen neuen.
   bool load(bool fresh) {
+#if LM_PSA
+    if (key) psa_destroy_key(key);
+    key = 0;
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT);
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+#else
     mbedtls_ecdsa_free(&ec);
     mbedtls_ecdsa_init(&ec);
+#endif
     Preferences p;
     p.begin("lmcloud", false);
     uint8_t d[32];
@@ -173,14 +234,24 @@ struct Key {
     if (have) {
       id = storedId;
       registered = p.getBool("reg", false);
+#if LM_PSA
+      ok = psa_import_key(&attr, d, sizeof(d), &key) == PSA_SUCCESS;
+#else
       ok = mbedtls_ecp_group_load(&ec.LM_PRIV(grp), MBEDTLS_ECP_DP_SECP256R1) == 0 &&
            mbedtls_mpi_read_binary(&ec.LM_PRIV(d), d, sizeof(d)) == 0 &&
            mbedtls_ecp_mul(&ec.LM_PRIV(grp), &ec.LM_PRIV(Q), &ec.LM_PRIV(d), &ec.LM_PRIV(grp).G, rng, nullptr) == 0;
+#endif
     } else {
       id = uuid4();
       registered = false;
+#if LM_PSA
+      size_t dlen = 0;
+      ok = psa_generate_key(&attr, &key) == PSA_SUCCESS &&
+           psa_export_key(key, d, sizeof(d), &dlen) == PSA_SUCCESS && dlen == sizeof(d);
+#else
       ok = mbedtls_ecdsa_genkey(&ec, MBEDTLS_ECP_DP_SECP256R1, rng, nullptr) == 0 &&
            mbedtls_mpi_write_binary(&ec.LM_PRIV(d), d, sizeof(d)) == 0;
+#endif
       if (ok) {
         p.putString("id", id);
         p.putBytes("d", d, sizeof(d));
@@ -194,9 +265,13 @@ struct Key {
 
     memcpy(pubDer, kSpkiPrefix, sizeof(kSpkiPrefix));
     size_t olen = 0;
+#if LM_PSA
+    if (psa_export_public_key(key, pubDer + sizeof(kSpkiPrefix), 65, &olen) != PSA_SUCCESS || olen != 65) {
+#else
     if (mbedtls_ecp_point_write_binary(&ec.LM_PRIV(grp), &ec.LM_PRIV(Q), MBEDTLS_ECP_PF_UNCOMPRESSED, &olen,
                                        pubDer + sizeof(kSpkiPrefix), 65) != 0 ||
         olen != 65) {
+#endif
       return false;
     }
     uint8_t idHash[32];
@@ -225,12 +300,22 @@ struct Key {
     const String data = input + "." + proof(input, secret);
     uint8_t h[32];
     sha256(data.c_str(), data.length(), h);
-    uint8_t sig[MBEDTLS_ECDSA_MAX_LEN];
     size_t slen = 0;
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if LM_PSA
+    // PSA liefert r||s, die Cloud erwartet wie bisher DER
+    uint8_t raw[64];
+    uint8_t sig[80];
+    size_t rawLen = 0;
+    const int rc = psa_sign_hash(key, PSA_ALG_ECDSA(PSA_ALG_SHA_256), h, sizeof(h), raw, sizeof(raw), &rawLen) ==
+                           PSA_SUCCESS
+                       ? rawToDer(raw, rawLen, sig, slen)
+                       : -1;
+#elif MBEDTLS_VERSION_MAJOR >= 3
+    uint8_t sig[MBEDTLS_ECDSA_MAX_LEN];
     const int rc = mbedtls_ecdsa_write_signature(&ec, MBEDTLS_MD_SHA256, h, sizeof(h), sig, sizeof(sig), &slen, rng,
                                                  nullptr);
 #else
+    uint8_t sig[MBEDTLS_ECDSA_MAX_LEN];
     const int rc = mbedtls_ecdsa_write_signature(&ec, MBEDTLS_MD_SHA256, h, sizeof(h), sig, &slen, rng, nullptr);
 #endif
     if (rc != 0) return false;

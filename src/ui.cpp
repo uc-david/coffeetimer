@@ -6,6 +6,8 @@
  */
 #include "ui.h"
 
+#ifndef COFFEE_TAB5  // Tab5: eigene Oberfläche in ui_tab5.cpp
+
 #include <M5Unified.h>
 
 #include <algorithm>
@@ -17,9 +19,12 @@
 #include "net_manager.h"
 #include "scale.h"
 #include "settings.h"
+#include "ui_model.h"
 #include "vibration.h"
 
 namespace {
+
+using namespace uimodel;
 
 // ---------------------------------------------------------------------------
 // Farben (RGB565) und Layout
@@ -106,65 +111,9 @@ bool lastTimerRunning = false;
 /// Bereich der großen Zahl (zwischen Statuszeile und Gewichtszeile).
 constexpr int kBigTop = 56;
 constexpr int kBigBottom = 140;
-StatusSnapshot snap;  // groß -> statisch statt auf dem Stack
 
-// ---------------------------------------------------------------------------
-// Energiesparen: Display nach einer Weile ohne Aktivität dimmen, dann aus.
-// Mikrofon, Erkennung, WLAN und Bluetooth laufen unverändert weiter.
-// ---------------------------------------------------------------------------
-enum class Power { Awake, Dim, Off };
-Power power = Power::Awake;
-uint8_t offMinutes = cfg::kScreenOffMinDefault;  ///< 0 = nie dimmen
-uint32_t lastActivityMs = 0;
-bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
-float lastWakeWeight = NAN;
-
-/// Auswahlstufen für "Display dimmen" (Minuten, 0 = nie).
-constexpr uint8_t kScreenOffSteps[] = {0, 1, 2, 5, 10, 30};
-
-void setPower(Power p) {
-  if (p == power) return;
-  if (power == Power::Off) M5.Display.wakeup();
-  switch (p) {
-    case Power::Awake: M5.Display.setBrightness(cfg::kBrightnessAwake); break;
-    case Power::Dim:   M5.Display.setBrightness(cfg::kBrightnessDim); break;
-    case Power::Off:
-      M5.Display.setBrightness(0);
-      M5.Display.sleep();  // Panel in den Schlafmodus, Hintergrundbeleuchtung aus
-      break;
-  }
-  power = p;
-}
-
-void wake() {
-  lastActivityMs = millis();
-  setPower(Power::Awake);
-}
-
-/// Aktivität aus dem Zustand erkennen (Bezug, Mühle, Teach, Waage) und
-/// danach dimmen bzw. abschalten.
-void updatePower() {
-  const uint32_t now = millis();
-  bool active = snap.pumpRunning || snap.timerRunning || snap.grinderOn || snap.teachPhase != TeachPhase::Idle;
-  if (!isnan(snap.scaleWeight)) {
-    if (isnan(lastWakeWeight) || fabsf(snap.scaleWeight - lastWakeWeight) >= cfg::kWakeWeightG) {
-      if (!isnan(lastWakeWeight)) active = true;
-      lastWakeWeight = snap.scaleWeight;
-    }
-  }
-  if (active || offMinutes == 0) {
-    wake();
-    return;
-  }
-  const uint32_t idle = now - lastActivityMs;
-  const uint32_t dimAfter = offMinutes * 60000UL;
-  if (idle >= dimAfter + cfg::kScreenDimToOffMs) {
-    setPower(Power::Off);
-  } else if (idle >= dimAfter) {
-    setPower(Power::Dim);
-  }
-}
 uint32_t lastDrawMs = 0;
+bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
 
 // ---------------------------------------------------------------------------
 // Zeichen-Hilfen
@@ -301,24 +250,9 @@ void drawHeader() {
   canvas.drawString(netTxt, batteryLeft - 8, 13);
 }
 
-/// Sekunden mit einer Nachkommastelle, z. B. "27.4".
-String formatSeconds(uint32_t ms) {
-  char buf[16];
-  snprintf(buf, sizeof(buf), "%lu.%lu", (unsigned long)(ms / 1000), (unsigned long)((ms % 1000) / 100));
-  return buf;
-}
-
 // ---------------------------------------------------------------------------
 // Screens
 // ---------------------------------------------------------------------------
-
-/// Temperatur mit einer Nachkommastelle, "–" wenn unbekannt.
-String formatTemp(float t) {
-  if (isnan(t)) return "–";
-  char buf[12];
-  snprintf(buf, sizeof(buf), "%.1f", t);
-  return buf;
-}
 
 /// Zwei Zeilen zur Kaffeemaschine im Hauptbildschirm.
 void drawMachine() {
@@ -727,19 +661,10 @@ void drawInfo() {
 // Einstellungen am Display (alle Werte der Webseite, mit -/+ änderbar)
 // ---------------------------------------------------------------------------
 
-/// Einträge des Einstellungs-Screens.
-enum class SetItem {
-  Profile, Source, VibThreshold, Level, OnDelay, OffDelay, MinShot, MicGain, Scale, ScaleSearch, ScaleChoose,
-  ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Machine, MachineShot, MachinePower,
-  MachineSteam, MachineCoffee, MachineSteamLevel, MachineToken, MachineSearch, MachineChoose, MachineBound, Grinder,
-  Noise, ScreenOff, ClearHistory, ResetProfile
-};
-
 constexpr int kSetRowY = 30;                                ///< erste Zeile
 constexpr int kSetRowH = 22;                                ///< Zeilenhöhe
 constexpr int kSetRows = 7;                                 ///< Zeilen je Seite
 constexpr int kSetPagerY = kSetRowY + kSetRows * kSetRowH;  ///< Blätter-Leiste
-constexpr int kMaxSetItems = 32;
 
 Button btnMinus  {  4, kBtnY, 75, kBtnH, "-",       kColLine,   kColText, true};
 Button btnPlus   { 83, kBtnY, 75, kBtnH, "+",       kColLine,   kColText, true};
@@ -748,362 +673,6 @@ Button btnSetBack{241, kBtnY, 75, kBtnH, "ZURÜCK",  kColAccent, kColDark, true}
 
 int setSelected = 0;          ///< gewählter Eintrag
 int setPage = 0;              ///< aktuelle Seite
-uint8_t noiseSel = 0;         ///< gewähltes Störgeräusch (zum Löschen)
-uint8_t grinderSel = 0;       ///< gewählte Mühle (zum Löschen)
-uint8_t scaleSel = 0;         ///< gewählte Waage aus der Suche (zum Koppeln)
-uint8_t machineSel = 0;       ///< gewählte Maschine aus der Suche (zum Koppeln)
-SetItem confirmItem = SetItem::Profile;
-uint32_t confirmUntil = 0;    ///< Löschen erst nach zweitem Tippen bis zu diesem Zeitpunkt
-
-/// Stufen der Mikrofon-Verstärkung (feiner im unteren Bereich).
-constexpr uint8_t kGainSteps[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64};
-
-/// Sichtbare Einträge – abhängig von Sensor, Waage und gelernten Geräuschen.
-int buildItems(SetItem* out) {
-  int n = 0;
-  out[n++] = SetItem::Profile;
-  if (snap.vibAvailable) {
-    out[n++] = SetItem::Source;
-    if (snap.vibMode != 0) out[n++] = SetItem::VibThreshold;
-  }
-  out[n++] = SetItem::Level;
-  out[n++] = SetItem::OnDelay;
-  out[n++] = SetItem::OffDelay;
-  out[n++] = SetItem::MinShot;
-  out[n++] = SetItem::MicGain;
-  out[n++] = SetItem::Scale;
-  if (snap.scaleEnabled) {
-    out[n++] = SetItem::ScaleAutoTare;
-    out[n++] = SetItem::ScaleTimer;
-    out[n++] = SetItem::ScaleGrindTare;
-    out[n++] = SetItem::ScalePortafilter;
-    out[n++] = SetItem::ScaleSearch;
-    if (!scale::found().empty()) out[n++] = SetItem::ScaleChoose;
-    out[n++] = SetItem::ScaleBound;
-  }
-  out[n++] = SetItem::Machine;
-  if (snap.machineEnabled) {
-    if (snap.machineConnected) {
-      out[n++] = SetItem::MachinePower;
-      out[n++] = SetItem::MachineSteam;
-      out[n++] = SetItem::MachineCoffee;
-      out[n++] = SetItem::MachineSteamLevel;
-    }
-    out[n++] = SetItem::MachineShot;
-    out[n++] = SetItem::MachineToken;
-    out[n++] = SetItem::MachineSearch;
-    if (!machine::found().empty()) out[n++] = SetItem::MachineChoose;
-    out[n++] = SetItem::MachineBound;
-  }
-  if (snap.grinderCount > 0) out[n++] = SetItem::Grinder;
-  if (snap.noiseCount > 0) out[n++] = SetItem::Noise;
-  out[n++] = SetItem::ScreenOff;
-  out[n++] = SetItem::ClearHistory;
-  out[n++] = SetItem::ResetProfile;
-  return n;
-}
-
-const char* itemLabel(SetItem it) {
-  switch (it) {
-    case SetItem::Profile:      return "Profil";
-    case SetItem::Source:       return "Erkennung";
-    case SetItem::VibThreshold: return "Vibr.-Schwelle";
-    case SetItem::Level:        return "Pegel-Schwelle";
-    case SetItem::OnDelay:      return "Einschaltverz.";
-    case SetItem::OffDelay:     return "Ausschaltverz.";
-    case SetItem::MinShot:      return "Mindestdauer";
-    case SetItem::MicGain:      return "Mikrofon";
-    case SetItem::Scale:        return "Waage";
-    case SetItem::ScaleAutoTare:return "Auto-Tara";
-    case SetItem::ScaleTimer:   return "Waagen-Timer";
-    case SetItem::ScaleGrindTare: return "Mühlen-Tara";
-    case SetItem::ScalePortafilter: return "Siebträger";
-    case SetItem::ScaleSearch:  return "Waage suchen";
-    case SetItem::ScaleChoose:  return "Waage wählen";
-    case SetItem::ScaleBound:   return "Gekoppelt";
-    case SetItem::Machine:      return "Maschine";
-    case SetItem::MachineShot:  return "Bezug von Masch.";
-    case SetItem::MachinePower: return "Maschine an";
-    case SetItem::MachineSteam: return "Dampfkessel";
-    case SetItem::MachineCoffee: return "Kaffee-Temp.";
-    case SetItem::MachineSteamLevel: return "Dampfstufe";
-    case SetItem::MachineToken: return "Token";
-    case SetItem::MachineSearch: return "Masch. suchen";
-    case SetItem::MachineChoose: return "Masch. wählen";
-    case SetItem::MachineBound: return "Masch. gekoppelt";
-    case SetItem::Grinder:      return "Mühle";
-    case SetItem::Noise:        return "Störgeräusch";
-    case SetItem::ScreenOff:    return "Display dimmen";
-    case SetItem::ClearHistory: return "Historie";
-    case SetItem::ResetProfile: return "Profil zurücks.";
-  }
-  return "";
-}
-
-/// Eintrag hat einen mit -/+ änderbaren Wert?
-bool hasValue(SetItem it) {
-  return it != SetItem::ClearHistory && it != SetItem::ResetProfile && it != SetItem::ScaleSearch &&
-         it != SetItem::ScaleBound && it != SetItem::MachineToken && it != SetItem::MachineSearch &&
-         it != SetItem::MachineBound;
-}
-
-/// Eintrag hat eine Aktion (Löschen/Zurücksetzen)?
-bool hasAction(SetItem it) {
-  return it == SetItem::Noise || it == SetItem::Grinder || it == SetItem::ClearHistory ||
-         it == SetItem::ResetProfile || it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch ||
-         it == SetItem::ScaleChoose || (it == SetItem::ScaleBound && scale::config().boundAddr[0]) ||
-         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
-         (it == SetItem::MachineBound && machine::config().boundAddr[0]);
-}
-
-/// Aktionen, die ohne Sicherheitsabfrage sofort ausgeführt werden.
-bool isHarmless(SetItem it) {
-  // Kopplung lösen (ScaleBound) bewusst mit Rückfrage
-  return it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch || it == SetItem::ScaleChoose ||
-         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose;
-}
-
-String itemValue(SetItem it) {
-  const DetectorSettings& st = snap.settings;
-  char buf[40];
-  switch (it) {
-    case SetItem::Profile:
-      snprintf(buf, sizeof(buf), "%u: %.14s", snap.activeSlot + 1, snap.profileName);
-      break;
-    case SetItem::Source:
-      snprintf(buf, sizeof(buf), "%s", vibration::modeName(static_cast<vibration::Mode>(snap.vibMode)));
-      break;
-    case SetItem::VibThreshold: snprintf(buf, sizeof(buf), "+%.0f dB", snap.vibThresholdDb); break;
-    case SetItem::Level:       snprintf(buf, sizeof(buf), "%.0f %%", st.levelThreshold * 100.0f); break;
-    case SetItem::OnDelay:     snprintf(buf, sizeof(buf), "%u ms", st.onDelayMs); break;
-    case SetItem::OffDelay:    snprintf(buf, sizeof(buf), "%.1f s", st.offDelayMs / 1000.0f); break;
-    case SetItem::MinShot:     snprintf(buf, sizeof(buf), "%.0f s", st.minShotSeconds); break;
-    case SetItem::MicGain:     snprintf(buf, sizeof(buf), "%ux", snap.micGain); break;
-    case SetItem::Scale:
-      snprintf(buf, sizeof(buf), "%s", snap.scaleEnabled ? snap.scaleState : "aus");
-      break;
-    case SetItem::ScaleAutoTare: snprintf(buf, sizeof(buf), scale::config().autoTare ? "an" : "aus"); break;
-    case SetItem::ScaleTimer:    snprintf(buf, sizeof(buf), scale::config().syncTimer ? "an" : "aus"); break;
-    case SetItem::ScaleGrindTare: snprintf(buf, sizeof(buf), scale::config().grindTare ? "an" : "aus"); break;
-    case SetItem::ScalePortafilter: snprintf(buf, sizeof(buf), "%.1f g", scale::config().portafilterG); break;
-    case SetItem::ScaleSearch: {
-      const size_t n = scale::found().size();
-      if (scale::searching()) {
-        snprintf(buf, sizeof(buf), "sucht …");
-      } else {
-        snprintf(buf, sizeof(buf), "%u gefunden", (unsigned)n);
-      }
-      break;
-    }
-    case SetItem::ScaleChoose: {
-      const std::vector<scale::Found> list = scale::found();
-      if (scaleSel >= list.size()) scaleSel = 0;
-      if (list.empty()) {
-        snprintf(buf, sizeof(buf), "-");
-      } else {
-        snprintf(buf, sizeof(buf), "%.14s (%u/%u)", list[scaleSel].name, scaleSel + 1, (unsigned)list.size());
-      }
-      break;
-    }
-    case SetItem::ScaleBound: {
-      const scale::Config c = scale::config();
-      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
-      break;
-    }
-    case SetItem::Machine:
-      snprintf(buf, sizeof(buf), "%s", snap.machineEnabled ? machine::stateText() : "aus");
-      break;
-    case SetItem::MachineShot: snprintf(buf, sizeof(buf), machine::config().shotSource ? "an" : "aus"); break;
-    case SetItem::MachinePower:
-      snprintf(buf, sizeof(buf), "%s", machine::modeText(snap.machine.mode));
-      break;
-    case SetItem::MachineSteam:
-      snprintf(buf, sizeof(buf), "%s", snap.machine.steamEnabled < 0 ? "–" : snap.machine.steamEnabled ? "an" : "aus");
-      break;
-    case SetItem::MachineCoffee:
-      snprintf(buf, sizeof(buf), "%s °C", formatTemp(snap.machine.coffeeTarget).c_str());
-      break;
-    case SetItem::MachineSteamLevel: {
-      const float t = snap.machine.steamTarget;
-      if (isnan(t)) {
-        snprintf(buf, sizeof(buf), "–");
-      } else {
-        snprintf(buf, sizeof(buf), "%d (%.0f °C)", t < 128.0f ? 1 : t <= 130.0f ? 2 : 3, t);
-      }
-      break;
-    }
-    case SetItem::MachineToken:
-      snprintf(buf, sizeof(buf), "%s", machine::readingToken()         ? "liest …"
-                                       : machine::fetchingCloudToken() ? "Cloud …"
-                                       : machine::config().token[0]    ? "gespeichert"
-                                                                       : "fehlt");
-      break;
-    case SetItem::MachineSearch:
-      if (machine::searching()) {
-        snprintf(buf, sizeof(buf), "sucht …");
-      } else {
-        snprintf(buf, sizeof(buf), "%u gefunden", (unsigned)machine::found().size());
-      }
-      break;
-    case SetItem::MachineChoose: {
-      const std::vector<machine::Found> list = machine::found();
-      if (machineSel >= list.size()) machineSel = 0;
-      if (list.empty()) {
-        snprintf(buf, sizeof(buf), "-");
-      } else {
-        snprintf(buf, sizeof(buf), "%.14s (%u/%u)", list[machineSel].name, machineSel + 1, (unsigned)list.size());
-      }
-      break;
-    }
-    case SetItem::MachineBound: {
-      const machine::Config c = machine::config();
-      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
-      break;
-    }
-    case SetItem::Grinder:
-      snprintf(buf, sizeof(buf), "%.12s (%u/%u)", snap.grinderNames[grinderSel], grinderSel + 1,
-               snap.grinderCount);
-      break;
-    case SetItem::Noise:       snprintf(buf, sizeof(buf), "%u von %u", noiseSel + 1, snap.noiseCount); break;
-    case SetItem::ScreenOff:
-      if (offMinutes) snprintf(buf, sizeof(buf), "nach %u min", offMinutes);
-      else snprintf(buf, sizeof(buf), "nie");
-      break;
-    case SetItem::ClearHistory: snprintf(buf, sizeof(buf), "%u Einträge", (unsigned)snap.historyCount); break;
-    case SetItem::ResetProfile: snprintf(buf, sizeof(buf), snap.profileDefault ? "Standard" : "gelernt"); break;
-  }
-  return buf;
-}
-
-/// Wert eines Eintrags um eine Stufe ändern (dir = -1 / +1).
-void adjustItem(SetItem it, int dir) {
-  DetectorSettings s = app().settings();
-  switch (it) {
-    case SetItem::Profile:
-      app().cmdSelectSlot((snap.activeSlot + cfg::kProfileSlots + dir) % cfg::kProfileSlots);
-      return;
-    case SetItem::Source:
-    case SetItem::VibThreshold: {
-      vibration::Config c = vibration::config();
-      if (it == SetItem::Source) {
-        c.mode = static_cast<vibration::Mode>((static_cast<int>(c.mode) + 3 + dir) % 3);
-      } else {
-        c.thresholdDb += dir;
-      }
-      vibration::setConfig(c);
-      return;
-    }
-    case SetItem::Level:       s.levelThreshold += 0.05f * dir; break;
-    case SetItem::OnDelay:     s.onDelayMs = (uint16_t)std::max(0, (int)s.onDelayMs + 50 * dir); break;
-    case SetItem::OffDelay:    s.offDelayMs = (uint16_t)std::max(0, (int)s.offDelayMs + 100 * dir); break;
-    case SetItem::MinShot:     s.minShotSeconds += dir; break;
-    case SetItem::MicGain: {
-      // nächste Stufe oberhalb bzw. unterhalb der aktuellen Verstärkung
-      int idx = 0;
-      while (idx + 1 < (int)sizeof(kGainSteps) && kGainSteps[idx] < snap.micGain) ++idx;
-      if (kGainSteps[idx] != snap.micGain && dir < 0) ++idx;  // Zwischenwert -> darunter
-      idx = constrain(idx + dir, 0, (int)sizeof(kGainSteps) - 1);
-      app().cmdSetMicGain(kGainSteps[idx]);
-      return;
-    }
-    case SetItem::Scale:
-    case SetItem::ScaleAutoTare:
-    case SetItem::ScaleTimer:
-    case SetItem::ScaleGrindTare: {
-      // -/+ schaltet aus bzw. ein
-      scale::Config c = scale::config();
-      bool& flag = it == SetItem::Scale         ? c.enabled
-                   : it == SetItem::ScaleAutoTare ? c.autoTare
-                   : it == SetItem::ScaleTimer    ? c.syncTimer
-                                                  : c.grindTare;
-      flag = dir > 0;
-      scale::setConfig(c);
-      return;
-    }
-    case SetItem::ScaleChoose: {
-      const size_t n = scale::found().size();
-      if (n) scaleSel = (scaleSel + n + dir) % n;
-      return;
-    }
-    case SetItem::Machine:
-    case SetItem::MachineShot: {
-      machine::Config c = machine::config();
-      (it == SetItem::Machine ? c.enabled : c.shotSource) = dir > 0;
-      machine::setConfig(c);
-      return;
-    }
-    case SetItem::MachinePower: machine::setPower(dir > 0); return;
-    case SetItem::MachineSteam: machine::setSteam(dir > 0); return;
-    case SetItem::MachineCoffee: {
-      const float t = isnan(snap.machine.coffeeTarget) ? 93.0f : snap.machine.coffeeTarget;
-      machine::setCoffeeTemp(roundf(t * 2.0f) / 2.0f + 0.5f * dir);  // 0,5-°C-Schritte
-      return;
-    }
-    case SetItem::MachineSteamLevel: {
-      const float t = snap.machine.steamTarget;
-      const int level = isnan(t) ? 2 : t < 128.0f ? 1 : t <= 130.0f ? 2 : 3;
-      machine::setSteamLevel(constrain(level + dir, 1, 3));
-      return;
-    }
-    case SetItem::MachineChoose: {
-      const size_t n = machine::found().size();
-      if (n) machineSel = (machineSel + n + dir) % n;
-      return;
-    }
-    case SetItem::ScalePortafilter: {
-      scale::Config c = scale::config();
-      c.portafilterG = fmaxf(0.0f, roundf(c.portafilterG) + dir);
-      scale::setConfig(c);
-      return;
-    }
-    case SetItem::Grinder:
-      if (snap.grinderCount) grinderSel = (grinderSel + snap.grinderCount + dir) % snap.grinderCount;
-      return;
-    case SetItem::Noise:
-      if (snap.noiseCount) noiseSel = (noiseSel + snap.noiseCount + dir) % snap.noiseCount;
-      return;
-    case SetItem::ScreenOff: {
-      int idx = 0;
-      while (idx + 1 < (int)sizeof(kScreenOffSteps) && kScreenOffSteps[idx] < offMinutes) ++idx;
-      idx = constrain(idx + dir, 0, (int)sizeof(kScreenOffSteps) - 1);
-      ui::setScreenOffMin(kScreenOffSteps[idx]);
-      return;
-    }
-    default:
-      return;
-  }
-  app().cmdApplySettings(s);  // begrenzt die Werte und speichert im Profil
-}
-
-void runAction(SetItem it) {
-  switch (it) {
-    case SetItem::Noise:        app().cmdDeleteNoise(noiseSel); noiseSel = 0; break;
-    case SetItem::Grinder:      app().cmdDeleteGrinder(grinderSel); grinderSel = 0; break;
-    case SetItem::ClearHistory: app().cmdClearHistory(); break;
-    case SetItem::ResetProfile: app().cmdDeleteSlot(snap.activeSlot); break;
-    case SetItem::ScalePortafilter: scale::learnPortafilter(); break;
-    case SetItem::ScaleSearch:  scale::startSearch(); scaleSel = 0; break;
-    case SetItem::ScaleChoose: {
-      const std::vector<scale::Found> list = scale::found();
-      if (scaleSel < list.size()) scale::bind(list[scaleSel].addr, list[scaleSel].name);
-      break;
-    }
-    case SetItem::ScaleBound:   scale::unbind(); break;
-    case SetItem::MachineToken:
-      // Mit Konto aus der Cloud, sonst von der Maschine (Pairing-Modus)
-      if (machine::config().cloudUser[0] && machine::config().cloudPass[0]) machine::fetchCloudToken();
-      else machine::readToken();
-      break;
-    case SetItem::MachineSearch: machine::startSearch(); machineSel = 0; break;
-    case SetItem::MachineChoose: {
-      const std::vector<machine::Found> list = machine::found();
-      if (machineSel < list.size()) machine::bind(list[machineSel].addr, list[machineSel].name);
-      break;
-    }
-    case SetItem::MachineBound: machine::unbind(); break;
-    default: break;
-  }
-}
 
 void drawSettings() {
   SetItem items[kMaxSetItems];
@@ -1111,8 +680,6 @@ void drawSettings() {
   setSelected = constrain(setSelected, 0, n - 1);
   const int pages = (n + kSetRows - 1) / kSetRows;
   setPage = constrain(setPage, 0, pages - 1);
-  if (noiseSel >= snap.noiseCount) noiseSel = 0;
-  if (grinderSel >= snap.grinderCount) grinderSel = 0;
 
   // Zeilen: Bezeichnung links, Wert rechts; gewählte Zeile hinterlegt
   for (int r = 0; r < kSetRows; ++r) {
@@ -1143,15 +710,7 @@ void drawSettings() {
   const SetItem sel = items[setSelected];
   btnMinus.visible = btnPlus.visible = hasValue(sel);
   btnAction.visible = hasAction(sel);
-  const bool confirming = confirmItem == sel && millis() < confirmUntil;
-  btnAction.label = confirming ? "SICHER?"
-                  : sel == SetItem::ResetProfile ? "RESET"
-                  : sel == SetItem::ScalePortafilter ? "WIEGEN"
-                  : sel == SetItem::ScaleSearch || sel == SetItem::MachineSearch ? "SUCHEN"
-                  : sel == SetItem::ScaleChoose || sel == SetItem::MachineChoose ? "KOPPELN"
-                  : sel == SetItem::ScaleBound || sel == SetItem::MachineBound   ? "LÖSEN"
-                  : sel == SetItem::MachineToken ? "HOLEN"
-                                                 : "LÖSCHEN";
+  btnAction.label = confirming(sel) ? "SICHER?" : actionLabel(sel);
   btnAction.color = isHarmless(sel) ? kColAccent : kColErr;
   btnAction.textColor = isHarmless(sel) ? kColDark : kColText;
   drawButton(btnMinus);
@@ -1171,27 +730,19 @@ void handleSettingsTouch(int x, int y) {
     const int i = setPage * kSetRows + (y - kSetRowY) / kSetRowH;
     if (i < n) {
       setSelected = i;
-      confirmUntil = 0;
+      clearConfirm();
     }
   } else if (y >= kSetPagerY && y < kBtnY && pages > 1) {
     // linke Hälfte zurück, rechte Hälfte weiter blättern
     setPage = (setPage + (x < kW / 2 ? pages - 1 : 1)) % pages;
     setSelected = setPage * kSetRows;
-    confirmUntil = 0;
+    clearConfirm();
   } else if (btnMinus.hit(x, y)) {
     adjustItem(sel, -1);
   } else if (btnPlus.hit(x, y)) {
     adjustItem(sel, +1);
   } else if (btnAction.hit(x, y)) {
-    // Sicherheitsabfrage: erst nach zweitem Tippen innerhalb von 3 s ausführen
-    // (harmlose Aktionen wie Tara sofort)
-    if (isHarmless(sel) || (confirmItem == sel && millis() < confirmUntil)) {
-      runAction(sel);
-      confirmUntil = 0;
-    } else {
-      confirmItem = sel;
-      confirmUntil = millis() + 3000;
-    }
+    pressAction(sel);
   } else if (btnSetBack.hit(x, y)) {
     app().flushSettings();  // Änderungen beim Verlassen sofort sichern
     screen = Screen::Info;
@@ -1202,17 +753,10 @@ void handleSettingsTouch(int x, int y) {
 // Touch
 // ---------------------------------------------------------------------------
 
-/// Empfindlichkeit ändern: niedrigere Pegel-Schwelle = empfindlicher.
-void changeSensitivity(float delta) {
-  DetectorSettings s = app().settings();
-  s.levelThreshold -= delta;
-  app().cmdApplySettings(s);  // wird intern begrenzt und gespeichert
-}
-
 void handleTouch() {
   const auto t = M5.Touch.getDetail();
   if (t.wasPressed()) {
-    if (power != Power::Awake) swallowTouch = true;  // erste Berührung weckt nur
+    if (power() != Power::Awake) swallowTouch = true;  // erste Berührung weckt nur
     wake();
   }
   if (swallowTouch) {
@@ -1312,10 +856,11 @@ void handleTouch() {
 namespace ui {
 
 void begin() {
+  // Querformat 320x240. M5GFX 0.2 brauchte dafür Rotation 1, ab M5GFX 0.3 ist
+  // Rotation 0 die normale Querlage des CoreS3 -> an der Breite erkennen.
   M5.Display.setRotation(1);
-  M5.Display.setBrightness(cfg::kBrightnessAwake);
-  offMinutes = settings::loadScreenOffMin();
-  lastActivityMs = millis();
+  if (M5.Display.width() < M5.Display.height()) M5.Display.setRotation(0);
+  beginPower();
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   canvas.createSprite(kW, kH);
@@ -1326,13 +871,13 @@ void loop() {
 
   const uint32_t now = millis();
   // Gedimmt seltener neu zeichnen; aus: nur den Zustand prüfen (weckt bei Aktivität)
-  const uint32_t interval = power == Power::Awake ? cfg::kDisplayIntervalMs : cfg::kDisplayDimIntervalMs;
+  const uint32_t interval = power() == Power::Awake ? cfg::kDisplayIntervalMs : cfg::kDisplayDimIntervalMs;
   if (now - lastDrawMs < interval) return;
   lastDrawMs = now;
 
   app().snapshot(snap);
   updatePower();
-  if (power == Power::Off) return;
+  if (power() == Power::Off) return;
 
   // Teach-Modus wurde ggf. über die Webseite gestartet/beendet -> Screen folgen.
   if (snap.teachPhase != TeachPhase::Idle) {
@@ -1380,19 +925,6 @@ void showUpdateProgress(int percent, const char* title) {
   canvas.pushSprite(0, 0);
 }
 
-uint8_t screenOffMin() { return offMinutes; }
-
-void setScreenOffMin(uint8_t minutes) {
-  // auf die nächstgelegene wählbare Stufe runden
-  uint8_t best = kScreenOffSteps[0];
-  for (uint8_t s : kScreenOffSteps) {
-    if (abs((int)s - (int)minutes) < abs((int)best - (int)minutes)) best = s;
-  }
-  if (best != offMinutes) {
-    offMinutes = best;
-    settings::saveScreenOffMin(best);
-  }
-  wake();
-}
-
 }  // namespace ui
+
+#endif  // !COFFEE_TAB5

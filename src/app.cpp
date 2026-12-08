@@ -53,7 +53,7 @@ void App::begin() {
   extractor_.begin();
   teach_.begin();
 
-  // Beim CoreS3 teilen sich Lautsprecher und Mikrofon den I2S-Bus:
+  // Lautsprecher und Mikrofon teilen sich den I2S-Bus (CoreS3 und Tab5):
   // Lautsprecher abschalten, bevor das Mikrofon gestartet wird.
   M5.Speaker.end();
   auto micCfg = M5.Mic.config();

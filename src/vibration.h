@@ -2,9 +2,9 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file vibration.h
- * @brief Pumpenerkennung über Vibration (Beschleunigungssensor BMI270 des CoreS3).
+ * @brief Pumpenerkennung über Vibration (Beschleunigungssensor BMI270 des CoreS3 bzw. Tab5).
  *
- * Steht der CoreS3 direkt auf der Maschine (z. B. Tassenablage), überträgt
+ * Steht das Gerät direkt auf der Maschine (z. B. Tassenablage), überträgt
  * die Pumpe ihre Vibration auf das Gehäuse. Das ist unabhängig von
  * Raumgeräuschen und der Mühle, die meist nicht auf der Maschine steht.
  *
