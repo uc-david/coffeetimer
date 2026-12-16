@@ -73,6 +73,17 @@ float weight();
 bool stable();
 /// Durchfluss in g/s (über ~1 s gemittelt); 0 ohne Daten.
 float flowRate();
+/// Ein Messwert der Waage: Empfangszeit (millis) und Gewicht inkl. Dosier-Versatz.
+struct WeightSample {
+  uint32_t ms;
+  float g;
+};
+/**
+ * Kopiert die zuletzt empfangenen Messwerte (die letzten ~6 s), die nach afterMs
+ * eingetroffen sind – älteste zuerst. Für eine lückenlose Brühkurve.
+ * @return Anzahl der kopierten Werte (höchstens max)
+ */
+size_t samplesSince(uint32_t afterMs, WeightSample* out, size_t max);
 /// Akku der Waage in Prozent, -1 = unbekannt.
 int battery();
 /// Name bzw. Bluetooth-Adresse der verbundenen Waage.

@@ -749,19 +749,56 @@ struct CurvePoint {
   float g;      ///< Gewicht in g
   float flow;   ///< Durchfluss in g/s
 };
-constexpr size_t kCurveMax = 600;  ///< 60 s bei 100 ms; danach wird ausgedünnt
+/// Jeder Messwert der Waage (meist 10/s) wird ein Punkt: 120 s ohne Ausdünnen.
+constexpr size_t kCurveMax = 1200;
+constexpr uint32_t kCurveMinStepMs = 50;   ///< dichter als 20 Punkte/s nicht
+constexpr uint32_t kCurveFlowMs = 1000;    ///< Zeitfenster für den Durchfluss
+/// Fällt das Gewicht zwischen zwei Messwerten um mehr, wurde tariert.
+constexpr float kCurveTareDropG = 2.0f;
 CurvePoint curve[kCurveMax];
 size_t curveN = 0;
-uint32_t curveStepMs = 100;   ///< Abstand der Punkte (verdoppelt sich beim Ausdünnen)
+uint32_t curveStepMs = kCurveMinStepMs;  ///< Mindestabstand (verdoppelt sich beim Ausdünnen)
 bool curveShot = false;       ///< Bezug läuft (Aufzeichnung aktiv)
+uint32_t curveStartMs = 0;    ///< millis() bei Bezugszeit 0
+uint32_t curveLastMs = 0;     ///< Empfangszeit des zuletzt übernommenen Messwerts
 uint32_t snapMs = 0;          ///< millis() beim letzten Snapshot (für die Bezugszeit)
 
 void clearCurve() {
   curveN = 0;
-  curveStepMs = 100;
+  curveStepMs = kCurveMinStepMs;
 }
 
-/// Läuft bei jedem Durchlauf der Hauptschleife, unabhängig von der Bildrate.
+void addCurvePoint(uint32_t t, float g) {
+  if (curveN) {
+    const CurvePoint& last = curve[curveN - 1];
+    // Tara während des Bezugs (z. B. automatisch beim Pumpenstart): bisherige
+    // Punkte mitverschieben, damit die Kurve ohne Sprung weiterläuft.
+    if (g < last.g - kCurveTareDropG) {
+      const float shift = g - last.g;
+      for (size_t i = 0; i < curveN; ++i) curve[i].g += shift;
+    }
+    if (t < last.t + curveStepMs) return;
+  } else if (t > 0) {
+    curve[curveN++] = {0, g, 0.0f};  // Kurve beginnt bei Bezugszeit 0
+  }
+  if (curveN >= kCurveMax) {  // voll: jeden zweiten Punkt verwerfen
+    for (size_t i = 0; i < kCurveMax / 2; ++i) curve[i] = curve[2 * i];
+    curveN = kCurveMax / 2;
+    curveStepMs *= 2;
+  }
+  // Durchfluss: Steigung gegenüber dem Punkt ~1 s davor
+  float flow = 0.0f;
+  size_t j = curveN;
+  while (j > 0 && t - curve[j - 1].t <= kCurveFlowMs) --j;
+  if (j < curveN) {
+    const CurvePoint& ref = curve[j];
+    if (t - ref.t >= 200) flow = std::max(0.0f, (g - ref.g) * 1000.0f / (t - ref.t));
+  }
+  curve[curveN++] = {t, g, flow};
+}
+
+/// Läuft bei jedem Durchlauf der Hauptschleife. Übernimmt alle Messwerte der
+/// Waage mit ihrer Empfangszeit – unabhängig davon, wie lange das Zeichnen dauert.
 void sampleCurve() {
   if (!snap.timerRunning) {
     curveShot = false;
@@ -770,18 +807,21 @@ void sampleCurve() {
   if (!curveShot) {  // neuer Bezug
     curveShot = true;
     clearCurve();
+    // Der Timer startet rückdatiert (Erkennung braucht einen Moment): schon
+    // empfangene Messwerte ab Bezugszeit 0 mitnehmen.
+    curveStartMs = snapMs - snap.timerMs;
+    curveLastMs = curveStartMs - 1;
   }
-  if (!snap.scaleEnabled || !scale::connected()) return;
-  const uint32_t t = snap.timerMs + (millis() - snapMs);
-  if (curveN && t < curve[curveN - 1].t + curveStepMs) return;
-  const float g = scale::weight();
-  if (isnan(g)) return;
-  if (curveN == kCurveMax) {  // voll: jeden zweiten Punkt verwerfen
-    for (size_t i = 0; i < kCurveMax / 2; ++i) curve[i] = curve[2 * i];
-    curveN = kCurveMax / 2;
-    curveStepMs *= 2;
-  }
-  curve[curveN++] = {t, g, scale::flowRate()};
+  if (!snap.scaleEnabled) return;
+  scale::WeightSample s[16];
+  size_t n;
+  do {
+    n = scale::samplesSince(curveLastMs, s, 16);
+    for (size_t i = 0; i < n; ++i) {
+      addCurvePoint(s[i].ms - curveStartMs, s[i].g);
+      curveLastMs = s[i].ms;
+    }
+  } while (n == 16);
 }
 
 /// Kurve anzeigen? Mit Waage während des Bezugs und danach bis zum Reset.

@@ -302,7 +302,7 @@ size_t foundCount = 0;
 
 /// Ringpuffer (Zeit, Rohgewicht) für Durchfluss und Ruhe-Erkennung.
 struct Sample { uint32_t ms; float g; };
-constexpr size_t kSamples = 24;
+constexpr size_t kSamples = 64;  ///< ~6 s bei 10 Messwerten/s (Brühkurve ab Bezugsbeginn)
 Sample samples[kSamples];
 size_t sampleHead = 0, sampleCount = 0;
 
@@ -707,6 +707,19 @@ float flowRate() {
   const bool fresh = freshLocked();
   portEXIT_CRITICAL(&mux);
   return fresh && connected() ? rate : 0.0f;
+}
+
+size_t samplesSince(uint32_t afterMs, WeightSample* out, size_t max) {
+  size_t n = 0;
+  portENTER_CRITICAL(&mux);
+  if (freshLocked()) {
+    for (size_t i = sampleCount; i > 0 && n < max; --i) {  // älteste zuerst
+      const Sample& s = samples[(sampleHead + kSamples - i) % kSamples];
+      if (static_cast<int32_t>(s.ms - afterMs) > 0) out[n++] = {s.ms, s.g + doseOffset};
+    }
+  }
+  portEXIT_CRITICAL(&mux);
+  return connected() ? n : 0;
 }
 
 int battery() {
