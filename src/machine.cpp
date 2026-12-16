@@ -768,7 +768,10 @@ void machineTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
-    blebus::init();
+    if (!blebus::init()) {
+      vTaskDelay(pdMS_TO_TICKS(5000));
+      continue;
+    }
     maybeFetchCloudToken();
     // Vom Benutzer gestartete Suche (auch während einer Verbindung möglich)
     if (searchRequested.exchange(false)) {
@@ -891,6 +894,7 @@ Status status() {
 }
 
 const char* stateText() {
+  if (blebus::blockedAfterCrash()) return "Bluetooth-Fehler";
   if (cloudRunning.load()) return "holt Token (Cloud) …";
   switch (::state.load()) {
     case State::Off:        return "aus";

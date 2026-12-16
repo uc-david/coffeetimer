@@ -568,7 +568,10 @@ void scaleTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
-    blebus::init();
+    if (!blebus::init()) {
+      vTaskDelay(pdMS_TO_TICKS(5000));
+      continue;
+    }
     // Vom Benutzer gestartete Suche (auch während einer Verbindung möglich)
     if (searchRequested.exchange(false)) {
       searchRunning = true;
@@ -637,6 +640,7 @@ void setConfig(const Config& c) {
 }
 
 const char* stateText() {
+  if (blebus::blockedAfterCrash()) return "Bluetooth-Fehler";
   switch (::state.load()) {
     case State::Off:        return "aus";
     case State::Scanning:   return "sucht …";

@@ -29,7 +29,11 @@ inline const std::vector<NimBLERemoteService*>* services(NimBLEClient* c, bool r
 }
 
 /// Startet NimBLE beim ersten Aufruf (threadsicher, danach ohne Wirkung).
-void init();
+/// @return false, wenn Bluetooth nicht gestartet werden konnte (später erneut versuchen)
+bool init();
+
+/// Bluetooth ist bis zum nächsten Neustart aus, weil der letzte Start abgestürzt ist.
+bool blockedAfterCrash();
 
 /// RAII-Sperre für Suche und Verbindungsaufbau.
 class Guard {

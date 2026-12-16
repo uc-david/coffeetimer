@@ -13,7 +13,10 @@
  *    Liste lässt sich mit dem Finger verschieben
  *
  * Gezeichnet wird in einen Sprite im PSRAM (1280x720x16 Bit = 1,8 MB) und dann
- * komplett übertragen. Touch-Flächen werden beim Zeichnen registriert, so dass
+ * komplett übertragen. Der Sprite liegt hochkant wie das Panel (720x1280) und ist
+ * selbst gedreht; beim Übertragen ist das Display ungedreht, so dass M5GFX Zeile
+ * für Zeile kopiert statt jedes Pixel einzeln zu drehen (sonst >1 s pro Bild,
+ * und in der Zeit wird der Touch nicht abgefragt). Touch-Flächen werden beim Zeichnen registriert, so dass
  * Darstellung und Bedienung nie auseinanderlaufen.
  */
 #include "ui.h"
@@ -46,27 +49,82 @@ using namespace uimodel;
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
-constexpr uint16_t kColBg     = rgb(27, 20, 17);
-constexpr uint16_t kColCard   = rgb(42, 32, 27);
-constexpr uint16_t kColRaised = rgb(56, 43, 36);
-constexpr uint16_t kColLine   = rgb(74, 58, 48);
-constexpr uint16_t kColText   = rgb(243, 235, 228);
-constexpr uint16_t kColMuted  = rgb(179, 161, 151);
-constexpr uint16_t kColFaint  = rgb(120, 104, 95);
-constexpr uint16_t kColAccent = rgb(224, 164, 88);
-constexpr uint16_t kColRun    = rgb(255, 179, 71);
-constexpr uint16_t kColOk     = rgb(95, 191, 119);
-constexpr uint16_t kColWarn   = rgb(230, 180, 80);
-constexpr uint16_t kColErr    = rgb(229, 96, 90);
-constexpr uint16_t kColDark   = rgb(42, 26, 10);
+/// Farbschema. Alle Farben kommen aus C, umschaltbar im Menü (Reiter "Gerät").
+struct Palette {
+  const char* name;
+  uint16_t bg, card, raised, line;  ///< Hintergrund, Karten, erhabene Flächen, Linien
+  uint16_t text, muted, faint;      ///< Schrift: normal, gedämpft, schwach
+  uint16_t accent, run, ok, warn, err;
+  uint16_t dark;                    ///< Schrift auf farbigen Flächen (accent, ok, err …)
+  uint16_t flow;                    ///< Durchfluss in der Brühkurve
+};
+const Palette kThemes[] = {
+    {"Espresso", rgb(27, 20, 17), rgb(42, 32, 27), rgb(56, 43, 36), rgb(74, 58, 48),
+     rgb(243, 235, 228), rgb(179, 161, 151), rgb(120, 104, 95),
+     rgb(224, 164, 88), rgb(255, 179, 71), rgb(95, 191, 119), rgb(230, 180, 80), rgb(229, 96, 90),
+     rgb(42, 26, 10), rgb(110, 190, 230)},
+    {"Nacht", rgb(13, 16, 22), rgb(24, 29, 38), rgb(36, 43, 55), rgb(52, 61, 76),
+     rgb(232, 237, 245), rgb(150, 162, 180), rgb(96, 108, 126),
+     rgb(96, 165, 250), rgb(251, 146, 60), rgb(74, 222, 128), rgb(250, 204, 21), rgb(248, 113, 113),
+     rgb(10, 18, 32), rgb(45, 212, 191)},
+    {"Hell", rgb(242, 238, 233), rgb(255, 255, 255), rgb(228, 221, 212), rgb(212, 202, 191),
+     rgb(38, 28, 22), rgb(108, 94, 84), rgb(158, 144, 134),
+     rgb(168, 98, 26), rgb(214, 110, 0), rgb(30, 135, 70), rgb(176, 118, 0), rgb(196, 48, 44),
+     rgb(255, 255, 255), rgb(0, 122, 168)},
+    {"Kontrast", rgb(0, 0, 0), rgb(22, 22, 22), rgb(44, 44, 44), rgb(80, 80, 80),
+     rgb(255, 255, 255), rgb(200, 200, 200), rgb(140, 140, 140),
+     rgb(255, 204, 0), rgb(255, 140, 0), rgb(0, 224, 110), rgb(255, 204, 0), rgb(255, 72, 72),
+     rgb(0, 0, 0), rgb(0, 200, 255)},
+};
+constexpr uint8_t kThemeCount = sizeof(kThemes) / sizeof(kThemes[0]);
+uint8_t theme = 0;
+Palette C = kThemes[0];
 
-constexpr int kW = 1280;
-constexpr int kH = 720;
+/// Panel (nativ hochkant); der Zeichenpuffer hat immer diese Größe.
+constexpr int kPanelW = 720;
+constexpr int kPanelH = 1280;
 constexpr int kHeaderH = 64;
 constexpr int kMargin = 24;
-constexpr int kBarY = 616;     ///< Button-Leiste unten
 constexpr int kBarH = 88;
 constexpr int kRadius = 16;
+constexpr int kContentTop = kHeaderH + 20;
+constexpr int kSideW = 300;    ///< Menü quer: Reiterspalte links
+constexpr int kTabH = 64;      ///< Menü hochkant: Reiter oben (zwei Reihen)
+
+// Layout: hängt von der Ausrichtung ab (applyLayout). Quer 1280x720, hochkant 720x1280.
+bool portrait = false;
+int scrW = 1280, scrH = 720;
+int barY = 616;            ///< Button-Leiste unten
+int contentBottom = 596;   ///< Unterkante des Inhalts über der Button-Leiste
+int leftW = 800;           ///< Hauptseite quer: linke Spalte (Timer)
+int rightX = 848, rightW = 408;  ///< Hauptseite: Kartenspalte (hochkant volle Breite)
+int paneX = 348, paneW = 908;    ///< Menü: Liste
+int paneTop = 148, paneBottom = 704;
+int rowH = 92;             ///< Menü: Zeilenhöhe
+
+void applyLayout(uint8_t rot) {
+  portrait = (rot & 1) == 0;
+  scrW = portrait ? kPanelW : kPanelH;
+  scrH = portrait ? kPanelH : kPanelW;
+  barY = scrH - 16 - kBarH;
+  contentBottom = barY - 20;
+  leftW = portrait ? scrW - 2 * kMargin : 800;
+  rightX = portrait ? kMargin : kMargin + leftW + 24;
+  rightW = scrW - kMargin - rightX;
+  if (portrait) {
+    // Reiter in zwei Reihen oben, Liste darunter, ZURÜCK als Leiste unten
+    paneX = kMargin;
+    paneTop = kContentTop + 2 * kTabH + 8 + 20;
+    paneBottom = barY - 16;
+    rowH = 150;  // Bezeichnung oben, Bedienelemente darunter
+  } else {
+    paneX = kMargin + kSideW + 24;
+    paneTop = kContentTop + 64;  // unter der Überschrift
+    paneBottom = scrH - 16;
+    rowH = 92;
+  }
+  paneW = scrW - kMargin - paneX;
+}
 
 /// Bildwiederholung: 1,8 MB je Bild – etwas seltener als beim CoreS3 genügt
 /// (der Timer zeigt Zehntelsekunden).
@@ -100,7 +158,7 @@ enum class Act : uint8_t {
   LearnPump, LearnGrinder, LearnNoise,
   ResetAll, ResetTimer, ResetTare, ResetScale,
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
-  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate,
+  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme,
 };
 
 struct Zone {
@@ -112,7 +170,7 @@ constexpr size_t kMaxZones = 96;
 Zone zones[kMaxZones];
 size_t zoneCount = 0;
 /// Sichtbarer Bereich (Scroll-Liste): Flächen außerhalb werden nicht registriert.
-int clipTop = 0, clipBottom = kH;
+int clipTop = 0, clipBottom = scrH;
 
 void addZone(int x, int y, int w, int h, Act act, int arg = 0) {
   if (zoneCount >= kMaxZones) return;
@@ -145,7 +203,93 @@ uint32_t lastDrawMs = 0;
 bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
 
 Preferences uiPrefs;
-uint8_t rotation = 1;  ///< 1 oder 3 (um 180° gedreht)
+uint8_t rotation = 3;  ///< 3 = quer (Standard), 1 = quer gedreht, 0/2 = hochkant
+
+/// Reihenfolge beim Umschalten der Ausrichtung im Menü.
+constexpr uint8_t kRotationOrder[] = {3, 1, 0, 2};
+const char* rotationLabel(uint8_t r) {
+  switch (r) {
+    case 1:  return "Quer, gedreht";
+    case 0:  return "Hochkant";
+    case 2:  return "Hochkant, gedreht";
+    default: return "Quer";
+  }
+}
+
+/// Finger darf sich so weit bewegen und es zählt trotzdem als Antippen. M5Unified
+/// wertet schon 8 Pixel als Wischen – auf dem großen Display verrutscht ein
+/// Finger beim Tippen leicht weiter, und das Tippen ging verloren.
+constexpr int kTapSlop = 40;
+
+/// Touch-Ereignisse seit der letzten Auswertung. Ein Bild braucht einige hundert
+/// Millisekunden; damit ein kurzes Antippen in der Zeit nicht verloren geht, wird
+/// der Touch auch während des Zeichnens abgefragt (pollTouch) und hier gesammelt.
+struct TouchLatch {
+  bool pressed = false;    ///< Finger aufgesetzt
+  bool clicked = false;    ///< angetippt und losgelassen, an (x, y)
+  int16_t x = 0, y = 0;
+  int dragDy = 0;          ///< senkrechte Wischbewegung (Summe)
+  int16_t dragX = -1, dragY = -1;  ///< wo die Wischbewegung begann
+};
+TouchLatch touchLatch;
+uint32_t lastTouchPollMs = 0;
+
+/// Laufende Berührung: Startpunkt und ob der Finger weiter als kTapSlop gewandert ist.
+int16_t gestureX = 0, gestureY = 0;
+bool gestureMoved = false;
+
+/// Aktuellen Touch-Zustand von M5.Touch übernehmen. Antippen erkennen wir selbst
+/// (Loslassen nahe am Startpunkt, egal wie lange), Wischen ist bei M5Unified
+/// "flick" (schnell) oder "drag" (nach dem Halten) – beides verschiebt Listen.
+void latchTouch() {
+  const auto t = M5.Touch.getDetail();
+  if (t.wasPressed()) {
+    touchLatch.pressed = true;
+    gestureX = t.x;
+    gestureY = t.y;
+    gestureMoved = false;
+  }
+  if (t.isPressed()) {
+    if (abs(t.x - gestureX) > kTapSlop || abs(t.y - gestureY) > kTapSlop) gestureMoved = true;
+    if (t.isFlicking() || t.isDragging()) {
+      touchLatch.dragDy += t.deltaY();
+      touchLatch.dragX = gestureX;
+      touchLatch.dragY = gestureY;
+    }
+  }
+  if (t.wasReleased() && !gestureMoved) {
+    touchLatch.clicked = true;
+    touchLatch.x = gestureX;  // Startpunkt: dort hat der Finger getroffen
+    touchLatch.y = gestureY;
+  }
+}
+
+/// Touch zwischendurch abfragen (beim Zeichnen), höchstens alle 15 ms.
+void pollTouch() {
+  const uint32_t now = millis();
+  if (now - lastTouchPollMs < 15) return;
+  lastTouchPollMs = now;
+  M5.Touch.update(now);
+  latchTouch();
+}
+
+/// Sprite unverändert ins Bildspeicher-Panel kopieren (siehe Dateikopf).
+void pushFrame() {
+  pollTouch();  // nicht während der Übertragung: da ist das Display ungedreht
+  M5.Display.setRotation(0);
+  canvas.pushSprite(0, 0);
+  M5.Display.setRotation(rotation);  // Touch-Koordinaten folgen der Display-Drehung
+  pollTouch();
+}
+
+/// Drehung für Display (Touch), Sprite (Zeichnen) und Layout gemeinsam setzen.
+void applyRotation() {
+  M5.Display.setRotation(rotation);
+  canvas.setRotation(rotation);
+  applyLayout(rotation);
+}
+
+void applyTheme() { C = kThemes[theme < kThemeCount ? theme : 0]; }
 
 SetGroup tabGroup(Tab t) {
   switch (t) {
@@ -181,6 +325,7 @@ void text(const String& s, int x, int y, SmoothFont& f, uint16_t col, textdatum_
   canvas.setTextColor(col);
   canvas.setTextDatum(datum);
   canvas.drawString(s, x, y);
+  pollTouch();
 }
 
 /// Text mit Wortumbruch. @return y unterhalb der letzten Zeile
@@ -214,7 +359,7 @@ int drawWrapped(const char* s, int x, int y, int w, int lineH, int maxY) {
   return y;
 }
 
-void card(int x, int y, int w, int h, uint16_t col = kColCard) { canvas.fillSmoothRoundRect(x, y, w, h, kRadius, col); }
+void card(int x, int y, int w, int h, uint16_t col = C.card) { canvas.fillSmoothRoundRect(x, y, w, h, kRadius, col); }
 
 /// Button mit zentrierter Beschriftung; registriert die Touch-Fläche.
 void button(int x, int y, int w, int h, const char* label, uint16_t bg, uint16_t fg, Act act, int arg = 0,
@@ -235,21 +380,21 @@ struct BarButton {
 };
 void buttonBar(const BarButton* b, int n) {
   constexpr int gap = 16;
-  const int w = (kW - 2 * kMargin - (n - 1) * gap) / n;
+  const int w = (scrW - 2 * kMargin - (n - 1) * gap) / n;
   for (int i = 0; i < n; ++i) {
-    button(kMargin + i * (w + gap), kBarY, w, kBarH, b[i].label, b[i].bg, b[i].fg, b[i].act, 0, &fTitle);
+    button(kMargin + i * (w + gap), barY, w, kBarH, b[i].label, b[i].bg, b[i].fg, b[i].act, 0, &fTitle);
   }
 }
 
 /// Balken mit optionaler Schwellenmarke (value/threshold 0..1, threshold < 0 = keine).
 void bar(int x, int y, int w, int h, float value, float threshold, uint16_t fill) {
-  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, kColLine);
+  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, C.line);
   const int fw = static_cast<int>(constrain(value, 0.0f, 1.0f) * w);
   if (fw >= h) canvas.fillSmoothRoundRect(x, y, fw, h, h / 2, fill);
   else if (fw > 0) canvas.fillSmoothCircle(x + h / 2, y + h / 2, h / 2, fill);
   if (threshold >= 0.0f) {
     const int tx = x + static_cast<int>(constrain(threshold, 0.0f, 1.0f) * (w - 4));
-    canvas.fillSmoothRoundRect(tx, y - 5, 4, h + 10, 2, kColText);
+    canvas.fillSmoothRoundRect(tx, y - 5, 4, h + 10, 2, C.text);
   }
 }
 
@@ -257,10 +402,10 @@ void bar(int x, int y, int w, int h, float value, float threshold, uint16_t fill
 void toggleSwitch(int x, int y, int state) {
   constexpr int w = 96, h = 52;
   const bool on = state > 0;
-  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, on ? kColOk : kColLine);
+  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, on ? C.ok : C.line);
   const int r = h / 2 - 6;
   const int cx = on ? x + w - h / 2 : x + h / 2;
-  canvas.fillSmoothCircle(cx, y + h / 2, r, state < 0 ? kColFaint : kColText);
+  canvas.fillSmoothCircle(cx, y + h / 2, r, state < 0 ? C.faint : C.text);
 }
 
 // --- Symbole (einfache Vektorgrafik, kantengeglättet) -----------------------
@@ -319,7 +464,7 @@ void iconScale(int cx, int cy, int s, uint16_t col) {
 void iconWifi(int x, int bottom, int level, uint16_t col) {
   for (int i = 0; i < 3; ++i) {
     const int h = 10 + i * 8;
-    canvas.fillSmoothRoundRect(x + i * 11, bottom - h, 7, h, 3, i < level ? col : kColLine);
+    canvas.fillSmoothRoundRect(x + i * 11, bottom - h, 7, h, 3, i < level ? col : C.line);
   }
 }
 
@@ -331,19 +476,19 @@ int drawBattery(int right, int cy) {
   else snprintf(txt, sizeof(txt), "– %%");
   font(fBold);
   const int tw = canvas.textWidth(txt);
-  text(txt, right, cy, fBold, kColText, textdatum_t::middle_right);
+  text(txt, right, cy, fBold, C.text, textdatum_t::middle_right);
   constexpr int bw = 44, bh = 22;
   const int bx = right - tw - 12 - bw - 4;
   const int by = cy - bh / 2;
-  const uint16_t col = lvl < 0 ? kColMuted : (lvl > 50 ? kColOk : (lvl > 20 ? kColWarn : kColErr));
-  canvas.fillSmoothRoundRect(bx, by, bw, bh, 5, kColMuted);
-  canvas.fillSmoothRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 4, kColCard);
-  canvas.fillSmoothRoundRect(bx + bw + 1, cy - 5, 4, 10, 2, kColMuted);
+  const uint16_t col = lvl < 0 ? C.muted : (lvl > 50 ? C.ok : (lvl > 20 ? C.warn : C.err));
+  canvas.fillSmoothRoundRect(bx, by, bw, bh, 5, C.muted);
+  canvas.fillSmoothRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 4, C.card);
+  canvas.fillSmoothRoundRect(bx + bw + 1, cy - 5, 4, 10, 2, C.muted);
   if (lvl > 0) canvas.fillSmoothRoundRect(bx + 4, by + 4, std::max(4, (bw - 8) * lvl / 100), bh - 8, 2, col);
   if (battery::charging()) {
     const int mx = bx + bw / 2;
-    canvas.fillTriangle(mx + 3, by - 3, mx - 7, cy + 2, mx, cy + 2, kColAccent);
-    canvas.fillTriangle(mx - 3, by + bh + 3, mx + 7, cy - 2, mx, cy - 2, kColAccent);
+    canvas.fillTriangle(mx + 3, by - 3, mx - 7, cy + 2, mx, cy + 2, C.accent);
+    canvas.fillTriangle(mx - 3, by + bh + 3, mx + 7, cy - 2, mx, cy - 2, C.accent);
   }
   return bx;
 }
@@ -353,56 +498,59 @@ int chip(int right, int cy, const char* label, uint16_t dot) {
   font(fSmall);
   const int w = canvas.textWidth(label) + 44;
   const int x = right - w;
-  canvas.fillSmoothRoundRect(x, cy - 17, w, 34, 17, kColRaised);
+  canvas.fillSmoothRoundRect(x, cy - 17, w, 34, 17, C.raised);
   canvas.fillSmoothCircle(x + 18, cy, 6, dot);
-  text(label, x + 32, cy, fSmall, kColText, textdatum_t::middle_left);
+  text(label, x + 32, cy, fSmall, C.text, textdatum_t::middle_left);
   return x;
 }
 
 void drawHeader() {
-  canvas.fillRect(0, 0, kW, kHeaderH, kColCard);
+  canvas.fillRect(0, 0, scrW, kHeaderH, C.card);
   const int cy = kHeaderH / 2;
   char clock[24];
   datetime::format(clock, sizeof(clock));
-  iconCup(kMargin + 18, cy + 2, 40, kColAccent, kColCard);
-  text(clock[0] ? clock : "Coffee Timer", kMargin + 52, cy, fTitle, kColAccent, textdatum_t::middle_left);
+  iconCup(kMargin + 18, cy + 2, 40, C.accent, C.card);
+  text(clock[0] ? clock : "Coffee Timer", kMargin + 52, cy, fTitle, C.accent, textdatum_t::middle_left);
 
-  int right = drawBattery(kW - kMargin, cy) - 28;
+  int right = drawBattery(scrW - kMargin, cy) - 28;
   // WLAN
   String netTxt;
-  uint16_t col = kColMuted;
+  uint16_t col = C.muted;
   int level = 0;
   if (net::connected()) {
     netTxt = net::ip();
-    col = kColOk;
+    col = C.ok;
     level = 3;
   } else if (net::apActive()) {
     netTxt = "AP " + net::ip();
-    col = kColWarn;
+    col = C.warn;
     level = 2;
   } else {
     netTxt = "WLAN …";
   }
-  text(netTxt, right, cy, fBold, col, textdatum_t::middle_right);
-  font(fBold);
-  right -= canvas.textWidth(netTxt) + 12;
+  if (!portrait) {  // hochkant fehlt der Platz, die IP steht in der Übersicht
+    text(netTxt, right, cy, fBold, col, textdatum_t::middle_right);
+    font(fBold);
+    right -= canvas.textWidth(netTxt) + 12;
+  }
   iconWifi(right - 30, cy + 14, level, col);
   right -= 30 + 24;
   // Bluetooth-Geräte
   if (snap.machineEnabled) {
-    right = chip(right, cy, "Maschine", snap.machineConnected ? kColOk : kColFaint) - 12;
+    right = chip(right, cy, "Maschine", snap.machineConnected ? C.ok : C.faint) - 12;
   }
   if (snap.scaleEnabled) {
-    right = chip(right, cy, "Waage", snap.scaleConnected ? kColOk : kColFaint) - 12;
+    right = chip(right, cy, "Waage", snap.scaleConnected ? C.ok : C.faint) - 12;
   }
 }
 
 /**
  * Große Zahl (Timer bzw. Gewicht) mit fester Ziffernbreite. Passt sie nicht in
- * maxW, kommt die kleinere Ziffernschrift (scharf) und erst danach Skalierung.
+ * maxW (oder compact), kommt die kleinere Ziffernschrift (scharf) und erst danach Skalierung.
  * Einheit klein dahinter.
  */
-void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int maxW, uint16_t col) {
+void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int maxW, uint16_t col,
+                   bool compact = false) {
   font(fValue);
   const int unitW = canvas.textWidth(unit) + 16;
   int digitW = hugeDigitW;
@@ -414,7 +562,7 @@ void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int 
   };
   font(fHuge);
   int numW = measure();
-  if (numW + unitW > maxW) {
+  if (compact || numW + unitW > maxW) {
     font(fBig);
     digitW = bigDigitW;
     numW = measure();
@@ -431,37 +579,32 @@ void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int 
     x += w;
   }
   canvas.setTextSize(1);
-  text(unit, x + 16, baseline, fValue, kColMuted, textdatum_t::baseline_left);
+  text(unit, x + 16, baseline, fValue, C.muted, textdatum_t::baseline_left);
 }
 
 // ---------------------------------------------------------------------------
 // Hauptseite
 // ---------------------------------------------------------------------------
-constexpr int kLeftW = 800;              ///< linke Spalte (Timer)
-constexpr int kRightX = kMargin + kLeftW + 24;
-constexpr int kRightW = kW - kMargin - kRightX;
-constexpr int kContentTop = kHeaderH + 20;
-constexpr int kContentBottom = kBarY - 20;
 
 void statusLine(const char*& txt, uint16_t& col) {
   if (!snap.lastSaveOk) {
     txt = "Speichern fehlgeschlagen!";
-    col = kColErr;
+    col = C.err;
   } else if (snap.pumpRunning) {
     txt = snap.shotFromMachine && snap.machine.backflush ? "Rückspülen" : "Pumpe läuft";
-    col = kColRun;
+    col = C.run;
   } else if (snap.grinderOn) {
     static char grindTxt[GrinderProfile::kNameLen + 8];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
     snprintf(grindTxt, sizeof(grindTxt), "%s läuft", named ? snap.grinderNames[snap.grinderActive] : "Mühle");
     txt = grindTxt;
-    col = kColAccent;
+    col = C.accent;
   } else if (snap.detector.rejected) {
     txt = "Störgeräusch – ignoriert";
-    col = kColMuted;
+    col = C.muted;
   } else {
     txt = "Bereit";
-    col = kColOk;
+    col = C.ok;
   }
 }
 
@@ -471,36 +614,36 @@ int cardMachine(int x, int y, int w) {
   if (!snap.machineConnected) {
     constexpr int h = 76;
     card(x, y, w, h);
-    text("Maschine", x + 20, y + h / 2, fBold, kColMuted, textdatum_t::middle_left);
+    text("Maschine", x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
     font(fText);
-    text(fit(machine::stateText(), w - 180), x + w - 20, y + h / 2, fText, kColFaint, textdatum_t::middle_right);
+    text(fit(machine::stateText(), w - 180), x + w - 20, y + h / 2, fText, C.faint, textdatum_t::middle_right);
     return h;
   }
   constexpr int h = 196;
   card(x, y, w, h);
   const String title = String(m.model[0] ? m.model : "Maschine");
-  text(fit(title, w - 200), x + 20, y + 30, fBold, kColText, textdatum_t::middle_left);
-  text(machine::modeText(m.mode), x + w - 20, y + 30, fBold, m.mode == machine::Mode::On ? kColOk : kColMuted,
+  text(fit(title, w - 200), x + 20, y + 30, fBold, C.text, textdatum_t::middle_left);
+  text(machine::modeText(m.mode), x + w - 20, y + 30, fBold, m.mode == machine::Mode::On ? C.ok : C.muted,
        textdatum_t::middle_right);
   // Kaffee- und Dampftemperatur nebeneinander
   const int colW = (w - 40) / 2;
   auto temp = [&](int cx, const char* label, const String& value, bool off) {
-    text(label, cx, y + 68, fSmall, kColMuted, textdatum_t::middle_left);
+    text(label, cx, y + 68, fSmall, C.muted, textdatum_t::middle_left);
     if (off) {
-      text("aus", cx, y + 140, fTitle, kColFaint, textdatum_t::baseline_left);
+      text("aus", cx, y + 140, fTitle, C.faint, textdatum_t::baseline_left);
       return;
     }
-    text(value, cx, y + 140, fValue, kColText, textdatum_t::baseline_left);
+    text(value, cx, y + 140, fValue, C.text, textdatum_t::baseline_left);
     font(fValue);
-    text("°C", cx + canvas.textWidth(value) + 6, y + 140, fBold, kColMuted, textdatum_t::baseline_left);
+    text("°C", cx + canvas.textWidth(value) + 6, y + 140, fBold, C.muted, textdatum_t::baseline_left);
   };
   temp(x + 20, "Kaffee", formatTemp(m.coffeeTemp), false);
   temp(x + 20 + colW, "Dampf", formatTemp(m.steamTemp), m.steamEnabled == 0);
   if (m.waterOk == 0) {
-    text("Wassertank leer!", x + 20, y + h - 22, fBold, kColErr, textdatum_t::middle_left);
+    text("Wassertank leer!", x + 20, y + h - 22, fBold, C.err, textdatum_t::middle_left);
   } else {
     text(snap.shotFromMachine ? "Timer folgt der Maschine" : "Timer: Mikrofon / Vibration", x + 20, y + h - 22,
-         fSmall, kColFaint, textdatum_t::middle_left);
+         fSmall, C.faint, textdatum_t::middle_left);
   }
   return h;
 }
@@ -510,37 +653,37 @@ int cardScale(int x, int y, int w) {
   if (isnan(snap.scaleWeight)) {
     constexpr int h = 76;
     card(x, y, w, h);
-    text("Waage", x + 20, y + h / 2, fBold, kColMuted, textdatum_t::middle_left);
-    text(fit(snap.scaleState, w - 140), x + w - 20, y + h / 2, fText, kColFaint, textdatum_t::middle_right);
+    text("Waage", x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
+    text(fit(snap.scaleState, w - 140), x + w - 20, y + h / 2, fText, C.faint, textdatum_t::middle_right);
     return h;
   }
   constexpr int h = 132;
   card(x, y, w, h);
-  text(bigShowsWeight ? "Bezugszeit" : snap.scaleDoseMode ? "Kaffeemehl" : "Waage", x + 20, y + 30, fBold, kColMuted, textdatum_t::middle_left);
+  text(bigShowsWeight ? "Bezugszeit" : snap.scaleDoseMode ? "Kaffeemehl" : "Waage", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.scaleBattery >= 0) {
     char b[16];
     snprintf(b, sizeof(b), "Akku %d %%", snap.scaleBattery);
-    text(b, x + w - 20, y + 30, fSmall, kColFaint, textdatum_t::middle_right);
+    text(b, x + w - 20, y + 30, fSmall, C.faint, textdatum_t::middle_right);
   }
   char buf[24];
   if (bigShowsWeight) {
     // Gewicht steht groß links -> hier die Bezugszeit
     snprintf(buf, sizeof(buf), "%s", formatSeconds(snap.timerMs).c_str());
-    text(buf, x + 20, y + h - 24, fValue, kColText, textdatum_t::baseline_left);
+    text(buf, x + 20, y + h - 24, fValue, C.text, textdatum_t::baseline_left);
     font(fValue);
-    text("s", x + 26 + canvas.textWidth(buf), y + h - 24, fBold, kColMuted, textdatum_t::baseline_left);
+    text("s", x + 26 + canvas.textWidth(buf), y + h - 24, fBold, C.muted, textdatum_t::baseline_left);
   } else {
     snprintf(buf, sizeof(buf), "%.1f", snap.scaleWeight);
-    text(buf, x + 20, y + h - 24, fValue, kColText, textdatum_t::baseline_left);
+    text(buf, x + 20, y + h - 24, fValue, C.text, textdatum_t::baseline_left);
     font(fValue);
-    text("g", x + 26 + canvas.textWidth(buf), y + h - 24, fBold, kColMuted, textdatum_t::baseline_left);
+    text("g", x + 26 + canvas.textWidth(buf), y + h - 24, fBold, C.muted, textdatum_t::baseline_left);
   }
   if (snap.timerRunning) {
     snprintf(buf, sizeof(buf), "%.1f g/s", snap.scaleFlow);
-    text(buf, x + w - 20, y + h - 24, fTitle, kColRun, textdatum_t::baseline_right);
+    text(buf, x + w - 20, y + h - 24, fTitle, C.run, textdatum_t::baseline_right);
   } else if (!isnan(snap.doseG) && !snap.scaleDoseMode) {
     snprintf(buf, sizeof(buf), "Dosis %.1f g", snap.doseG);
-    text(buf, x + w - 20, y + h - 24, fText, kColMuted, textdatum_t::baseline_right);
+    text(buf, x + w - 20, y + h - 24, fText, C.muted, textdatum_t::baseline_right);
   }
   return h;
 }
@@ -564,12 +707,12 @@ int cardMeters(int x, int y, int w) {
   }
   const int h = 56 + count * 44;
   card(x, y, w, h);
-  text("Erkennung", x + 20, y + 30, fBold, kColMuted, textdatum_t::middle_left);
+  text("Erkennung", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   int yy = y + 76;
   for (int i = 0; i < count; ++i, yy += 44) {
-    text(meters[i].label, x + 20, yy, fText, kColText, textdatum_t::middle_left);
+    text(meters[i].label, x + 20, yy, fText, C.text, textdatum_t::middle_left);
     bar(x + 150, yy - 8, w - 170, 16, meters[i].value, meters[i].threshold,
-        meters[i].value >= meters[i].threshold ? kColOk : kColAccent);
+        meters[i].value >= meters[i].threshold ? C.ok : C.accent);
   }
   return h;
 }
@@ -578,9 +721,9 @@ int cardMeters(int x, int y, int w) {
 void cardHistory(int x, int y, int w, int h) {
   if (h < 90) return;
   card(x, y, w, h);
-  text("Letzte Bezüge", x + 20, y + 30, fBold, kColMuted, textdatum_t::middle_left);
+  text("Letzte Bezüge", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.historyCount == 0) {
-    text("noch keine", x + 20, y + 76, fText, kColFaint, textdatum_t::middle_left);
+    text("noch keine", x + 20, y + 76, fText, C.faint, textdatum_t::middle_left);
     return;
   }
   constexpr int rowH = 42;
@@ -588,17 +731,17 @@ void cardHistory(int x, int y, int w, int h) {
   for (size_t i = 0; i < rows; ++i) {
     const ShotRecord& r = snap.history[i];
     const int cy = y + 76 + i * rowH;
-    if (i) canvas.drawFastHLine(x + 20, cy - rowH / 2, w - 40, kColLine);
+    if (i) canvas.drawFastHLine(x + 20, cy - rowH / 2, w - 40, C.line);
     // Uhrzeit des Bezugs (falls bekannt)
     if (r.endEpoch > cfg::kValidEpoch) {
       struct tm t;
       localtime_r(&r.endEpoch, &t);
       char hm[8];
       strftime(hm, sizeof(hm), "%H:%M", &t);
-      text(hm, x + 20, cy, fText, kColFaint, textdatum_t::middle_left);
+      text(hm, x + 20, cy, fText, C.faint, textdatum_t::middle_left);
     }
     const String secs = formatSeconds(r.durationMs) + " s";
-    text(secs, x + 210, cy, fTitle, i == 0 ? kColText : kColMuted, textdatum_t::middle_right);
+    text(secs, x + 210, cy, fTitle, i == 0 ? C.text : C.muted, textdatum_t::middle_right);
     if (!isnan(r.weightG)) {
       char buf[32];
       if (!isnan(r.doseG) && r.doseG > 0.1f) {
@@ -606,13 +749,134 @@ void cardHistory(int x, int y, int w, int h) {
       } else {
         snprintf(buf, sizeof(buf), "%.1f g", r.weightG);
       }
-      text(buf, x + w - 20, cy, fText, kColMuted, textdatum_t::middle_right);
+      text(buf, x + w - 20, cy, fText, C.muted, textdatum_t::middle_right);
     }
   }
 }
 
+// ---------------------------------------------------------------------------
+// Brühkurve: Gewicht und Durchfluss über die Bezugszeit
+// ---------------------------------------------------------------------------
+struct CurvePoint {
+  uint32_t t;   ///< Bezugszeit in ms
+  float g;      ///< Gewicht in g
+  float flow;   ///< Durchfluss in g/s
+};
+constexpr size_t kCurveMax = 600;  ///< 60 s bei 100 ms; danach wird ausgedünnt
+CurvePoint curve[kCurveMax];
+size_t curveN = 0;
+uint32_t curveStepMs = 100;   ///< Abstand der Punkte (verdoppelt sich beim Ausdünnen)
+bool curveShot = false;       ///< Bezug läuft (Aufzeichnung aktiv)
+uint32_t snapMs = 0;          ///< millis() beim letzten Snapshot (für die Bezugszeit)
+
+void clearCurve() {
+  curveN = 0;
+  curveStepMs = 100;
+}
+
+/// Läuft bei jedem Durchlauf der Hauptschleife, unabhängig von der Bildrate.
+void sampleCurve() {
+  if (!snap.timerRunning) {
+    curveShot = false;
+    return;
+  }
+  if (!curveShot) {  // neuer Bezug
+    curveShot = true;
+    clearCurve();
+  }
+  if (!snap.scaleEnabled || !scale::connected()) return;
+  const uint32_t t = snap.timerMs + (millis() - snapMs);
+  if (curveN && t < curve[curveN - 1].t + curveStepMs) return;
+  const float g = scale::weight();
+  if (isnan(g)) return;
+  if (curveN == kCurveMax) {  // voll: jeden zweiten Punkt verwerfen
+    for (size_t i = 0; i < kCurveMax / 2; ++i) curve[i] = curve[2 * i];
+    curveN = kCurveMax / 2;
+    curveStepMs *= 2;
+  }
+  curve[curveN++] = {t, g, scale::flowRate()};
+}
+
+/// Kurve anzeigen? Mit Waage während des Bezugs und danach bis zum Reset.
+bool curveVisible() {
+  return snap.scaleEnabled && (curveN >= 2 || (snap.timerRunning && snap.scaleConnected));
+}
+
+/// Rundet auf das nächste Vielfache von step auf (mindestens minimum).
+float niceMax(float v, float step, float minimum) { return std::max(minimum, ceilf(v / step) * step); }
+
+void cardCurve(int x, int y, int w, int h) {
+  card(x, y, w, h);
+  const CurvePoint* last = curveN ? &curve[curveN - 1] : nullptr;
+  text("Brühkurve", x + 20, y + 28, fBold, C.muted, textdatum_t::middle_left);
+  // Legende mit aktuellen Werten (rechts nach links)
+  char buf[32];
+  int right = x + w - 20;
+  auto legend = [&](const char* s, uint16_t col) {
+    font(fText);
+    text(s, right, y + 28, fText, C.text, textdatum_t::middle_right);
+    right -= canvas.textWidth(s) + 12;
+    canvas.fillSmoothRoundRect(right - 22, y + 25, 22, 6, 3, col);
+    right -= 22 + 28;
+  };
+  snprintf(buf, sizeof(buf), "%.1f g/s", last ? last->flow : 0.0f);
+  legend(buf, C.flow);
+  snprintf(buf, sizeof(buf), "%.1f g", last ? last->g : 0.0f);
+  legend(buf, C.accent);
+
+  // Achsen: Zeit unten, Gewicht links, Durchfluss rechts
+  const int px = x + 64, py = y + 60;
+  const int pw = w - 64 - 60, ph = h - 60 - 40;
+  float maxG = 0, maxF = 0;
+  for (size_t i = 0; i < curveN; ++i) {
+    maxG = std::max(maxG, curve[i].g);
+    maxF = std::max(maxF, curve[i].flow);
+  }
+  const float tMax = niceMax(last ? last->t / 1000.0f + 1.0f : 0.0f, 5.0f, 30.0f);
+  const float gMax = niceMax(maxG * 1.1f, 10.0f, 40.0f);
+  const float fMax = niceMax(maxF * 1.1f, 1.0f, 4.0f);
+  constexpr int kRows = 4;
+  font(fSmall);
+  for (int i = 0; i <= kRows; ++i) {
+    const int yy = py + ph - ph * i / kRows;
+    canvas.drawFastHLine(px, yy, pw, C.line);
+    snprintf(buf, sizeof(buf), "%.0f", gMax * i / kRows);
+    text(buf, px - 10, yy, fSmall, C.accent, textdatum_t::middle_right);
+    snprintf(buf, sizeof(buf), fMax < 8 ? "%.1f" : "%.0f", fMax * i / kRows);
+    text(buf, px + pw + 10, yy, fSmall, C.flow, textdatum_t::middle_left);
+  }
+  const int tStep = tMax > 40 ? 10 : 5;
+  for (int s = 0; s <= tMax; s += tStep) {
+    const int xx = px + static_cast<int>(pw * s / tMax);
+    canvas.drawFastVLine(xx, py + ph, 6, C.faint);
+    snprintf(buf, sizeof(buf), "%d s", s);
+    text(buf, xx, py + ph + 22, fSmall, C.muted, textdatum_t::middle_center);
+  }
+  if (curveN < 2) return;
+
+  auto mapX = [&](uint32_t t) { return px + static_cast<int>(pw * (t / 1000.0f) / tMax); };
+  auto mapY = [&](float v, float vMax) {
+    return py + ph - static_cast<int>(ph * constrain(v / vMax, 0.0f, 1.0f));
+  };
+  // Durchfluss hinten, Gewicht vorne; Punkte im selben Pixel überspringen
+  for (int pass = 0; pass < 2; ++pass) {
+    const uint16_t col = pass ? C.accent : C.flow;
+    const float vMax = pass ? gMax : fMax;
+    int lx = mapX(curve[0].t), ly = mapY(pass ? curve[0].g : curve[0].flow, vMax);
+    for (size_t i = 1; i < curveN; ++i) {
+      const int nx = mapX(curve[i].t);
+      if (nx == lx && i + 1 < curveN) continue;
+      const int ny = mapY(pass ? curve[i].g : curve[i].flow, vMax);
+      canvas.drawWideLine(lx, ly, nx, ny, pass ? 2.0f : 1.5f, col);  // Radius
+      lx = nx;
+      ly = ny;
+    }
+    pollTouch();
+  }
+}
+
 void drawMain() {
-  // --- linke Spalte: Status und große Zahl ---------------------------------------
+  // --- Status und Profil -------------------------------------------------------------
   const char* statusTxt;
   uint16_t statusCol;
   statusLine(statusTxt, statusCol);
@@ -625,7 +889,7 @@ void drawMain() {
     String prof = "Profil " + String(snap.activeSlot + 1) + ": " + snap.profileName;
     if (snap.profileDefault) prof += " (Standard)";
     font(fText);
-    text(fit(prof, kMargin + kLeftW - left), kMargin + kLeftW, sy, fText, kColMuted, textdatum_t::middle_right);
+    text(fit(prof, kMargin + leftW - left), kMargin + leftW, sy, fText, C.muted, textdatum_t::middle_right);
   }
 
   // Automatik: beim Mahlen Gewicht, sonst Timer; Zustandswechsel heben das Antippen auf
@@ -638,42 +902,52 @@ void drawMain() {
   const bool showDose = snap.scaleDoseMode && !snap.timerRunning;
   bigShowsWeight = weightKnown && (bigView == BigView::Weight || (bigView == BigView::Auto && showDose));
 
-  const int cx = kMargin + kLeftW / 2;
-  constexpr int kBaseline = 430;
+  // --- große Zahl; mit Brühkurve kleiner, die Kurve steht darunter ----------------------
+  const bool withCurve = curveVisible();
+  const int cx = kMargin + leftW / 2;
+  const int baseline = withCurve ? kContentTop + 250 : (portrait ? kContentTop + 330 : 430);
   if (bigShowsWeight) {
     char num[16];
     snprintf(num, sizeof(num), "%.1f", snap.scaleWeight);
-    drawBigNumber(num, "g", cx, kBaseline, kLeftW, snap.timerRunning ? kColRun : kColAccent);
+    drawBigNumber(num, "g", cx, baseline, leftW, snap.timerRunning ? C.run : C.accent, withCurve);
   } else {
-    drawBigNumber(formatSeconds(snap.timerMs).c_str(), "s", cx, kBaseline, kLeftW,
-                  snap.timerRunning ? kColRun : kColText);
+    drawBigNumber(formatSeconds(snap.timerMs).c_str(), "s", cx, baseline, leftW,
+                  snap.timerRunning ? C.run : C.text, withCurve);
   }
-  if (weightKnown) {
-    addZone(kMargin, kContentTop + 70, kLeftW, kBaseline - kContentTop - 30, Act::BigToggle);
-    text(bigShowsWeight ? "Antippen: Bezugszeit" : "Antippen: Gewicht", cx, kBaseline + 40, fSmall, kColFaint,
-         textdatum_t::middle_center);
+  if (weightKnown) addZone(kMargin, kContentTop + 70, leftW, baseline - kContentTop - 30, Act::BigToggle);
+
+  int below = baseline + 24;  // Unterkante des Bereichs unter der Zahl
+  if (withCurve) {
+    const int h = portrait ? 360 : contentBottom - below;
+    cardCurve(kMargin, below, leftW, h);
+    below += h + 16;
+  } else {
+    if (weightKnown) {
+      text(bigShowsWeight ? "Antippen: Bezugszeit" : "Antippen: Gewicht", cx, baseline + 40, fSmall, C.faint,
+           textdatum_t::middle_center);
+    }
+    // Hinweis beim Mahlen bzw. (ohne Waage) der letzte Bezug
+    char buf[48] = "";
+    if (bigShowsWeight && snap.scaleDoseMode) {
+      snprintf(buf, sizeof(buf), "Kaffee gemahlen");
+    } else if (!snap.scaleEnabled && snap.historyCount > 0 && !snap.timerRunning) {
+      snprintf(buf, sizeof(buf), "Letzter Bezug %s s", formatSeconds(snap.history[0].durationMs).c_str());
+    }
+    if (buf[0]) text(buf, cx, baseline + 100, fTitle, C.muted, textdatum_t::middle_center);
+    below = baseline + 140;
   }
 
-  // Unter der Zahl: Hinweis beim Mahlen bzw. (ohne Waage) der letzte Bezug
-  char buf[48] = "";
-  if (bigShowsWeight && snap.scaleDoseMode) {
-    snprintf(buf, sizeof(buf), "Kaffee gemahlen");
-  } else if (!snap.scaleEnabled && snap.historyCount > 0 && !snap.timerRunning) {
-    snprintf(buf, sizeof(buf), "Letzter Bezug %s s", formatSeconds(snap.history[0].durationMs).c_str());
-  }
-  if (buf[0]) text(buf, cx, kBaseline + 100, fTitle, kColMuted, textdatum_t::middle_center);
-
-  // --- rechte Spalte: Karten -------------------------------------------------------
-  int y = kContentTop;
+  // --- Karten: quer rechts daneben, hochkant unter der Zahl -----------------------------
+  int y = portrait ? below : kContentTop;
   constexpr int gap = 16;
-  if (snap.machineEnabled) y += cardMachine(kRightX, y, kRightW) + gap;
-  if (snap.scaleEnabled) y += cardScale(kRightX, y, kRightW) + gap;
-  if (!snap.machineEnabled || kContentBottom - y > 320) y += cardMeters(kRightX, y, kRightW) + gap;
-  cardHistory(kRightX, y, kRightW, kContentBottom - y);
+  if (snap.machineEnabled) y += cardMachine(rightX, y, rightW) + gap;
+  if (snap.scaleEnabled) y += cardScale(rightX, y, rightW) + gap;
+  if (!snap.machineEnabled || contentBottom - y > 320) y += cardMeters(rightX, y, rightW) + gap;
+  cardHistory(rightX, y, rightW, contentBottom - y);
 
-  const BarButton b[] = {{"TEACH", kColAccent, kColDark, Act::Teach},
-                         {"RESET", kColRaised, kColText, Act::Reset},
-                         {"MENÜ", kColRaised, kColText, Act::Menu}};
+  const BarButton b[] = {{"TEACH", C.accent, C.dark, Act::Teach},
+                         {"RESET", C.raised, C.text, Act::Reset},
+                         {"MENÜ", C.raised, C.text, Act::Menu}};
   buttonBar(b, 3);
 }
 
@@ -695,37 +969,51 @@ void tile(int x, int y, int w, int h, const char* title, const char* sub, uint16
 }
 
 void drawTeachSelect() {
-  text("Was soll gelernt werden?", kMargin, kContentTop + 24, fTitle, kColAccent, textdatum_t::middle_left);
+  text("Was soll gelernt werden?", kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   const int y = kContentTop + 70;
-  const int h = kBarY - 24 - y - 50;
+  const int avail = barY - 24 - y - 50;
   constexpr int gap = 20;
-  const int w = (kW - 2 * kMargin - 2 * gap) / 3;
-  tile(kMargin, y, w, h, "PUMPE", "Ruhe + ein Bezug", kColAccent, kColDark, Act::LearnPump, iconCup);
-  tile(kMargin + w + gap, y, w, h, "MÜHLE", "mahlen lassen", kColRaised, kColText, Act::LearnGrinder, iconGrinder);
-  tile(kMargin + 2 * (w + gap), y, w, h, "STÖRGERÄUSCH", "z. B. Milchaufschäumer", kColRaised, kColText,
+  // quer nebeneinander, hochkant untereinander
+  const int w = portrait ? scrW - 2 * kMargin : (scrW - 2 * kMargin - 2 * gap) / 3;
+  const int h = portrait ? (avail - 2 * gap) / 3 : avail;
+  auto pos = [&](int i, int& tx, int& ty) {
+    tx = portrait ? kMargin : kMargin + i * (w + gap);
+    ty = portrait ? y + i * (h + gap) : y;
+  };
+  int tx, ty;
+  pos(0, tx, ty);
+  tile(tx, ty, w, h, "PUMPE", "Ruhe + ein Bezug", C.accent, C.dark, Act::LearnPump, iconCup);
+  pos(1, tx, ty);
+  tile(tx, ty, w, h, "MÜHLE", "mahlen lassen", C.raised, C.text, Act::LearnGrinder, iconGrinder);
+  pos(2, tx, ty);
+  tile(tx, ty, w, h, "STÖRGERÄUSCH", "z. B. Milchaufschäumer", C.raised, C.text,
        Act::LearnNoise, [](int cx, int cy, int s, uint16_t c, uint16_t) { iconNoise(cx, cy, s, c); });
-  text("Jede Aufnahme misst zuerst 3 s Ruhe – die Reihenfolge ist egal.", kMargin, kBarY - 40, fText, kColMuted,
-       textdatum_t::middle_left);
-  const BarButton b[] = {{"ZURÜCK", kColRaised, kColText, Act::Back}};
+  font(fText);
+  text(fit("Jede Aufnahme misst zuerst 3 s Ruhe – die Reihenfolge ist egal.", scrW - 2 * kMargin), kMargin,
+       barY - 40, fText, C.muted, textdatum_t::middle_left);
+  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back}};
   buttonBar(b, 1);
 }
 
 void drawResetMenu() {
-  text("Was soll auf 0?", kMargin, kContentTop + 24, fTitle, kColAccent, textdatum_t::middle_left);
+  text("Was soll auf 0?", kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   const int y = kContentTop + 70;
   constexpr int gap = 20;
-  const int fullW = kW - 2 * kMargin;
+  const int fullW = scrW - 2 * kMargin;
   const int h1 = 200;
-  tile(kMargin, y, fullW, h1, "ALLES AUF 0", "Bezugszeit, Gewicht und Timer der Waage", kColAccent, kColDark,
+  tile(kMargin, y, fullW, h1, "ALLES AUF 0", "Bezugszeit, Gewicht und Timer der Waage", C.accent, C.dark,
        Act::ResetAll, nullptr);
   const int y2 = y + h1 + gap;
-  const int h2 = kBarY - 24 - y2;
-  const int w = (fullW - 2 * gap) / 3;
-  tile(kMargin, y2, w, h2, "BEZUGSZEIT", "nur hier am Display", kColRaised, kColText, Act::ResetTimer, nullptr);
-  tile(kMargin + w + gap, y2, w, h2, "GEWICHT", "Waage tarieren", kColRaised, kColText, Act::ResetTare, nullptr);
-  tile(kMargin + 2 * (w + gap), y2, w, h2, "WAAGEN-ZEIT", "Timer der Waage", kColRaised, kColText,
-       Act::ResetScale, nullptr);
-  const BarButton b[] = {{"ZURÜCK", kColRaised, kColText, Act::Back}};
+  const int avail = barY - 24 - y2;
+  // quer nebeneinander, hochkant untereinander
+  const int w = portrait ? fullW : (fullW - 2 * gap) / 3;
+  const int h2 = portrait ? std::min(200, (avail - 2 * gap) / 3) : avail;
+  auto px = [&](int i) { return portrait ? kMargin : kMargin + i * (w + gap); };
+  auto py = [&](int i) { return portrait ? y2 + i * (h2 + gap) : y2; };
+  tile(px(0), py(0), w, h2, "BEZUGSZEIT", "nur hier am Display", C.raised, C.text, Act::ResetTimer, nullptr);
+  tile(px(1), py(1), w, h2, "GEWICHT", "Waage tarieren", C.raised, C.text, Act::ResetTare, nullptr);
+  tile(px(2), py(2), w, h2, "WAAGEN-ZEIT", "Timer der Waage", C.raised, C.text, Act::ResetScale, nullptr);
+  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back}};
   buttonBar(b, 1);
 }
 
@@ -743,26 +1031,29 @@ const char* teachTitle(TeachMode m) {
 
 void drawTeach() {
   const bool done = snap.teachPhase == TeachPhase::Done;
-  const int x = kMargin, w = kW - 2 * kMargin;
+  const int x = kMargin, w = scrW - 2 * kMargin;
 
   if (!done) {
-    text(teachTitle(snap.teachMode), x, kContentTop + 24, fTitle, kColAccent, textdatum_t::middle_left);
-    card(x, kContentTop + 60, w, 190);
+    // hochkant ist die Anleitung schmaler und braucht mehr Zeilen
+    const int extra = portrait ? 230 : 0;
+    text(teachTitle(snap.teachMode), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+    card(x, kContentTop + 60, w, 190 + extra);
     font(fTitle);
-    canvas.setTextColor(kColText);
-    drawWrapped(snap.teachInstruction, x + 32, kContentTop + 88, w - 64, 46, kContentTop + 240);
+    canvas.setTextColor(C.text);
+    drawWrapped(snap.teachInstruction, x + 32, kContentTop + 88, w - 64, 46, kContentTop + 240 + extra);
+    const int oy = extra;  // Verschiebung der Elemente darunter
 
     // Fortschritt
-    text("Fortschritt", x, 372, fBold, kColMuted, textdatum_t::middle_left);
-    bar(x + 200, 360, w - 200, 24, snap.teachProgress, -1.0f, kColAccent);
+    text("Fortschritt", x, 372 + oy, fBold, C.muted, textdatum_t::middle_left);
+    bar(x + 200, 360 + oy, w - 200, 24, snap.teachProgress, -1.0f, C.accent);
 
     // Mikrofonpegel -90..0 dBFS; Marke = Auslöseschwelle für "Pumpe läuft"
     const bool showBg = snap.teachPhase == TeachPhase::WaitPump || snap.teachPhase == TeachPhase::RecordPump;
     const float trigger = snap.teachBgDb + cfg::kTeachPumpTriggerDb;
     auto norm = [](float db) { return (db + 90.0f) / 90.0f; };
-    text("Pegel", x, 430, fBold, kColMuted, textdatum_t::middle_left);
-    bar(x + 200, 416, w - 200, 28, norm(snap.teachLiveDb), showBg ? norm(trigger) : -1.0f,
-        showBg && snap.teachLiveDb >= trigger ? kColOk : kColAccent);
+    text("Pegel", x, 430 + oy, fBold, C.muted, textdatum_t::middle_left);
+    bar(x + 200, 416 + oy, w - 200, 28, norm(snap.teachLiveDb), showBg ? norm(trigger) : -1.0f,
+        showBg && snap.teachLiveDb >= trigger ? C.ok : C.accent);
 
     char buf[80];
     if (snap.teachPhase == TeachPhase::RecordPump) {
@@ -773,30 +1064,31 @@ void drawTeach() {
     } else {
       snprintf(buf, sizeof(buf), "Pegel %.1f dB", snap.teachLiveDb);
     }
-    text(buf, x + 200, 486, fText, kColMuted, textdatum_t::middle_left);
+    font(fText);
+    text(fit(buf, w - 200), x + 200, 486 + oy, fText, C.muted, textdatum_t::middle_left);
   } else {
     // --- Ergebnis ---------------------------------------------------------------
     const TeachResult& r = snap.teachResult;
     const char* title;
     uint16_t col;
     switch (r.quality) {
-      case TeachQuality::Ok:      title = "Aufnahme OK";             col = kColOk;   break;
-      case TeachQuality::Warning: title = "OK mit Einschränkungen"; col = kColWarn; break;
-      default:                    title = "Nicht verwendbar";        col = kColErr;  break;
+      case TeachQuality::Ok:      title = "Aufnahme OK";             col = C.ok;   break;
+      case TeachQuality::Warning: title = "OK mit Einschränkungen"; col = C.warn; break;
+      default:                    title = "Nicht verwendbar";        col = C.err;  break;
     }
     const int by = kContentTop + 8;
     canvas.fillSmoothRoundRect(x, by, w, 72, kRadius, col);
-    text(title, x + 28, by + 36, fTitle, kColDark, textdatum_t::middle_left);
+    text(title, x + 28, by + 36, fTitle, C.dark, textdatum_t::middle_left);
     char score[24];
     snprintf(score, sizeof(score), "%d / 100", r.score);
-    text(score, x + w - 28, by + 36, fTitle, kColDark, textdatum_t::middle_right);
+    text(score, x + w - 28, by + 36, fTitle, C.dark, textdatum_t::middle_right);
 
     // Begründungen
-    card(x, by + 88, w, kBarY - 24 - (by + 88));
+    card(x, by + 88, w, barY - 24 - (by + 88));
     font(fText);
-    canvas.setTextColor(kColText);
+    canvas.setTextColor(C.text);
     int y = by + 112;
-    const int maxY = kBarY - 40;
+    const int maxY = barY - 40;
     for (uint8_t i = 0; i < r.messageCount && y < maxY - 34; ++i) {
       canvas.fillSmoothCircle(x + 34, y + 16, 6, col);
       y = drawWrapped(r.messages[i], x + 56, y, w - 88, 34, maxY) + 10;
@@ -810,62 +1102,103 @@ void drawTeach() {
   const bool learned = snap.profileValid && !snap.profileDefault;
   BarButton b[4];
   int n = 0;
-  if (snap.teachPhase == TeachPhase::RecordPump) b[n++] = {"FERTIG", kColOk, kColDark, Act::TeachFinish};
+  if (snap.teachPhase == TeachPhase::RecordPump) b[n++] = {"FERTIG", C.ok, C.dark, Act::TeachFinish};
   if (usable && !(grinderMode && snap.grinderCount >= cfg::kMaxGrinders)) {
     const char* label = pumpMode && learned                   ? "ERSETZEN"
                         : grinderMode && snap.grinderCount > 0 ? "NEUE MÜHLE"
                                                                 : "SPEICHERN";
-    b[n++] = {label, kColOk, kColDark, Act::TeachSave};
+    b[n++] = {label, C.ok, C.dark, Act::TeachSave};
   }
   const bool canAdd = usable && (pumpMode ? learned : grinderMode ? snap.grinderCount > 0 : snap.noiseCount > 0);
-  if (canAdd) b[n++] = {"ERGÄNZEN", kColAccent, kColDark, Act::TeachAdd};
-  if (done && !canAdd) b[n++] = {"WIEDERHOLEN", kColRaised, kColText, Act::TeachRetry};
-  b[n++] = {done ? "VERWERFEN" : "ABBRECHEN", kColErr, kColText, Act::TeachCancel};
+  if (canAdd) b[n++] = {"ERGÄNZEN", C.accent, C.dark, Act::TeachAdd};
+  if (done && !canAdd) b[n++] = {"WIEDERHOLEN", C.raised, C.text, Act::TeachRetry};
+  b[n++] = {done ? "VERWERFEN" : "ABBRECHEN", C.err, C.text, Act::TeachCancel};
   buttonBar(b, n);
 }
 
 // ---------------------------------------------------------------------------
 // Menü: Reiter links, Einträge rechts
 // ---------------------------------------------------------------------------
-constexpr int kSideW = 300;
-constexpr int kPaneX = kMargin + kSideW + 24;
-constexpr int kPaneW = kW - kMargin - kPaneX;
-constexpr int kPaneTop = kContentTop + 64;   ///< unter der Überschrift
-constexpr int kPaneBottom = kH - 16;
-constexpr int kRowH = 92;
 
-void drawSidebar() {
-  const int x = kMargin, y0 = kContentTop;
-  constexpr int itemH = 74, gap = 8;
-  for (int i = 0; i < static_cast<int>(Tab::Count); ++i) {
+/// Reiter: quer als Spalte links (mit ZURÜCK unten), hochkant in zwei Reihen oben.
+void drawTabs() {
+  const int count = static_cast<int>(Tab::Count);
+  for (int i = 0; i < count; ++i) {
     const Tab t = static_cast<Tab>(i);
-    const int y = y0 + i * (itemH + gap);
     const bool sel = t == tab;
-    canvas.fillSmoothRoundRect(x, y, kSideW, itemH, kRadius, sel ? kColRaised : kColCard);
-    if (sel) canvas.fillSmoothRoundRect(x, y + 14, 6, itemH - 28, 3, kColAccent);
-    text(tabLabel(t), x + 28, y + itemH / 2, sel ? fTitle : fText, sel ? kColText : kColMuted,
-         textdatum_t::middle_left);
-    addZone(x, y, kSideW, itemH, Act::Tab, i);
+    int x, y, w, h;
+    if (portrait) {
+      constexpr int cols = 3, gap = 8;
+      w = (scrW - 2 * kMargin - (cols - 1) * gap) / cols;
+      h = kTabH;
+      x = kMargin + (i % cols) * (w + gap);
+      y = kContentTop + (i / cols) * (h + gap);
+    } else {
+      constexpr int gap = 8;
+      w = kSideW;
+      h = 74;
+      x = kMargin;
+      y = kContentTop + i * (h + gap);
+    }
+    canvas.fillSmoothRoundRect(x, y, w, h, kRadius, sel ? C.raised : C.card);
+    if (sel) {
+      if (portrait) canvas.fillSmoothRoundRect(x + 20, y + h - 8, w - 40, 5, 2, C.accent);
+      else canvas.fillSmoothRoundRect(x, y + 14, 6, h - 28, 3, C.accent);
+    }
+    SmoothFont& f = sel ? fTitle : fText;
+    font(f);
+    const String label = fit(tabLabel(t), w - 32);
+    if (portrait) text(label, x + w / 2, y + h / 2, f, sel ? C.text : C.muted, textdatum_t::middle_center);
+    else text(label, x + 28, y + h / 2, f, sel ? C.text : C.muted, textdatum_t::middle_left);
+    addZone(x, y, w, h, Act::Tab, i);
   }
-  button(x, kH - 16 - kBarH, kSideW, kBarH, "ZURÜCK", kColAccent, kColDark, Act::Back, 0, &fTitle);
+  if (portrait) {
+    const BarButton b[] = {{"ZURÜCK", C.accent, C.dark, Act::Back}};
+    buttonBar(b, 1);
+  } else {
+    button(kMargin, scrH - 16 - kBarH, kSideW, kBarH, "ZURÜCK", C.accent, C.dark, Act::Back, 0, &fTitle);
+  }
 }
 
-/// Zeile mit Bezeichnung + Hinweis links, Bedienelementen rechts.
-void drawItemRow(SetItem it, int y) {
-  const int x = kPaneX, w = kPaneW;
-  card(x, y, w, kRowH - 10);
-  const int cy = y + (kRowH - 10) / 2;
-  int right = x + w - 18;  // Bedienelemente von rechts nach links
+/// Rahmen einer Menüzeile. Quer: Bezeichnung links, Bedienelemente rechts daneben.
+/// Hochkant: Bezeichnung oben über die volle Breite, Bedienelemente darunter.
+struct RowFrame {
+  int x, y, w;
+  int ctlCy;   ///< Mitte der Bedienelemente
+  int right;   ///< Bedienelemente von rechts nach links
+};
+RowFrame rowFrame(int y) {
+  const int x = paneX, w = paneW;
+  card(x, y, w, rowH - 10);
+  const int ctlCy = portrait ? y + rowH - 10 - 46 : y + (rowH - 10) / 2;
+  return {x, y, w, ctlCy, x + w - 18};
+}
 
+/// Bezeichnung und Hinweis einer Zeile; right = linke Kante der Bedienelemente.
+void rowLabels(const RowFrame& r, const char* labelLong, const char* label, const char* hint) {
+  const int labelW = portrait ? r.w - 48 : r.right - r.x - 40;
+  const int ly = portrait ? r.y + 32 : r.ctlCy - 15;
+  const int hy = portrait ? r.y + 64 : r.ctlCy + 19;
+  font(fBold);
+  const char* l = canvas.textWidth(labelLong) <= labelW ? labelLong : label;
+  text(fit(l, labelW), r.x + 24, ly, fBold, C.text, textdatum_t::middle_left);
+  font(fSmall);
+  text(fit(hint, labelW), r.x + 24, hy, fSmall, C.muted, textdatum_t::middle_left);
+}
+
+void drawItemRow(SetItem it, int y) {
+  RowFrame r = rowFrame(y);
   constexpr int ctlH = 60;
+  const int cy = r.ctlCy;
   const int ctlY = cy - ctlH / 2;
+  int& right = r.right;
   // Aktion (Löschen, Suchen, Koppeln …)
   if (hasAction(it)) {
     const bool conf = confirming(it);
     constexpr int aw = 170;
     right -= aw;
-    const uint16_t bg = conf ? kColErr : isHarmless(it) ? kColAccent : kColRaised;
-    const uint16_t fg = conf || !isHarmless(it) ? (conf ? kColText : kColErr) : kColDark;
+    const uint16_t bg = conf ? C.err : isHarmless(it) ? C.accent : C.raised;
+    const uint16_t fg = conf || !isHarmless(it) ? (conf ? C.text : C.err) : C.dark;
     button(right, ctlY, aw, ctlH, conf ? "SICHER?" : actionLabel(it), bg, fg, Act::ItemAction,
            static_cast<int>(it));
     right -= 16;
@@ -875,135 +1208,138 @@ void drawItemRow(SetItem it, int y) {
   if (isToggle(it)) {
     right -= 96;
     toggleSwitch(right, cy - 26, toggleState(it));
-    addZone(right - 20, y, 96 + 40, kRowH - 10, Act::ItemToggle, static_cast<int>(it));
+    // quer: Fläche um den Schalter; hochkant: Zeile bis zum Schalter (ohne Aktions-Button)
+    if (portrait) addZone(r.x, y, right + 96 + 20 - r.x, rowH - 10, Act::ItemToggle, static_cast<int>(it));
+    else addZone(right - 20, y, 96 + 40, rowH - 10, Act::ItemToggle, static_cast<int>(it));
     // Zustandstext (z. B. "verbunden") links neben dem Schalter
     if (value != "an" && value != "aus") {
       font(fText);
       const String v = fit(value, 220);
       right -= 16;
-      text(v, right, cy, fText, kColAccent, textdatum_t::middle_right);
+      text(v, right, cy, fText, C.accent, textdatum_t::middle_right);
       right -= canvas.textWidth(v);
     }
   } else if (hasValue(it)) {
     constexpr int bw = 68;
-    const int vw = hasAction(it) ? 210 : 290;  // mit Aktions-Button bleibt Platz für die Beschriftung
+    // mit Aktions-Button bleibt Platz für die Beschriftung
+    const int vw = portrait ? (hasAction(it) ? 200 : 260) : (hasAction(it) ? 210 : 290);
     right -= bw;
-    button(right, ctlY, bw, ctlH, "+", kColRaised, kColText, Act::ItemPlus, static_cast<int>(it), &fTitle);
+    button(right, ctlY, bw, ctlH, "+", C.raised, C.text, Act::ItemPlus, static_cast<int>(it), &fTitle);
     right -= vw;
     font(fBold);
-    text(fit(value, vw - 12), right + vw / 2, cy, fBold, kColAccent, textdatum_t::middle_center);
+    text(fit(value, vw - 12), right + vw / 2, cy, fBold, C.accent, textdatum_t::middle_center);
     right -= bw;
-    button(right, ctlY, bw, ctlH, "–", kColRaised, kColText, Act::ItemMinus, static_cast<int>(it), &fTitle);
+    button(right, ctlY, bw, ctlH, "–", C.raised, C.text, Act::ItemMinus, static_cast<int>(it), &fTitle);
   } else {
     font(fBold);
-    const String v = fit(value, 300);
-    text(v, right, cy, fBold, kColAccent, textdatum_t::middle_right);
+    const String v = fit(value, portrait ? r.w - 48 : 300);
+    text(v, right, cy, fBold, C.accent, textdatum_t::middle_right);
     right -= canvas.textWidth(v);
   }
-
-  // Bezeichnung: ausführlich, wenn Platz ist
-  const int labelW = right - x - 40;
-  font(fBold);
-  const char* label = canvas.textWidth(itemLabelLong(it)) <= labelW ? itemLabelLong(it) : itemLabel(it);
-  text(fit(label, labelW), x + 24, cy - 15, fBold, kColText, textdatum_t::middle_left);
-  font(fSmall);
-  text(fit(itemHint(it), labelW), x + 24, cy + 19, fSmall, kColMuted, textdatum_t::middle_left);
+  rowLabels(r, itemLabelLong(it), itemLabel(it), itemHint(it));
 }
 
-/// Zusätzliche Zeile im Reiter "Gerät": Display um 180° drehen.
-void drawRotateRow(int y) {
-  const int x = kPaneX, w = kPaneW;
-  card(x, y, w, kRowH - 10);
-  const int cy = y + (kRowH - 10) / 2;
-  button(x + w - 18 - 170, cy - 30, 170, 60, "DREHEN", kColAccent, kColDark, Act::Rotate);
-  text("Display drehen", x + 24, cy - 15, fBold, kColText, textdatum_t::middle_left);
-  text("Anzeige um 180° drehen (Tab5 andersherum aufgestellt)", x + 24, cy + 19, fSmall, kColMuted,
-       textdatum_t::middle_left);
+/// Zusätzliche Zeile im Reiter "Gerät": Wert und ein Button zum Weiterschalten.
+void drawCycleRow(int y, const char* label, const char* hint, const char* value, Act act) {
+  RowFrame r = rowFrame(y);
+  constexpr int aw = 170;
+  r.right -= aw;
+  button(r.right, r.ctlCy - 30, aw, 60, "WECHSELN", C.accent, C.dark, act);
+  r.right -= 16;
+  font(fBold);
+  const String v = fit(value, 260);
+  text(v, r.right, r.ctlCy, fBold, C.accent, textdatum_t::middle_right);
+  r.right -= canvas.textWidth(v);
+  rowLabels(r, label, label, hint);
 }
 
 /// Übersicht: Netzwerk, Profil, KI, Firmware (nur Anzeige).
 int drawOverview(int y) {
   char buf[96];
-  const int x = kPaneX, w = kPaneW;
+  const int x = paneX, w = paneW;
   struct Line { const char* label; String value; uint16_t col; };
   Line lines[12];
   int n = 0;
   lines[n++] = {"WLAN",
                 net::apActive() ? "Access-Point " + net::networkName()
                                 : (net::connected() ? net::networkName() : String("verbinde …")),
-                net::connected() ? kColOk : kColWarn};
-  lines[n++] = {"Webseite", "http://" + net::ip() + "   ·   http://coffeetimer.local", kColText};
+                net::connected() ? C.ok : C.warn};
+  lines[n++] = {"Webseite", "http://" + net::ip() + "   ·   http://coffeetimer.local", C.text};
   snprintf(buf, sizeof(buf), "%u: %s%s", snap.activeSlot + 1, snap.profileName,
            snap.profileDefault ? " (Standard)" : "");
-  lines[n++] = {"Profil", buf, snap.profileDefault ? kColWarn : kColOk};
+  lines[n++] = {"Profil", buf, snap.profileDefault ? C.warn : C.ok};
   if (snap.profileDefault) {
-    lines[n++] = {"Pumpe", "Standard (ohne Teach)", kColWarn};
+    lines[n++] = {"Pumpe", "Standard (ohne Teach)", C.warn};
   } else {
     snprintf(buf, sizeof(buf), "%u Aufnahme(n), Qualität %.0f", snap.profileRecordings, snap.profileQuality);
-    lines[n++] = {"Pumpe", buf, kColText};
+    lines[n++] = {"Pumpe", buf, C.text};
   }
   if (snap.clsReady) {
     snprintf(buf, sizeof(buf), "%u Klassen, %.0f %% richtig erkannt", snap.clsClasses, snap.clsAccuracy * 100.0f);
-    lines[n++] = {"KI", buf, kColOk};
+    lines[n++] = {"KI", buf, C.ok};
   } else {
-    lines[n++] = {"KI", "noch nicht trainiert", kColWarn};
+    lines[n++] = {"KI", "noch nicht trainiert", C.warn};
   }
   snprintf(buf, sizeof(buf), "%u Mühle(n), %u Störgeräusch(e)", snap.grinderCount, snap.noiseCount);
-  lines[n++] = {"Gelernt", buf, kColText};
+  lines[n++] = {"Gelernt", buf, C.text};
   snprintf(buf, sizeof(buf), "Verstärkung %ux%s", snap.micGain, snap.clipRatio > 0.001f ? "  –  ÜBERSTEUERT!" : "");
-  lines[n++] = {"Mikrofon", buf, snap.clipRatio > 0.001f ? kColErr : kColText};
+  lines[n++] = {"Mikrofon", buf, snap.clipRatio > 0.001f ? C.err : C.text};
   snprintf(buf, sizeof(buf), "Pegel-Schwelle %.0f %%   ·   Ein %u ms   ·   Aus %u ms",
            snap.settings.levelThreshold * 100.0f, snap.settings.onDelayMs, snap.settings.offDelayMs);
-  lines[n++] = {"Erkennung", buf, kColText};
-  lines[n++] = {"Vibration", snap.vibAvailable ? "Sensor bereit" : "kein Sensor", kColText};
-  lines[n++] = {"Firmware", cfg::kFirmwareVersion, kColMuted};
+  lines[n++] = {"Erkennung", buf, C.text};
+  lines[n++] = {"Vibration", snap.vibAvailable ? "Sensor bereit" : "kein Sensor", C.text};
+  lines[n++] = {"Firmware", cfg::kFirmwareVersion, C.muted};
 
   constexpr int lineH = 52;
+  const int valueX = portrait ? 170 : 230;
   const int h = 24 + n * lineH;
   card(x, y, w, h);
   for (int i = 0; i < n; ++i) {
     const int cy = y + 12 + lineH / 2 + i * lineH;
-    if (i) canvas.drawFastHLine(x + 24, cy - lineH / 2, w - 48, kColLine);
-    text(lines[i].label, x + 24, cy, fBold, kColMuted, textdatum_t::middle_left);
+    if (i) canvas.drawFastHLine(x + 24, cy - lineH / 2, w - 48, C.line);
+    text(lines[i].label, x + 24, cy, fBold, C.muted, textdatum_t::middle_left);
     font(fText);
-    text(fit(lines[i].value, w - 260), x + 230, cy, fText, lines[i].col, textdatum_t::middle_left);
+    text(fit(lines[i].value, w - valueX - 30), x + valueX, cy, fText, lines[i].col, textdatum_t::middle_left);
   }
   return h;
 }
 
 void drawMenu() {
-  drawSidebar();
-  text(tabLabel(tab), kPaneX, kContentTop + 24, fTitle, kColAccent, textdatum_t::middle_left);
+  drawTabs();
+  if (!portrait) text(tabLabel(tab), paneX, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
 
   // Liste mit Verschiebung, auf den Bereich unter der Überschrift begrenzt
-  const int viewH = kPaneBottom - kPaneTop;
+  const int viewH = paneBottom - paneTop;
   menuScroll = constrain(menuScroll, 0, std::max(0, menuContentH - viewH));
-  canvas.setClipRect(kPaneX, kPaneTop, kPaneW, viewH);
-  clipTop = kPaneTop;
-  clipBottom = kPaneBottom;
-  int y = kPaneTop - menuScroll;
+  canvas.setClipRect(paneX, paneTop, paneW, viewH);
+  clipTop = paneTop;
+  clipBottom = paneBottom;
+  int y = paneTop - menuScroll;
   if (tab == Tab::Overview) {
     y += drawOverview(y);
   } else {
     SetItem items[kMaxSetItems];
     const int n = buildItems(items, tabGroup(tab));
-    for (int i = 0; i < n; ++i, y += kRowH) drawItemRow(items[i], y);
+    for (int i = 0; i < n; ++i, y += rowH) drawItemRow(items[i], y);
     if (tab == Tab::Device) {
-      drawRotateRow(y);
-      y += kRowH;
+      drawCycleRow(y, "Ausrichtung", "Quer oder hochkant, jeweils auch um 180° gedreht", rotationLabel(rotation),
+                   Act::Rotate);
+      y += rowH;
+      drawCycleRow(y, "Farbschema", "Farben der Anzeige", kThemes[theme].name, Act::Theme);
+      y += rowH;
     }
   }
-  menuContentH = y + menuScroll - kPaneTop;
+  menuContentH = y + menuScroll - paneTop;
   canvas.clearClipRect();
   clipTop = 0;
-  clipBottom = kH;
+  clipBottom = scrH;
 
   // Hinweis, dass die Liste weitergeht
   if (menuContentH > viewH) {
     const int trackH = viewH - 20;
     const int thumbH = std::max(40, trackH * viewH / menuContentH);
-    const int thumbY = kPaneTop + 10 + (trackH - thumbH) * menuScroll / std::max(1, menuContentH - viewH);
-    canvas.fillSmoothRoundRect(kW - 12, thumbY, 6, thumbH, 3, kColFaint);
+    const int thumbY = paneTop + 10 + (trackH - thumbH) * menuScroll / std::max(1, menuContentH - viewH);
+    canvas.fillSmoothRoundRect(scrW - 12, thumbY, 6, thumbH, 3, C.faint);
   }
 }
 
@@ -1016,8 +1352,12 @@ void handleAct(const Zone& z) {
     case Act::Teach: screen = Screen::TeachSelect; break;
     case Act::Reset:
       // Mit Waage: Auswahl, was auf 0 gesetzt wird; ohne Waage sofort den Timer
-      if (snap.scaleConnected) screen = Screen::ResetMenu;
-      else app().cmdResetTimer();
+      if (snap.scaleConnected) {
+        screen = Screen::ResetMenu;
+      } else {
+        app().cmdResetTimer();
+        clearCurve();
+      }
       break;
     case Act::Menu:
       screen = Screen::Menu;
@@ -1031,8 +1371,8 @@ void handleAct(const Zone& z) {
     case Act::LearnPump:    app().cmdStartTeach(TeachMode::Pump);    screen = Screen::Teach; break;
     case Act::LearnGrinder: app().cmdStartTeach(TeachMode::Grinder); screen = Screen::Teach; break;
     case Act::LearnNoise:   app().cmdStartTeach(TeachMode::Noise);   screen = Screen::Teach; break;
-    case Act::ResetAll:   app().cmdResetTimer();      screen = Screen::Main; break;
-    case Act::ResetTimer: app().cmdResetTimer(false); screen = Screen::Main; break;
+    case Act::ResetAll:   app().cmdResetTimer();      clearCurve(); screen = Screen::Main; break;
+    case Act::ResetTimer: app().cmdResetTimer(false); clearCurve(); screen = Screen::Main; break;
     case Act::ResetTare:  scale::tare();              screen = Screen::Main; break;
     case Act::ResetScale:
       scale::timerStop();
@@ -1056,35 +1396,49 @@ void handleAct(const Zone& z) {
     case Act::ItemPlus:   adjustItem(it, +1); break;
     case Act::ItemToggle: adjustItem(it, toggleState(it) > 0 ? -1 : +1); break;
     case Act::ItemAction: pressAction(it); break;
-    case Act::Rotate:
-      rotation = rotation == 1 ? 3 : 1;
-      M5.Display.setRotation(rotation);
+    case Act::Rotate: {
+      size_t i = 0;
+      while (i < sizeof(kRotationOrder) && kRotationOrder[i] != rotation) ++i;
+      rotation = kRotationOrder[(i + 1) % sizeof(kRotationOrder)];
+      applyRotation();
       uiPrefs.putUChar("rot", rotation);
+      break;
+    }
+    case Act::Theme:
+      theme = (theme + 1) % kThemeCount;
+      applyTheme();
+      uiPrefs.putUChar("theme", theme);
       break;
     case Act::None: break;
   }
 }
 
 void handleTouch() {
-  const auto t = M5.Touch.getDetail();
-  if (t.wasPressed()) {
+  latchTouch();  // Zustand aus M5.update()
+  const TouchLatch ev = touchLatch;
+  touchLatch = TouchLatch{};
+  const bool down = M5.Touch.getDetail().isPressed();
+
+  if (ev.pressed) {
     if (power() != Power::Awake) swallowTouch = true;  // erste Berührung weckt nur
     wake();
   }
   if (swallowTouch) {
-    if (!t.isPressed()) swallowTouch = false;
+    if (!down) swallowTouch = false;
     return;
   }
   // Menü-Liste mit dem Finger verschieben
-  if (screen == Screen::Menu && t.isDragging() && t.base_x >= kPaneX) {
-    menuScroll -= t.deltaY();
+  if (screen == Screen::Menu && ev.dragDy != 0 && ev.dragX >= paneX && ev.dragY >= paneTop &&
+      ev.dragY < paneBottom) {
+    menuScroll -= ev.dragDy;
+    lastDrawMs = 0;
     return;
   }
-  if (!t.wasClicked()) return;
+  if (!ev.clicked) return;
   // Letzte passende Fläche gewinnt (später gezeichnet = oben)
   for (size_t i = zoneCount; i-- > 0;) {
     const Zone& z = zones[i];
-    if (t.x >= z.x && t.x < z.x + z.w && t.y >= z.y && t.y < z.y + z.h) {
+    if (ev.x >= z.x && ev.x < z.x + z.w && ev.y >= z.y && ev.y < z.y + z.h) {
       handleAct(z);
       lastDrawMs = 0;  // sofort neu zeichnen
       return;
@@ -1094,7 +1448,9 @@ void handleTouch() {
 
 void beginFrame() {
   zoneCount = 0;
-  canvas.fillScreen(kColBg);
+  clipTop = 0;
+  clipBottom = scrH;
+  canvas.fillScreen(C.bg);
   drawHeader();
 }
 
@@ -1104,8 +1460,11 @@ namespace ui {
 
 void begin() {
   uiPrefs.begin("uitab5", false);
-  rotation = uiPrefs.getUChar("rot", 1) == 3 ? 3 : 1;
-  M5.Display.setRotation(rotation);  // quer: 1280x720
+  rotation = uiPrefs.getUChar("rot", 3) & 3;
+  theme = uiPrefs.getUChar("theme", 0);
+  if (theme >= kThemeCount) theme = 0;
+  applyTheme();
+  M5.Display.setRotation(rotation);
   beginPower();
 
   fSmall.load(fonts_tab5::small());
@@ -1122,14 +1481,19 @@ void begin() {
     bigDigitW = std::max(bigDigitW, (int)canvas.textWidth(String(c)));
   }
 
-  canvas.setColorDepth(16);
+  // Farbformat des Panels (RGB565 ohne Byte-Tausch), damit beim Übertragen nichts
+  // umgerechnet werden muss
+  canvas.setColorDepth(lgfx::color_depth_t::rgb565_nonswapped);
   canvas.setPsram(true);
-  if (!canvas.createSprite(kW, kH)) Serial.println("[ui] Zeichenpuffer konnte nicht angelegt werden");
+  // hochkant wie das Panel anlegen, die Drehung macht ihn 1280x720 (siehe pushFrame)
+  if (!canvas.createSprite(kPanelW, kPanelH)) Serial.println("[ui] Zeichenpuffer konnte nicht angelegt werden");
+  applyRotation();
   Serial.printf("[ui] Tab5 %dx%d, Rotation %u\n", M5.Display.width(), M5.Display.height(), rotation);
 }
 
 void loop() {
   handleTouch();
+  sampleCurve();  // Brühkurve unabhängig von der Bildrate aufzeichnen
 
   const uint32_t now = millis();
   const uint32_t interval = power() == Power::Awake ? kDrawIntervalMs : cfg::kDisplayDimIntervalMs;
@@ -1137,6 +1501,7 @@ void loop() {
   lastDrawMs = now;
 
   app().snapshot(snap);
+  snapMs = millis();
   updatePower();
   if (power() == Power::Off) return;
 
@@ -1156,7 +1521,7 @@ void loop() {
     case Screen::ResetMenu:   drawResetMenu(); break;
   }
   const uint32_t drawn = millis();
-  canvas.pushSprite(0, 0);
+  pushFrame();
 
   // Diagnose: Zeichen- und Übertragungsdauer gelegentlich ausgeben
   static uint32_t lastLog = 0;
@@ -1174,15 +1539,17 @@ void showUpdateProgress(int percent, const char* title) {
   wake();
 
   beginFrame();
-  text(title, kW / 2, 250, fTitle, percent < 0 ? kColErr : kColAccent, textdatum_t::middle_center);
+  const int top = scrH / 2 - 110;  // Block mittig, quer wie hochkant
+  const int inset = portrait ? 60 : 160;
+  text(title, scrW / 2, top, fTitle, percent < 0 ? C.err : C.accent, textdatum_t::middle_center);
   if (percent >= 0) {
-    bar(160, 320, kW - 320, 32, percent / 100.0f, -1.0f, kColAccent);
+    bar(inset, top + 70, scrW - 2 * inset, 32, percent / 100.0f, -1.0f, C.accent);
     char buf[8];
     snprintf(buf, sizeof(buf), "%d %%", percent);
-    text(buf, kW / 2, 420, fValue, kColText, textdatum_t::middle_center);
-    text("Bitte nicht ausschalten", kW / 2, 500, fText, kColMuted, textdatum_t::middle_center);
+    text(buf, scrW / 2, top + 170, fValue, C.text, textdatum_t::middle_center);
+    text("Bitte nicht ausschalten", scrW / 2, top + 250, fText, C.muted, textdatum_t::middle_center);
   }
-  canvas.pushSprite(0, 0);
+  pushFrame();
 }
 
 }  // namespace ui

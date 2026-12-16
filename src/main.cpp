@@ -42,6 +42,14 @@
 #include "vibration.h"
 #include "web_server.h"
 
+#ifdef COFFEE_TAB5
+// M5GFX legt beim Zeichnen geglätteter Schriften (VLWfont::drawChar) einen Puffer
+// von Breite x Höhe des Zeichens auf den Stack. Die größte Ziffer der Tab5-Schrift
+// (huge.vlw, 210x248) braucht dafür ~51 KB – mit den 8 KB Standard-Stack des
+// loopTask stürzt das Gerät sofort ab (Stack protection fault, Neustart-Schleife).
+SET_LOOP_TASK_STACK_SIZE(80 * 1024);
+#endif
+
 void setup() {
   auto m5cfg = M5.config();
   m5cfg.serial_baudrate = 115200;
