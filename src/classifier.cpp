@@ -95,12 +95,6 @@ void TrainingSet::removeEntry(Kind kind, uint8_t index) {
   }
 }
 
-size_t TrainingSet::totalFrames() const {
-  size_t n = 0;
-  for (const Record& r : records) n += r.count();
-  return n;
-}
-
 void quantizeShape(const float* bandDb, int8_t* out) {
   float mean = 0.0f;
   for (size_t b = 0; b < B; ++b) mean += bandDb[b];

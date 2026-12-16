@@ -115,7 +115,7 @@ size_t partLayout(ProfileSlot& s, uint8_t part, Chunk (&chunks)[3], uint32_t& ma
 /// Teil -> Bytes (Kopf + Daten, aktuelles Format). Gemeinsam für Datei und Export.
 bool serializePart(const ProfileSlot& in, uint8_t part, std::vector<uint8_t>& out) {
   Chunk c[3];
-  uint32_t magic;
+  uint32_t magic = 0;
   const size_t n = partLayout(const_cast<ProfileSlot&>(in), part, c, magic);  // nur gelesen
   if (!n) return false;
   PartHeader h{magic, kPartVersion, 0};
@@ -133,7 +133,7 @@ bool serializePart(const ProfileSlot& in, uint8_t part, std::vector<uint8_t>& ou
 /// Bytes (Kopf + Daten) -> Teil. Schreibt nur den angegebenen Teil von out.
 bool parsePart(const uint8_t* data, size_t len, uint8_t part, ProfileSlot& out) {
   Chunk c[3];
-  uint32_t magic;
+  uint32_t magic = 0;
   const size_t n = partLayout(out, part, c, magic);
   PartHeader h{};
   if (!n || len < sizeof(h)) return false;
@@ -235,7 +235,9 @@ namespace settings {
 
 void begin() {
   prefs.begin(kNamespace, false);
-  prefs.remove("useCls");  // KI-Erkennung ist seit Firmware 2.0 immer an
+  // KI-Erkennung ist seit Firmware 2.0 immer an. Nur löschen, wenn vorhanden –
+  // remove() auf einen fehlenden Schlüssel meldet bei jedem Start einen NVS-Fehler.
+  if (prefs.isKey("useCls")) prefs.remove("useCls");
   // Partition "spiffs" aus default_16MB.csv; beim ersten Start formatieren.
   fsOk = LittleFS.begin(true, "/littlefs", 5, "spiffs");
   if (!fsOk) Serial.println("[settings] FEHLER: Dateisystem nicht verfügbar");
@@ -449,10 +451,12 @@ void saveWifi(const WifiSettings& w) {
 }
 
 void clamp(DetectorSettings& s) {
-  s.levelThreshold = constrain(s.levelThreshold, 0.05f, 1.0f);
+  // fix() fängt auch NaN ab (z. B. aus einer beschädigten Datei oder einem Import)
+  const DetectorSettings def;
+  fix(s.levelThreshold, 0.05f, 1.0f, def.levelThreshold);
   s.onDelayMs = constrain(s.onDelayMs, (uint16_t)50, (uint16_t)3000);
   s.offDelayMs = constrain(s.offDelayMs, (uint16_t)100, (uint16_t)5000);
-  s.minShotSeconds = constrain(s.minShotSeconds, 0.0f, 60.0f);
+  fix(s.minShotSeconds, 0.0f, 60.0f, def.minShotSeconds);
 }
 
 }  // namespace settings

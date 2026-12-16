@@ -249,8 +249,9 @@ class App {
   char slotName_[ProfileSlot::kNameLen] = {};
   SlotSummary summaries_[cfg::kProfileSlots];
   bool lastSaveOk_ = true;
-  bool settingsDirty_ = false;      ///< Einstellungen geändert, noch nicht gespeichert
-  uint32_t settingsChangedMs_ = 0;  ///< Zeitpunkt der letzten Änderung
+  // Atomar: loop() prüft beide ohne Sperre.
+  std::atomic<bool> settingsDirty_{false};       ///< Einstellungen geändert, noch nicht gespeichert
+  std::atomic<uint32_t> settingsChangedMs_{0};   ///< Zeitpunkt der letzten Änderung
 
   // Mikrofon
   std::atomic<uint8_t> requestedGain_{cfg::kMicGainDefault};

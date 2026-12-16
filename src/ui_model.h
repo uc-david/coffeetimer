@@ -34,8 +34,6 @@ void beginPower();
 void wake();
 /// Nach snap-Aktualisierung aufrufen: Aktivität erkennen, ggf. dimmen/abschalten.
 void updatePower();
-/// Gewählte Zeit bis zum Dimmen in Minuten (0 = nie).
-uint8_t offMinutes();
 
 // ---------------------------------------------------------------------------
 // Einstellungsmenü

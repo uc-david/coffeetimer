@@ -447,19 +447,6 @@ void iconNoise(int cx, int cy, int s, uint16_t col) {
   }
 }
 
-void iconReset(int cx, int cy, int s, uint16_t col) {
-  // Kreispfeil
-  canvas.fillArc(cx, cy, s * 30 / 100, s * 38 / 100, -60, 240, col);
-  const int ax = cx + s * 17 / 100, ay = cy - s * 29 / 100;
-  canvas.fillTriangle(ax - s * 4 / 100, ay - s * 16 / 100, ax + s * 16 / 100, ay + s * 2 / 100, ax - s * 8 / 100,
-                      ay + s * 14 / 100, col);
-}
-
-void iconScale(int cx, int cy, int s, uint16_t col) {
-  canvas.fillSmoothRoundRect(cx - s * 46 / 100, cy + s * 6 / 100, s * 92 / 100, s * 30 / 100, s * 8 / 100, col);
-  canvas.fillSmoothRoundRect(cx - s * 30 / 100, cy - s * 4 / 100, s * 60 / 100, s * 8 / 100, s * 4 / 100, col);
-}
-
 /// WLAN-Stärke als drei Balken (level 0..3).
 void iconWifi(int x, int bottom, int level, uint16_t col) {
   for (int i = 0; i < 3; ++i) {
@@ -471,7 +458,7 @@ void iconWifi(int x, int bottom, int level, uint16_t col) {
 /// Akku mit Füllstand; rechtsbündig an right. @return linke Kante
 int drawBattery(int right, int cy) {
   const int lvl = battery::level();
-  char txt[8];
+  char txt[16];
   if (lvl >= 0) snprintf(txt, sizeof(txt), "%d %%", lvl);
   else snprintf(txt, sizeof(txt), "– %%");
   font(fBold);
@@ -661,7 +648,7 @@ int cardScale(int x, int y, int w) {
   card(x, y, w, h);
   text(bigShowsWeight ? "Bezugszeit" : snap.scaleDoseMode ? "Kaffeemehl" : "Waage", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.scaleBattery >= 0) {
-    char b[16];
+    char b[24];
     snprintf(b, sizeof(b), "Akku %d %%", snap.scaleBattery);
     text(b, x + w - 20, y + 30, fSmall, C.faint, textdatum_t::middle_right);
   }
@@ -1488,7 +1475,7 @@ void begin() {
   // hochkant wie das Panel anlegen, die Drehung macht ihn 1280x720 (siehe pushFrame)
   if (!canvas.createSprite(kPanelW, kPanelH)) Serial.println("[ui] Zeichenpuffer konnte nicht angelegt werden");
   applyRotation();
-  Serial.printf("[ui] Tab5 %dx%d, Rotation %u\n", M5.Display.width(), M5.Display.height(), rotation);
+  Serial.printf("[ui] Tab5 %dx%d, Rotation %u\n", (int)M5.Display.width(), (int)M5.Display.height(), rotation);
 }
 
 void loop() {
@@ -1544,7 +1531,7 @@ void showUpdateProgress(int percent, const char* title) {
   text(title, scrW / 2, top, fTitle, percent < 0 ? C.err : C.accent, textdatum_t::middle_center);
   if (percent >= 0) {
     bar(inset, top + 70, scrW - 2 * inset, 32, percent / 100.0f, -1.0f, C.accent);
-    char buf[8];
+    char buf[16];
     snprintf(buf, sizeof(buf), "%d %%", percent);
     text(buf, scrW / 2, top + 170, fValue, C.text, textdatum_t::middle_center);
     text("Bitte nicht ausschalten", scrW / 2, top + 250, fText, C.muted, textdatum_t::middle_center);

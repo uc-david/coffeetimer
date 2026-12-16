@@ -270,7 +270,7 @@ constexpr float kTareChangedG = 5.0f;
 
 // --- Zustand (von mehreren Tasks genutzt) -------------------------------------
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-scale::Config cfg;
+scale::Config cfg;  ///< geschützt durch mux – sonst nur über scale::config() lesen
 std::atomic<scale::State> state{scale::State::Off};
 std::atomic<uint8_t> pendingCmds{0};  ///< Bitmaske vorgemerkter Befehle
 std::atomic<const Protocol*> proto{nullptr};  ///< Protokoll der verbundenen Waage
@@ -501,7 +501,8 @@ bool findAndConnect() {
   collectFound(results);
 
   // Gekoppelt: nur genau diese Adresse. Sonst die erste Waage mit passendem Namen.
-  const String bound = cfg.boundAddr;
+  const scale::Config c = scale::config();
+  const String bound = c.boundAddr;
   NimBLEAddress address;
   String name;
   bool found = false;
@@ -511,12 +512,12 @@ bool findAndConnect() {
     const String a = dev.getAddress().toString().c_str();
     if (bound.isEmpty() ? isScaleName(n) : a.equalsIgnoreCase(bound)) {
       address = dev.getAddress();
-      name = n.isEmpty() ? String(cfg.boundName) : n;
+      name = n.isEmpty() ? String(c.boundName) : n;
       found = true;
     }
   }
   scan->clearResults();
-  if (!found || !cfg.enabled) return false;
+  if (!found || !scale::config().enabled) return false;  // während der Suche abgeschaltet?
 
   state = scale::State::Connecting;
   if (!client) {
@@ -561,7 +562,7 @@ bool findAndConnect() {
 /// Waagen-Task: Verbindung halten, Befehle senden.
 void scaleTask(void*) {
   for (;;) {
-    if (!cfg.enabled) {
+    if (!scale::config().enabled) {
       disconnect();
       searchRequested = false;  // ohne Bluetooth keine Suche
       state = scale::State::Off;
@@ -625,18 +626,27 @@ void begin() {
   xTaskCreatePinnedToCore(scaleTask, "scale", 6144, nullptr, 1, nullptr, 0);
 }
 
-Config config() { return cfg; }
+Config config() {
+  portENTER_CRITICAL(&mux);
+  const Config c = cfg;
+  portEXIT_CRITICAL(&mux);
+  return c;
+}
 
-void setConfig(const Config& c) {
+void setConfig(const Config& in) {
+  Config c = in;
+  c.portafilterG = isfinite(in.portafilterG) ? constrain(in.portafilterG, 0.0f, 2000.0f) : 0.0f;
+  portENTER_CRITICAL(&mux);
   cfg = c;
-  cfg.portafilterG = constrain(c.portafilterG, 0.0f, 2000.0f);
-  prefs.putBool("enabled", cfg.enabled);
-  prefs.putBool("autoTare", cfg.autoTare);
-  prefs.putBool("syncTimer", cfg.syncTimer);
-  prefs.putBool("grindTare", cfg.grindTare);
-  prefs.putFloat("pfG", cfg.portafilterG);
-  prefs.putString("bAddr", cfg.boundAddr);
-  prefs.putString("bName", cfg.boundName);
+  portEXIT_CRITICAL(&mux);
+  // Speichern außerhalb des kritischen Abschnitts (NVS-Zugriff, malloc)
+  prefs.putBool("enabled", c.enabled);
+  prefs.putBool("autoTare", c.autoTare);
+  prefs.putBool("syncTimer", c.syncTimer);
+  prefs.putBool("grindTare", c.grindTare);
+  prefs.putFloat("pfG", c.portafilterG);
+  prefs.putString("bAddr", c.boundAddr);
+  prefs.putString("bName", c.boundName);
 }
 
 const char* stateText() {
@@ -753,7 +763,7 @@ std::vector<Found> found() {
 }
 
 void bind(const char* addr, const char* name) {
-  Config c = cfg;
+  Config c = config();
   copyStr(c.boundAddr, addr);
   copyStr(c.boundName, name);
   setConfig(c);
@@ -763,7 +773,7 @@ void bind(const char* addr, const char* name) {
 }
 
 void unbind() {
-  Config c = cfg;
+  Config c = config();
   c.boundAddr[0] = c.boundName[0] = '\0';
   setConfig(c);
   Serial.println("[scale] Kopplung gelöst – erste passende Waage");
@@ -811,7 +821,7 @@ bool learnPortafilter() {
   const float raw = lastWeight;
   portEXIT_CRITICAL(&mux);
   if (isnan(raw) || raw < kMinPortafilterG) return false;
-  Config c = cfg;
+  Config c = config();
   c.portafilterG = roundf(raw * 10.0f) / 10.0f;
   setConfig(c);
   Serial.printf("[scale] Siebträger: %.1f g\n", c.portafilterG);
@@ -826,12 +836,17 @@ void diagnostics(String& out) {
   char buf[160];
   uint8_t raw[20];
   size_t rawLen;
-  uint32_t packets, invalid;
-  portENTER_CRITICAL(&mux);
+  uint32_t packets, invalid, sent, failed;
+  char cmd[sizeof(lastCmd)];
+  portENTER_CRITICAL(&mux);  // nur kopieren – String-Anhängen (malloc) erst danach
   rawLen = lastRawLen;
   memcpy(raw, lastRaw, rawLen);
   packets = packetCount;
   invalid = invalidCount;
+  sent = sentCount;
+  failed = failedCount;
+  memcpy(cmd, lastCmd, sizeof(cmd));
+  const Config c = cfg;
   portEXIT_CRITICAL(&mux);
 
   snprintf(buf, sizeof(buf),
@@ -839,15 +854,13 @@ void diagnostics(String& out) {
            "Siebtraeger %.1f g%s\n",
            stateText(), connected() ? " mit " : "", connected() ? deviceName().c_str() : "",
            connected() ? " / " : "", model(), (unsigned long)packets, (unsigned long)invalid,
-           weight(), battery(), cfg.portafilterG, doseMode() ? " (Dosier-Tara aktiv)" : "");
+           weight(), battery(), c.portafilterG, doseMode() ? " (Dosier-Tara aktiv)" : "");
   out += buf;
-  portENTER_CRITICAL(&mux);
-  snprintf(buf, sizeof(buf), "  Kopplung: %s%s%s%s\n", cfg.boundAddr[0] ? cfg.boundName : "keine (erste passende Waage)",
-           cfg.boundAddr[0] ? " (" : "", cfg.boundAddr, cfg.boundAddr[0] ? ")" : "");
+  snprintf(buf, sizeof(buf), "  Kopplung: %s%s%s%s\n", c.boundAddr[0] ? c.boundName : "keine (erste passende Waage)",
+           c.boundAddr[0] ? " (" : "", c.boundAddr, c.boundAddr[0] ? ")" : "");
   out += buf;
-  snprintf(buf, sizeof(buf), "  Befehle: gesendet %lu, fehlgeschlagen %lu, zuletzt %s\n",
-           (unsigned long)sentCount, (unsigned long)failedCount, lastCmd[0] ? lastCmd : "-");
-  portEXIT_CRITICAL(&mux);
+  snprintf(buf, sizeof(buf), "  Befehle: gesendet %lu, fehlgeschlagen %lu, zuletzt %s\n", (unsigned long)sent,
+           (unsigned long)failed, cmd[0] ? cmd : "-");
   out += buf;
   if (rawLen) {
     out += "  Letztes Paket:";

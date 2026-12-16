@@ -932,9 +932,9 @@ bool App::cmdImportSlot(uint8_t slot, uint8_t parts, const String& pump, const S
   // KI-Trainingsdaten der importierten Teile: aus der Datei übernehmen (falls
   // mitgeliefert und gewählt), sonst verwerfen – passend zu den neuen Einträgen.
   if (ok) {
-    classifier::TrainingSet t, in;
+    classifier::TrainingSet t, imported;
     settings::loadTraining(slot, t);
-    const bool withTraining = !training.isEmpty() && settings::decodeTraining(training, in);
+    const bool withTraining = !training.isEmpty() && settings::decodeTraining(training, imported);
     const struct { uint8_t part; classifier::Kind kind; } map[] = {
         {settings::kPartPump, classifier::Kind::Pump},
         {settings::kPartGrinders, classifier::Kind::Grinder},
@@ -943,14 +943,14 @@ bool App::cmdImportSlot(uint8_t slot, uint8_t parts, const String& pump, const S
       if (!(parts & m.part)) continue;
       t.removeKind(m.kind);
       if (!withTraining) continue;
-      for (classifier::Record& r : in.records) {
+      for (classifier::Record& r : imported.records) {
         if (r.kind == m.kind) t.records.push_back(r);
       }
     }
     // Ruhe-Klangbilder gehören zur Aufnahme der Pumpe -> mit ihr übernehmen
     if (withTraining && (parts & settings::kPartPump)) {
       t.removeKind(classifier::Kind::Background);
-      for (classifier::Record& r : in.records) {
+      for (classifier::Record& r : imported.records) {
         if (r.kind == classifier::Kind::Background) t.records.push_back(r);
       }
     }

@@ -36,13 +36,19 @@ constexpr uint8_t kScreenOffSteps[] = {0, 1, 2, 5, 10, 30};
 
 void setPower(Power p) {
   if (p == powerState) return;
+#ifndef COFFEE_TAB5
   if (powerState == Power::Off) M5.Display.wakeup();
+#endif
   switch (p) {
     case Power::Awake: M5.Display.setBrightness(cfg::kBrightnessAwake); break;
     case Power::Dim:   M5.Display.setBrightness(cfg::kBrightnessDim); break;
     case Power::Off:
       M5.Display.setBrightness(0);
+#ifndef COFFEE_TAB5
       M5.Display.sleep();  // Panel in den Schlafmodus, Hintergrundbeleuchtung aus
+#endif
+      // Tab5: nur die Beleuchtung aus. Beim ST7123 sitzen Display und Touch in
+      // einem Chip – im Schlafmodus reagiert der Touch nicht mehr (kein Aufwecken).
       break;
   }
   powerState = p;
@@ -62,8 +68,6 @@ void wake() {
   lastActivityMs = millis();
   setPower(Power::Awake);
 }
-
-uint8_t offMinutes() { return offMin; }
 
 void updatePower() {
   const uint32_t now = millis();
@@ -642,7 +646,7 @@ void changeSensitivity(float delta) {
 
 namespace ui {
 
-uint8_t screenOffMin() { return uimodel::offMinutes(); }
+uint8_t screenOffMin() { return uimodel::offMin; }
 
 void setScreenOffMin(uint8_t minutes) {
   // auf die nächstgelegene wählbare Stufe runden

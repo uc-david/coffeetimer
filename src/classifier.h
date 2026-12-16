@@ -54,7 +54,6 @@ struct TrainingSet {
   /// Entfernt die Aufnahmen eines Listeneintrags und rückt die Nummern der
   /// folgenden nach (wie beim Löschen aus der Mühlen-/Störgeräusch-Liste).
   void removeEntry(Kind kind, uint8_t index);
-  size_t totalFrames() const;
 };
 
 /// Klangfarbe eines Messfensters (Bandpegel minus Mittelwert), quantisiert.

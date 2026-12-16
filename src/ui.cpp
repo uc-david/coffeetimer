@@ -189,7 +189,7 @@ int drawBattery(int right, int cy) {
   const bool chg = battery::charging();
 
   // Prozenttext
-  char txt[8];
+  char txt[16];
   if (lvl >= 0) {
     snprintf(txt, sizeof(txt), "%d%%", lvl);
   } else {
@@ -375,7 +375,7 @@ void drawMain() {
   // --- Waage (optional) bzw. letzte Bezüge ---------------------------------------
   if (snap.scaleEnabled) {
     // Gewicht und (während des Bezugs) Durchfluss
-    char buf[40];
+    char buf[64];
     if (!isnan(snap.scaleWeight)) {
       if (bigShowsWeight) {
         // Gewicht steht groß oben -> hier die Zeit (und ggf. was gewogen wird)
@@ -698,7 +698,7 @@ void drawSettings() {
 
   // Blätter-Leiste
   if (pages > 1) {
-    char buf[32];
+    char buf[48];
     snprintf(buf, sizeof(buf), "<   Seite %d/%d   >", setPage + 1, pages);
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
@@ -914,7 +914,7 @@ void showUpdateProgress(int percent, const char* title) {
   canvas.drawString(title, kW / 2, 90);
   if (percent >= 0) {
     drawBar(20, 120, kW - 40, 16, percent / 100.0f, -1.0f, kColAccent);
-    char buf[8];
+    char buf[16];
     snprintf(buf, sizeof(buf), "%d %%", percent);
     canvas.setTextColor(kColText);
     canvas.drawString(buf, kW / 2, 160);
