@@ -81,6 +81,8 @@ std::atomic<bool> tokenRequested{false};
 std::atomic<bool> configChanged{false};  ///< z. B. neuer Token -> sofort neu versuchen
 std::atomic<bool> cloudRequested{false};  ///< Token aus der Cloud holen (vom Benutzer)
 std::atomic<bool> cloudRunning{false};    ///< Cloud-Task läuft
+std::atomic<bool> backflushRequested{false};  ///< Rückspülen über die Cloud starten (vom Benutzer)
+std::atomic<bool> backflushJob{false};        ///< laufender Cloud-Task startet das Rückspülen
 std::atomic<bool> cloudLoginBad{false};   ///< E-Mail/Passwort falsch -> nicht automatisch wiederholen
 uint32_t lastCloudMs = 0;                 ///< letzter Cloud-Versuch (nur Maschinen-Task)
 uint32_t cloudFetches = 0;                ///< Diagnose: erneuerte Tokens
@@ -689,6 +691,18 @@ void cloudTask(void*) {
   portENTER_CRITICAL(&mux);
   copyStr(name, seenName[0] ? seenName : c.boundName);
   portEXIT_CRITICAL(&mux);
+  if (backflushJob.load()) {
+    // Rückspülen starten (nur über die Cloud möglich)
+    setResult("Rückspülen wird über die Cloud gestartet …");
+    String message;
+    const lmcloud::Result r = lmcloud::startBackflush(c.cloudUser, c.cloudPass, name, message);
+    if (r == lmcloud::Result::BadLogin) cloudLoginBad = true;
+    setResult(message.c_str());
+    backflushJob = false;
+    cloudRunning = false;
+    vTaskDelete(nullptr);
+    return;
+  }
   setResult("Token wird aus der La-Marzocco-Cloud geholt …");
   String token, message;
   const lmcloud::Result r = lmcloud::fetchBleToken(c.cloudUser, c.cloudPass, name, token, message);
@@ -722,6 +736,20 @@ void maybeFetchCloudToken() {
   if (cloudRunning.load()) return;
   const machine::Config c = machine::config();
   const bool haveAccount = c.cloudUser[0] && c.cloudPass[0];
+  if (backflushRequested.exchange(false)) {
+    if (!haveAccount) {
+      setResult("Rückspülen geht nur über die Cloud – zuerst das La-Marzocco-Konto eintragen");
+      return;
+    }
+    backflushJob = true;
+    cloudRunning = true;
+    if (xTaskCreatePinnedToCore(cloudTask, "lmcloud", kCloudStack, nullptr, 1, nullptr, 0) != pdPASS) {
+      backflushJob = false;
+      cloudRunning = false;
+      setResult("Rückspülen: zu wenig Speicher");
+    }
+    return;
+  }
   bool start = cloudRequested.exchange(false) && haveAccount;
   if (!start) {
     const machine::State s = state.load();
@@ -979,9 +1007,16 @@ void fetchCloudToken() {
   cloudRequested = true;
 }
 
-bool fetchingCloudToken() { return cloudRequested.load() || cloudRunning.load(); }
+bool fetchingCloudToken() { return cloudRequested.load() || (cloudRunning.load() && !backflushJob.load()); }
 
 bool cloudLoginRejected() { return cloudLoginBad.load(); }
+
+void startBackflush() {
+  setResult("Rückspülen wird über die Cloud gestartet …");
+  backflushRequested = true;
+}
+
+bool startingBackflush() { return backflushRequested.load() || backflushJob.load(); }
 
 void setPower(bool on) {
   portENTER_CRITICAL(&mux);

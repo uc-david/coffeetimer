@@ -91,12 +91,31 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   **antippen** zum Umschalten). Rechts Karten für die **Maschine** (Betriebsart, Kaffee- und Dampftemperatur,
   Wassertank), die **Waage** (Gewicht, Durchfluss, Dosis), die **Erkennung** (Messbalken) und die
   **letzten Bezüge** mit Uhrzeit, Gewicht und Verhältnis. Unten **TEACH** · **RESET** · **MENÜ**.
-- **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Firmware), *Erkennung*, *Waage*,
-  *Maschine*, *Gelernt* (Mühlen, Störgeräusche, Profil zurücksetzen) und *Gerät* (Display dimmen, Historie,
-  Display drehen). Jede Zeile hat ihre eigenen Bedienelemente: Schalter, **− / +** oder eine Aktion
-  (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem Finger verschieben. Lösch-Aktionen erst nach
-  zweitem Tippen („SICHER?“).
+- **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Waage, Maschine, SD-Karte,
+  Firmware), *Profile* (wählen, umbenennen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
+  Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
+  Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Display dimmen, Historie,
+  WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
+  Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
+  Finger verschieben. Lösch-Aktionen erst nach zweitem Tippen („SICHER?“).
+- **Texte** (Profil- und Mühlennamen, WLAN, La-Marzocco-Konto) über eine Bildschirmtastatur (QWERTZ mit
+  Umlauten, **?123** für Sonderzeichen). **WLAN einrichten** sucht die Netze in der Nähe; nach dem Speichern
+  startet der Tab5 neu.
+- Damit geht am Tab5 alles, was auch die Webseite kann – außer **Dateien**: Firmware hochladen und
+  Profile exportieren/importieren gehen nur über die Webseite.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
+
+### Bezüge auf der SD-Karte (Tab5)
+
+Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald das Endgewicht feststeht
+(ca. 5 s nach dem Pumpenstopp). Läufe unter der Mindestdauer (z. B. Spülen) zählen nicht.
+
+- `/coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv`: oben die Daten des Bezugs als `#`-Zeilen
+  (Bezugszeit, Dosis, Ertrag, Verhältnis, Profil, Maschine, Kesseltemperatur), darunter die Brühkurve
+  `zeit_s,gewicht_g,durchfluss_g_s` (mit Waage)
+- `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation
+
+Die Karte darf gewechselt werden; *Menü → Gerät → SD-Karte → PRÜFEN* zeigt, ob sie erkannt wird.
 
 ## Einlernen (Teach)
 
@@ -269,6 +288,7 @@ und die Antwort auf den letzten Befehl.
 | `src/ui.cpp` | Display und Touch am CoreS3 (320×240) |
 | `src/ui_tab5.cpp` | Display und Touch am Tab5 (1280×720) |
 | `src/ui_model.*` | gemeinsame Logik beider Oberflächen: Einstellungsmenü, Energiesparen |
+| `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern (Tab5) |
 | `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
 | `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |

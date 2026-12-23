@@ -129,6 +129,13 @@ void fetchCloudToken();
 bool fetchingCloudToken();
 /// Die Cloud hat E-Mail/Passwort abgelehnt (bis sie geändert werden kein automatischer Versuch).
 bool cloudLoginRejected();
+/**
+ * Startet das Rückspül-Programm über die La-Marzocco-Cloud (Konto und WLAN nötig,
+ * die Maschine muss mit der Cloud verbunden sein). Danach Blindsieb mit Reiniger
+ * einsetzen und den Hebel betätigen. Ergebnis über lastResult().
+ */
+void startBackflush();
+bool startingBackflush();
 
 // Befehle (werden vom Maschinen-Task gesendet, Rückmeldung über lastResult())
 void setPower(bool on);

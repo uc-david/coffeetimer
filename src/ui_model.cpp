@@ -122,6 +122,8 @@ uint32_t confirmUntil = 0;    ///< Ausführen erst nach zweitem Tippen bis zu di
 
 /// Stufen der Mikrofon-Verstärkung (feiner im unteren Bereich).
 constexpr uint8_t kGainSteps[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64};
+/// Stufen für die Smart-Standby-Zeit der Maschine (Minuten).
+constexpr uint16_t kStandbySteps[] = {5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240};
 
 int steamLevel(float t) { return t < 128.0f ? 1 : t <= 130.0f ? 2 : 3; }
 
@@ -138,7 +140,11 @@ void runAction(SetItem it) {
       if (scaleSel < list.size()) scale::bind(list[scaleSel].addr, list[scaleSel].name);
       break;
     }
-    case SetItem::ScaleBound:   scale::unbind(); break;
+    case SetItem::ScaleBound:
+      // gekoppelt: Kopplung lösen, sonst die gerade verbundene Waage merken
+      if (scale::config().boundAddr[0]) scale::unbind();
+      else if (scale::connected()) scale::bind(scale::deviceAddress().c_str(), scale::deviceName().c_str());
+      break;
     case SetItem::MachineToken:
       // Mit Konto aus der Cloud, sonst von der Maschine (Pairing-Modus)
       if (machine::config().cloudUser[0] && machine::config().cloudPass[0]) machine::fetchCloudToken();
@@ -151,6 +157,7 @@ void runAction(SetItem it) {
       break;
     }
     case SetItem::MachineBound: machine::unbind(); break;
+    case SetItem::MachineBackflush: machine::startBackflush(); break;
     default: break;
   }
 }
@@ -166,7 +173,9 @@ SetGroup itemGroup(SetItem it) {
     case SetItem::ScalePortafilter: case SetItem::ScaleSearch: case SetItem::ScaleChoose: case SetItem::ScaleBound:
       return SetGroup::Scale;
     case SetItem::Machine: case SetItem::MachineShot: case SetItem::MachinePower: case SetItem::MachineSteam:
-    case SetItem::MachineCoffee: case SetItem::MachineSteamLevel: case SetItem::MachineToken:
+    case SetItem::MachineCoffee: case SetItem::MachineSteamLevel: case SetItem::MachineStandby:
+    case SetItem::MachineStandbyMin: case SetItem::MachineStandbyAfterBrew: case SetItem::MachineBackflush:
+    case SetItem::MachineToken:
     case SetItem::MachineSearch: case SetItem::MachineChoose: case SetItem::MachineBound:
       return SetGroup::Machine;
     case SetItem::Grinder: case SetItem::Noise: case SetItem::ResetProfile:
@@ -219,8 +228,14 @@ int buildItems(SetItem* out, SetGroup group) {
       all[n++] = SetItem::MachineSteam;
       all[n++] = SetItem::MachineCoffee;
       all[n++] = SetItem::MachineSteamLevel;
+      if (snap.machine.standbyEnabled >= 0) {  // erst bekannt, wenn die Maschine es gemeldet hat
+        all[n++] = SetItem::MachineStandby;
+        all[n++] = SetItem::MachineStandbyMin;
+        all[n++] = SetItem::MachineStandbyAfterBrew;
+      }
     }
     all[n++] = SetItem::MachineShot;
+    all[n++] = SetItem::MachineBackflush;
     all[n++] = SetItem::MachineToken;
     all[n++] = SetItem::MachineSearch;
     if (!machine::found().empty()) all[n++] = SetItem::MachineChoose;
@@ -266,6 +281,10 @@ const char* itemLabel(SetItem it) {
     case SetItem::MachineSteam: return "Dampfkessel";
     case SetItem::MachineCoffee: return "Kaffee-Temp.";
     case SetItem::MachineSteamLevel: return "Dampfstufe";
+    case SetItem::MachineStandby: return "Smart-Standby";
+    case SetItem::MachineStandbyMin: return "Standby nach";
+    case SetItem::MachineStandbyAfterBrew: return "Standby ab";
+    case SetItem::MachineBackflush: return "Rückspülen";
     case SetItem::MachineToken: return "Token";
     case SetItem::MachineSearch: return "Masch. suchen";
     case SetItem::MachineChoose: return "Masch. wählen";
@@ -303,6 +322,10 @@ const char* itemLabelLong(SetItem it) {
     case SetItem::MachineSteam: return "Dampfkessel";
     case SetItem::MachineCoffee: return "Kaffee-Temperatur";
     case SetItem::MachineSteamLevel: return "Dampfstufe";
+    case SetItem::MachineStandby: return "Smart-Standby";
+    case SetItem::MachineStandbyMin: return "Standby-Zeit";
+    case SetItem::MachineStandbyAfterBrew: return "Standby-Zeit zählt ab";
+    case SetItem::MachineBackflush: return "Rückspülen (Reinigung)";
     case SetItem::MachineToken: return "Bluetooth-Token";
     case SetItem::MachineSearch: return "Maschinen suchen";
     case SetItem::MachineChoose: return "Gefundene Maschine";
@@ -333,13 +356,17 @@ const char* itemHint(SetItem it) {
     case SetItem::ScalePortafilter: return "leer auflegen, dann WIEGEN";
     case SetItem::ScaleSearch:  return "Waage einschalten, dann suchen";
     case SetItem::ScaleChoose:  return "mit -/+ wählen, dann koppeln";
-    case SetItem::ScaleBound:   return "nur mit dieser Waage verbinden";
+    case SetItem::ScaleBound:   return "nur mit dieser Waage verbinden (MERKEN: die verbundene)";
     case SetItem::Machine:      return "Status, Bezüge und Steuerung über Bluetooth";
     case SetItem::MachineShot:  return "statt Mikrofon bzw. Vibration";
     case SetItem::MachinePower: return "aus = Standby";
     case SetItem::MachineSteam: return "Dampfkessel heizen";
     case SetItem::MachineCoffee: return "in 0,5-°C-Schritten";
     case SetItem::MachineSteamLevel: return "1 = 126 °C, 2 = 128 °C, 3 = 131 °C";
+    case SetItem::MachineStandby: return "Maschine geht von selbst in den Standby";
+    case SetItem::MachineStandbyMin: return "Minuten bis zum Standby";
+    case SetItem::MachineStandbyAfterBrew: return "an = ab letztem Bezug, aus = ab Einschalten";
+    case SetItem::MachineBackflush: return "über die Cloud starten, dann Blindsieb mit Reiniger und Hebel";
     case SetItem::MachineToken: return "mit Cloud-Konto (Webseite) oder Pairing-Modus";
     case SetItem::MachineSearch: return "Maschine einschalten, dann suchen";
     case SetItem::MachineChoose: return "mit -/+ wählen, dann koppeln";
@@ -422,6 +449,19 @@ String itemValue(SetItem it) {
       }
       break;
     }
+    case SetItem::MachineStandby:
+      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyEnabled < 0 ? "–" : snap.machine.standbyEnabled ? "an" : "aus");
+      break;
+    case SetItem::MachineStandbyMin: snprintf(buf, sizeof(buf), "%u min", snap.machine.standbyMinutes); break;
+    case SetItem::MachineStandbyAfterBrew:
+      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyAfterBrew ? "letztem Bezug" : "Einschalten");
+      break;
+    case SetItem::MachineBackflush:
+      snprintf(buf, sizeof(buf), "%s", machine::startingBackflush()           ? "startet …"
+                                       : snap.machine.backflush && snap.machine.brewing ? "läuft"
+                                       : !machine::config().cloudUser[0]      ? "Konto fehlt"
+                                                                              : "");
+      break;
     case SetItem::MachineToken:
       snprintf(buf, sizeof(buf), "%s", machine::readingToken()         ? "liest …"
                                        : machine::fetchingCloudToken() ? "Cloud …"
@@ -468,13 +508,14 @@ String itemValue(SetItem it) {
 bool hasValue(SetItem it) {
   return it != SetItem::ClearHistory && it != SetItem::ResetProfile && it != SetItem::ScaleSearch &&
          it != SetItem::ScaleBound && it != SetItem::MachineToken && it != SetItem::MachineSearch &&
-         it != SetItem::MachineBound;
+         it != SetItem::MachineBound && it != SetItem::MachineBackflush;
 }
 
 bool isToggle(SetItem it) {
   return it == SetItem::Scale || it == SetItem::ScaleAutoTare || it == SetItem::ScaleTimer ||
          it == SetItem::ScaleGrindTare || it == SetItem::Machine || it == SetItem::MachineShot ||
-         it == SetItem::MachinePower || it == SetItem::MachineSteam;
+         it == SetItem::MachinePower || it == SetItem::MachineSteam || it == SetItem::MachineStandby ||
+         it == SetItem::MachineStandbyAfterBrew;
 }
 
 int toggleState(SetItem it) {
@@ -488,6 +529,9 @@ int toggleState(SetItem it) {
     case SetItem::MachinePower:
       return snap.machine.mode == machine::Mode::Unknown ? -1 : snap.machine.mode == machine::Mode::On;
     case SetItem::MachineSteam:   return snap.machine.steamEnabled < 0 ? -1 : snap.machine.steamEnabled != 0;
+    case SetItem::MachineStandby: return snap.machine.standbyEnabled < 0 ? -1 : snap.machine.standbyEnabled != 0;
+    case SetItem::MachineStandbyAfterBrew:
+      return snap.machine.standbyEnabled < 0 ? -1 : snap.machine.standbyAfterBrew;
     default:                      return -1;
   }
 }
@@ -495,14 +539,17 @@ int toggleState(SetItem it) {
 bool hasAction(SetItem it) {
   return it == SetItem::Noise || it == SetItem::Grinder || it == SetItem::ClearHistory ||
          it == SetItem::ResetProfile || it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch ||
-         it == SetItem::ScaleChoose || (it == SetItem::ScaleBound && scale::config().boundAddr[0]) ||
+         it == SetItem::ScaleChoose ||
+         (it == SetItem::ScaleBound && (scale::config().boundAddr[0] || scale::connected())) ||
          it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
-         (it == SetItem::MachineBound && machine::config().boundAddr[0]);
+         (it == SetItem::MachineBound && machine::config().boundAddr[0]) ||
+         (it == SetItem::MachineBackflush && !machine::startingBackflush());
 }
 
 bool isHarmless(SetItem it) {
   // Kopplung lösen (ScaleBound) bewusst mit Rückfrage
   return it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch || it == SetItem::ScaleChoose ||
+         (it == SetItem::ScaleBound && !scale::config().boundAddr[0]) ||  // MERKEN
          it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose;
 }
 
@@ -514,9 +561,10 @@ const char* actionLabel(SetItem it) {
     case SetItem::MachineSearch:    return "SUCHEN";
     case SetItem::ScaleChoose:
     case SetItem::MachineChoose:    return "KOPPELN";
-    case SetItem::ScaleBound:
+    case SetItem::ScaleBound:       return scale::config().boundAddr[0] ? "LÖSEN" : "MERKEN";
     case SetItem::MachineBound:     return "LÖSEN";
     case SetItem::MachineToken:     return "HOLEN";
+    case SetItem::MachineBackflush: return "STARTEN";
     default:                        return "LÖSCHEN";
   }
 }
@@ -588,6 +636,28 @@ void adjustItem(SetItem it, int dir) {
       const float t = snap.machine.steamTarget;
       const int level = isnan(t) ? 2 : steamLevel(t);
       machine::setSteamLevel(constrain(level + dir, 1, 3));
+      return;
+    }
+    case SetItem::MachineStandby:
+    case SetItem::MachineStandbyMin:
+    case SetItem::MachineStandbyAfterBrew: {
+      // Die Maschine nimmt nur alle drei Werte zusammen
+      const machine::Status& m = snap.machine;
+      bool enabled = m.standbyEnabled == 1;
+      uint16_t minutes = m.standbyMinutes ? m.standbyMinutes : 30;
+      bool afterBrew = m.standbyAfterBrew;
+      if (it == SetItem::MachineStandby) {
+        enabled = dir > 0;
+      } else if (it == SetItem::MachineStandbyAfterBrew) {
+        afterBrew = dir > 0;
+      } else {
+        constexpr int kSteps = sizeof(kStandbySteps) / sizeof(kStandbySteps[0]);
+        int idx = 0;
+        while (idx + 1 < kSteps && kStandbySteps[idx] < minutes) ++idx;
+        if (kStandbySteps[idx] != minutes && dir < 0) ++idx;  // Zwischenwert -> darunter
+        minutes = kStandbySteps[constrain(idx + dir, 0, kSteps - 1)];
+      }
+      machine::setStandby(enabled, minutes, afterBrew);
       return;
     }
     case SetItem::MachineChoose: {

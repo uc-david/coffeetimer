@@ -43,14 +43,14 @@ void updatePower();
 enum class SetItem {
   Profile, Source, VibThreshold, Level, OnDelay, OffDelay, MinShot, MicGain, Scale, ScaleSearch, ScaleChoose,
   ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Machine, MachineShot, MachinePower,
-  MachineSteam, MachineCoffee, MachineSteamLevel, MachineToken, MachineSearch, MachineChoose, MachineBound, Grinder,
-  Noise, ScreenOff, ClearHistory, ResetProfile
+  MachineSteam, MachineCoffee, MachineSteamLevel, MachineStandby, MachineStandbyMin, MachineStandbyAfterBrew,
+  MachineBackflush, MachineToken, MachineSearch, MachineChoose, MachineBound, Grinder, Noise, ScreenOff, ClearHistory, ResetProfile
 };
 
 /// Gruppen (Tab5: Reiter links im Menü).
 enum class SetGroup { Detection, Scale, Machine, Learned, Device, All };
 
-constexpr int kMaxSetItems = 32;
+constexpr int kMaxSetItems = 40;
 
 /// Sichtbare Einträge (abhängig von Sensor, Waage, Maschine, gelernten Geräuschen).
 /// @param group  nur Einträge dieser Gruppe; All = alle in fester Reihenfolge

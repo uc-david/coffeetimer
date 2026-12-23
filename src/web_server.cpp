@@ -220,6 +220,7 @@ void handleStatus() {
     ma["hasCloud"] = mc.cloudUser[0] && mc.cloudPass[0];
     ma["cloudLoginBad"] = machine::cloudLoginRejected();
     ma["cloudBusy"] = machine::fetchingCloudToken();
+    ma["backflushBusy"] = machine::startingBackflush();
     ma["boundAddr"] = String(mc.boundAddr);
     ma["boundName"] = String(mc.boundName);
     ma["searching"] = machine::searching();
@@ -614,6 +615,14 @@ void begin() {
     if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, "Zuerst E-Mail und Passwort eintragen und übernehmen");
     machine::fetchCloudToken();
     sendOk(true, "Token wird aus der La-Marzocco-Cloud geholt …");
+  });
+  // Rückspülen: Reinigungsprogramm über die Cloud starten (nicht per Bluetooth möglich)
+  server.on("/api/machine/backflush", HTTP_POST, [] {
+    const machine::Config c = machine::config();
+    if (!c.enabled) return sendOk(false, "Maschine zuerst einschalten");
+    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, "Rückspülen geht nur über die Cloud – zuerst das Konto eintragen");
+    machine::startBackflush();
+    sendOk(true, "Rückspülen wird über die Cloud gestartet …");
   });
   // Steuerung: {"on": bool} bzw. {"value": x} / {"level": n} / {"enabled", "minutes", "afterBrew"}
   server.on("/api/machine/power", HTTP_POST, [] {

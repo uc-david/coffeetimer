@@ -8,9 +8,13 @@
  *  - kantengeglättete Schriften (Inter, VLW-Dateien in assets/tab5/) mit Umlauten
  *  - Hauptseite: großer Timer links, rechts Karten für Maschine, Waage,
  *    Erkennung und die letzten Bezüge
- *  - Menü mit Reitern (Übersicht, Erkennung, Waage, Maschine, Gelernt, Gerät);
- *    jede Zeile hat ihre eigenen Bedienelemente (Schalter, -/+, Aktion) und die
- *    Liste lässt sich mit dem Finger verschieben
+ *  - Menü mit Reitern (Übersicht, Profile, Erkennung, Waage, Maschine, Gelernt,
+ *    Gerät); jede Zeile hat ihre eigenen Bedienelemente (Schalter, -/+, Aktion)
+ *    und die Liste lässt sich mit dem Finger verschieben
+ *  - alles, was die Webseite kann, außer Dateien hoch- und herunterladen
+ *    (Firmware, Profil-Export/-Import): Texte (Namen, WLAN, La-Marzocco-Konto)
+ *    über eine Bildschirmtastatur, Diagnosebericht und Profil-Klartext als
+ *    verschiebbare Textansicht
  *
  * Gezeichnet wird in einen Sprite im PSRAM (1280x720x16 Bit = 1,8 MB) und dann
  * komplett übertragen. Der Sprite liegt hochkant wie das Panel (720x1280) und ist
@@ -25,8 +29,10 @@
 
 #include <M5Unified.h>
 #include <Preferences.h>
+#include <stdarg.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "app.h"
 #include "battery.h"
@@ -36,6 +42,7 @@
 #include "net_manager.h"
 #include "scale.h"
 #include "settings.h"
+#include "shot_log.h"
 #include "ui_model.h"
 #include "vibration.h"
 
@@ -89,7 +96,10 @@ constexpr int kBarH = 88;
 constexpr int kRadius = 16;
 constexpr int kContentTop = kHeaderH + 20;
 constexpr int kSideW = 300;    ///< Menü quer: Reiterspalte links
-constexpr int kTabH = 64;      ///< Menü hochkant: Reiter oben (zwei Reihen)
+constexpr int kTabH = 64;      ///< Menü hochkant: Reiter oben (mehrere Reihen)
+constexpr int kTabCount = 7;   ///< Anzahl der Menü-Reiter (siehe enum Tab)
+constexpr int kTabCols = 3;    ///< hochkant: Reiter je Reihe
+constexpr int kTabRows = (kTabCount + kTabCols - 1) / kTabCols;
 
 // Layout: hängt von der Ausrichtung ab (applyLayout). Quer 1280x720, hochkant 720x1280.
 bool portrait = false;
@@ -114,7 +124,7 @@ void applyLayout(uint8_t rot) {
   if (portrait) {
     // Reiter in zwei Reihen oben, Liste darunter, ZURÜCK als Leiste unten
     paneX = kMargin;
-    paneTop = kContentTop + 2 * kTabH + 8 + 20;
+    paneTop = kContentTop + kTabRows * (kTabH + 8) + 20;
     paneBottom = barY - 16;
     rowH = 150;  // Bezeichnung oben, Bedienelemente darunter
   } else {
@@ -149,6 +159,7 @@ int hugeDigitW = 0, bigDigitW = 0;
 M5Canvas canvas(&M5.Display);
 
 void font(SmoothFont& f) { canvas.setFont(&f.font); }
+void beginFrame();  // neues Bild mit Kopfzeile (unten definiert)
 
 // ---------------------------------------------------------------------------
 // Touch-Flächen: werden beim Zeichnen registriert und beim nächsten Tippen geprüft.
@@ -159,6 +170,12 @@ enum class Act : uint8_t {
   ResetAll, ResetTimer, ResetTare, ResetScale,
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
   Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme,
+  // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
+  SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
+  AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
+  WifiScan, WifiPick, WifiOther, WifiAp,
+  // Bildschirmtastatur
+  Key, KbShift, KbSymbols, KbBackspace, KbShowPw, KbOk, KbCancel,
 };
 
 struct Zone {
@@ -182,7 +199,7 @@ void addZone(int x, int y, int w, int h, Act act, int arg = 0) {
 // ---------------------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------------------
-enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu };
+enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu, Keyboard, Wifi, TextView };
 Screen screen = Screen::Main;
 
 /// Große Anzeige: automatisch (beim Mahlen Gewicht, sonst Timer) oder per
@@ -194,13 +211,39 @@ bool lastDoseMode = false;
 bool lastTimerRunning = false;
 
 /// Menü-Reiter. Übersicht zeigt Netzwerk/Profil/KI, die anderen die Einstellungen.
-enum class Tab : uint8_t { Overview, Detection, Scale, Machine, Learned, Device, Count };
+enum class Tab : uint8_t { Overview, Profiles, Detection, Scale, Machine, Learned, Device, Count };
+static_assert(static_cast<int>(Tab::Count) == kTabCount, "kTabCount anpassen");
 Tab tab = Tab::Overview;
 int menuScroll = 0;      ///< Verschiebung der Liste in Pixeln
 int menuContentH = 0;    ///< Höhe des Listeninhalts (aus dem letzten Bild)
 
 uint32_t lastDrawMs = 0;
 bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
+
+/// Kurze Meldung unten am Bild (wie die Hinweise auf der Webseite).
+String toastText;
+uint32_t toastUntil = 0;
+void toast(const String& msg) {
+  toastText = msg;
+  toastUntil = millis() + 2500;
+}
+
+/// Rückfrage für Tab5-eigene Aktionen (Löschen …): erst das zweite Tippen
+/// binnen 3 s führt aus, der Button zeigt dazwischen "SICHER?".
+Act pendingAct = Act::None;
+int pendingArg = 0;
+uint32_t pendingUntil = 0;
+bool pending(Act a, int arg) { return pendingAct == a && pendingArg == arg && millis() < pendingUntil; }
+bool confirmTap(Act a, int arg) {
+  if (pending(a, arg)) {
+    pendingAct = Act::None;
+    return true;
+  }
+  pendingAct = a;
+  pendingArg = arg;
+  pendingUntil = millis() + 3000;
+  return false;
+}
 
 Preferences uiPrefs;
 uint8_t rotation = 3;  ///< 3 = quer (Standard), 1 = quer gedreht, 0/2 = hochkant
@@ -237,6 +280,7 @@ uint32_t lastTouchPollMs = 0;
 /// Laufende Berührung: Startpunkt und ob der Finger weiter als kTapSlop gewandert ist.
 int16_t gestureX = 0, gestureY = 0;
 bool gestureMoved = false;
+int16_t gestureLastY = 0;  ///< letzte Fingerposition beim Wischen
 
 /// Aktuellen Touch-Zustand von M5.Touch übernehmen. Antippen erkennen wir selbst
 /// (Loslassen nahe am Startpunkt, egal wie lange), Wischen ist bei M5Unified
@@ -250,9 +294,13 @@ void latchTouch() {
     gestureMoved = false;
   }
   if (t.isPressed()) {
-    if (abs(t.x - gestureX) > kTapSlop || abs(t.y - gestureY) > kTapSlop) gestureMoved = true;
-    if (t.isFlicking() || t.isDragging()) {
-      touchLatch.dragDy += t.deltaY();
+    if (!gestureMoved && (abs(t.x - gestureX) > kTapSlop || abs(t.y - gestureY) > kTapSlop)) {
+      gestureMoved = true;
+      gestureLastY = gestureY;  // ab hier verschiebt der Finger die Liste (ab Startpunkt)
+    }
+    if (gestureMoved) {
+      touchLatch.dragDy += t.y - gestureLastY;
+      gestureLastY = t.y;
       touchLatch.dragX = gestureX;
       touchLatch.dragY = gestureY;
     }
@@ -302,7 +350,11 @@ SetGroup tabGroup(Tab t) {
   }
 }
 
-const char* tabLabel(Tab t) { return t == Tab::Overview ? "Übersicht" : groupLabel(tabGroup(t)); }
+const char* tabLabel(Tab t) {
+  if (t == Tab::Overview) return "Übersicht";
+  if (t == Tab::Profiles) return "Profile";
+  return groupLabel(tabGroup(t));
+}
 
 // ---------------------------------------------------------------------------
 // Zeichen-Hilfen
@@ -398,14 +450,67 @@ void bar(int x, int y, int w, int h, float value, float threshold, uint16_t fill
   }
 }
 
-/// Ein/Aus-Schalter (state -1 = unbekannt).
-void toggleSwitch(int x, int y, int state) {
+/// Ein/Aus-Schalter (state -1 = unbekannt). busy: umgeschaltet, Bestätigung fehlt noch –
+/// Knopf steht schon auf dem Ziel, die Bahn bleibt grau mit farbigem Rand.
+void toggleSwitch(int x, int y, int state, bool busy = false) {
   constexpr int w = 96, h = 52;
   const bool on = state > 0;
-  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, on ? C.ok : C.line);
+  if (busy) {
+    canvas.fillSmoothRoundRect(x, y, w, h, h / 2, C.accent);
+    canvas.fillSmoothRoundRect(x + 4, y + 4, w - 8, h - 8, h / 2 - 4, C.line);
+  } else {
+    canvas.fillSmoothRoundRect(x, y, w, h, h / 2, on ? C.ok : C.line);
+  }
   const int r = h / 2 - 6;
   const int cx = on ? x + w - h / 2 : x + h / 2;
-  canvas.fillSmoothCircle(cx, y + h / 2, r, state < 0 ? C.faint : C.text);
+  canvas.fillSmoothCircle(cx, y + h / 2, r, busy ? C.accent : state < 0 ? C.faint : C.text);
+}
+
+/// Umgeschaltete Schalter, deren neuer Zustand noch nicht zurückgemeldet ist (die
+/// Maschine antwortet über Bluetooth erst nach einigen Sekunden). Solange zeigt der
+/// Schalter schon das Ziel, weiteres Antippen wird ignoriert.
+struct PendingToggle {
+  SetItem item;
+  bool target;
+  uint32_t since;
+};
+constexpr uint32_t kToggleTimeoutMs = 12000;
+PendingToggle pendingToggles[6];
+size_t pendingToggleCount = 0;
+
+const PendingToggle* pendingToggle(SetItem it) {
+  for (size_t i = 0; i < pendingToggleCount; ++i)
+    if (pendingToggles[i].item == it) return &pendingToggles[i];
+  return nullptr;
+}
+
+void setPendingToggle(SetItem it, bool target) {
+  for (size_t i = 0; i < pendingToggleCount; ++i) {
+    if (pendingToggles[i].item == it) {
+      pendingToggles[i] = {it, target, millis()};
+      return;
+    }
+  }
+  if (pendingToggleCount < sizeof(pendingToggles) / sizeof(pendingToggles[0]))
+    pendingToggles[pendingToggleCount++] = {it, target, millis()};
+}
+
+void toast(const String& msg);
+
+/// Nach jedem Snapshot: bestätigte bzw. abgelaufene Umschaltungen entfernen.
+void updatePendingToggles() {
+  for (size_t i = 0; i < pendingToggleCount;) {
+    const PendingToggle& p = pendingToggles[i];
+    const int st = toggleState(p.item);
+    const bool done = st >= 0 && (st > 0) == p.target;
+    const bool expired = millis() - p.since > kToggleTimeoutMs;
+    if (done || expired) {
+      if (!done) toast(String(itemLabelLong(p.item)) + ": keine Rückmeldung – nicht umgeschaltet");
+      pendingToggles[i] = pendingToggles[--pendingToggleCount];
+    } else {
+      ++i;
+    }
+  }
 }
 
 // --- Symbole (einfache Vektorgrafik, kantengeglättet) -----------------------
@@ -677,20 +782,27 @@ int cardScale(int x, int y, int w) {
 
 /// Karte "Erkennung" mit Messbalken. @return Höhe
 int cardMeters(int x, int y, int w) {
-  struct Meter { const char* label; float value; float threshold; };
+  struct Meter { const char* label; float value; float threshold; bool good; };
   const DetectorSettings& st = snap.settings;
   const FrameScores& sc = snap.detector.scores;
-  Meter meters[3];
+  Meter meters[4];
   int count = 0;
   const bool useMic = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Vib) || !snap.vibAvailable;
   const bool useVib = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Mic) && snap.vibAvailable;
   if (useMic) {
-    meters[count++] = {"Pegel", sc.levelRatio, st.levelThreshold};
-    if (sc.clsActive && sc.clsPumpKnown) meters[count++] = {"KI Pumpe", sc.clsPump, cfg::kClsMinProb};
+    meters[count++] = {"Pegel", sc.levelRatio, st.levelThreshold, sc.levelRatio >= st.levelThreshold};
+    // Schwankung 0..6 dB: gut, solange unter der gelernten Grenze (wie auf der Webseite)
+    const float steadyTh = snap.profileSteadyTh > 0.0f ? snap.profileSteadyTh : 3.0f;
+    const float steady = fminf(sc.steadiness, 6.0f);
+    meters[count++] = {"Gleichm.", steady / 6.0f, steadyTh / 6.0f, sc.steadiness <= steadyTh};
+    if (sc.clsActive && sc.clsPumpKnown) {
+      meters[count++] = {"KI Pumpe", sc.clsPump, cfg::kClsMinProb, sc.clsPump >= cfg::kClsMinProb};
+    }
   }
   if (useVib) {
     const float over = snap.vibLevelDb - snap.vibBaselineDb;
-    meters[count++] = {"Vibration", over / (2.0f * snap.vibThresholdDb), 0.5f};
+    const float v = over / (2.0f * snap.vibThresholdDb);
+    meters[count++] = {"Vibration", v, 0.5f, v >= 0.5f};
   }
   const int h = 56 + count * 44;
   card(x, y, w, h);
@@ -698,8 +810,7 @@ int cardMeters(int x, int y, int w) {
   int yy = y + 76;
   for (int i = 0; i < count; ++i, yy += 44) {
     text(meters[i].label, x + 20, yy, fText, C.text, textdatum_t::middle_left);
-    bar(x + 150, yy - 8, w - 170, 16, meters[i].value, meters[i].threshold,
-        meters[i].value >= meters[i].threshold ? C.ok : C.accent);
+    bar(x + 150, yy - 8, w - 170, 16, meters[i].value, meters[i].threshold, meters[i].good ? C.ok : C.accent);
   }
   return h;
 }
@@ -744,11 +855,7 @@ void cardHistory(int x, int y, int w, int h) {
 // ---------------------------------------------------------------------------
 // Brühkurve: Gewicht und Durchfluss über die Bezugszeit
 // ---------------------------------------------------------------------------
-struct CurvePoint {
-  uint32_t t;   ///< Bezugszeit in ms
-  float g;      ///< Gewicht in g
-  float flow;   ///< Durchfluss in g/s
-};
+using CurvePoint = shotlog::Point;  ///< Bezugszeit (ms), Gewicht (g), Durchfluss (g/s)
 /// Jeder Messwert der Waage (meist 10/s) wird ein Punkt: 120 s ohne Ausdünnen.
 constexpr size_t kCurveMax = 1200;
 constexpr uint32_t kCurveMinStepMs = 50;   ///< dichter als 20 Punkte/s nicht
@@ -766,6 +873,42 @@ uint32_t snapMs = 0;          ///< millis() beim letzten Snapshot (für die Bezu
 void clearCurve() {
   curveN = 0;
   curveStepMs = kCurveMinStepMs;
+}
+
+// --- Aufzeichnung auf der SD-Karte -------------------------------------------------
+shotlog::ShotInfo shotInfo;   ///< Angaben vom Beginn des laufenden/letzten Bezugs
+uint32_t saveDueMs = 0;       ///< dann speichern (Endgewicht steht fest); 0 = nichts offen
+ShotRecord histMark;          ///< neuester Historien-Eintrag vor dem Bezug
+size_t histMarkCount = 0;
+/// Toast nach dem Speichern (erst im nächsten Bild, toast() ist weiter unten definiert)
+const char* sdMessage = nullptr;
+
+/// Bezug speichern, sobald er in der Historie steht (zu kurze Läufe zählen nicht).
+void saveShot() {
+  saveDueMs = 0;
+  if (snap.historyCount == 0) return;
+  const ShotRecord& r = snap.history[0];
+  if (snap.historyCount == histMarkCount && r.durationMs == histMark.durationMs && r.endEpoch == histMark.endEpoch) {
+    return;  // kein neuer Eintrag
+  }
+  if (shotlog::save(r, shotInfo, curve, curveN)) sdMessage = "Bezug auf der SD-Karte gespeichert";
+  else if (shotlog::available()) sdMessage = "SD-Karte: Speichern fehlgeschlagen";
+}
+
+/// Beim Bezugsstart: Angaben festhalten, die sich danach ändern können.
+void startShotRecord() {
+  if (saveDueMs) saveShot();  // vorheriger Bezug noch offen -> jetzt speichern
+  histMarkCount = snap.historyCount;
+  histMark = snap.historyCount ? snap.history[0] : ShotRecord{};
+  shotInfo = shotlog::ShotInfo{};
+  strlcpy(shotInfo.profile, snap.profileName, sizeof(shotInfo.profile));
+  if (snap.machineConnected) {
+    const machine::Status& m = snap.machine;
+    strlcpy(shotInfo.machine, m.model[0] ? m.model : m.name, sizeof(shotInfo.machine));
+    shotInfo.coffeeTemp = m.coffeeTemp;
+    shotInfo.coffeeTarget = m.coffeeTarget;
+  }
+  shotInfo.fromMachine = snap.shotFromMachine;
 }
 
 void addCurvePoint(uint32_t t, float g) {
@@ -801,11 +944,14 @@ void addCurvePoint(uint32_t t, float g) {
 /// Waage mit ihrer Empfangszeit – unabhängig davon, wie lange das Zeichnen dauert.
 void sampleCurve() {
   if (!snap.timerRunning) {
+    // Bezug zu Ende: speichern, wenn das Endgewicht (Nachtropfen) feststeht
+    if (curveShot) saveDueMs = millis() + cfg::kWeightSettleMs + 1500;
     curveShot = false;
     return;
   }
   if (!curveShot) {  // neuer Bezug
     curveShot = true;
+    startShotRecord();
     clearCurve();
     // Der Timer startet rückdatiert (Erkennung braucht einen Moment): schon
     // empfangene Messwerte ab Bezugszeit 0 mitnehmen.
@@ -1120,6 +1266,25 @@ void drawTeach() {
       canvas.fillSmoothCircle(x + 34, y + 16, 6, col);
       y = drawWrapped(r.messages[i], x + 56, y, w - 88, 34, maxY) + 10;
     }
+    // Messwerte (auf der Webseite unter "Messwerte")
+    char det[256];
+    int len = snprintf(det, sizeof(det), "Hörbar %.1f s  ·  Abstand %.1f dB  ·  Hintergrund ±%.1f dB  ·  "
+                       "Übersteuerung %.2f %%  ·  %u Klangbilder für die KI",
+                       r.activeSeconds, r.snrDb, r.bgStdDb, r.clipRatio * 100.0f, (unsigned)r.trainFrames);
+    if (r.clsReady && len < (int)sizeof(det)) {
+      len += snprintf(det + len, sizeof(det) - len, "  ·  bisher als Pumpe erkannt %.0f %%", r.clsAsPump * 100.0f);
+    }
+    if (snap.teachMode == TeachMode::Pump && len < (int)sizeof(det)) {
+      snprintf(det + len, sizeof(det) - len, "  ·  längste Pause %.1f s  ·  Schwankung ±%.1f dB (Grenze %.1f)  ·  "
+               "Ausschaltverz. %u ms", r.longestPauseMs / 1000.0f, r.pumpSteadiness,
+               r.profile.steadyThreshold, (unsigned)r.suggestedOffDelayMs);
+    }
+    if (y < maxY - 28) {
+      canvas.drawFastHLine(x + 32, y + 4, w - 64, C.line);
+      font(fSmall);
+      canvas.setTextColor(C.muted);
+      drawWrapped(det, x + 32, y + 16, w - 64, 28, maxY + 8);
+    }
   }
 
   // Buttons je nach Phase (Logik wie beim CoreS3)
@@ -1155,7 +1320,7 @@ void drawTabs() {
     const bool sel = t == tab;
     int x, y, w, h;
     if (portrait) {
-      constexpr int cols = 3, gap = 8;
+      constexpr int cols = kTabCols, gap = 8;
       w = (scrW - 2 * kMargin - (cols - 1) * gap) / cols;
       h = kTabH;
       x = kMargin + (i % cols) * (w + gap);
@@ -1163,7 +1328,7 @@ void drawTabs() {
     } else {
       constexpr int gap = 8;
       w = kSideW;
-      h = 74;
+      h = 64;  // 7 Reiter über dem ZURÜCK-Button
       x = kMargin;
       y = kContentTop + i * (h + gap);
     }
@@ -1234,12 +1399,17 @@ void drawItemRow(SetItem it, int y) {
   const String value = itemValue(it);
   if (isToggle(it)) {
     right -= 96;
-    toggleSwitch(right, cy - 26, toggleState(it));
-    // quer: Fläche um den Schalter; hochkant: Zeile bis zum Schalter (ohne Aktions-Button)
-    if (portrait) addZone(r.x, y, right + 96 + 20 - r.x, rowH - 10, Act::ItemToggle, static_cast<int>(it));
-    else addZone(right - 20, y, 96 + 40, rowH - 10, Act::ItemToggle, static_cast<int>(it));
+    const PendingToggle* pend = pendingToggle(it);
+    toggleSwitch(right, cy - 26, pend ? pend->target : toggleState(it), pend != nullptr);
+    // ganze Zeile bis zum Schalter (ohne Aktions-Button) schaltet um
+    addZone(r.x, y, right + 96 + 20 - r.x, rowH - 10, Act::ItemToggle, static_cast<int>(it));
     // Zustandstext (z. B. "verbunden") links neben dem Schalter
-    if (value != "an" && value != "aus") {
+    if (pend) {
+      right -= 16;
+      text("schaltet …", right, cy, fText, C.accent, textdatum_t::middle_right);
+      font(fText);
+      right -= canvas.textWidth("schaltet …");
+    } else if (value != "an" && value != "aus") {
       font(fText);
       const String v = fit(value, 220);
       right -= 16;
@@ -1280,12 +1450,232 @@ void drawCycleRow(int y, const char* label, const char* hint, const char* value,
   rowLabels(r, label, label, hint);
 }
 
+/// Hängt formatierten Text an buf an (ohne Überlauf).
+void appendf(char* buf, size_t size, const char* fmt, ...) {
+  const size_t len = strlen(buf);
+  if (len + 1 >= size) return;
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf + len, size - len, fmt, ap);
+  va_end(ap);
+}
+
+/// Button-Arten in Tab5-eigenen Zeilen.
+enum class Style : uint8_t { Accent, Plain, Danger };
+struct RowBtn {
+  const char* label;
+  Act act;
+  int arg;
+  Style style;
+};
+
+/**
+ * Zeile mit eigenen Buttons rechts (im Array von links nach rechts) und einem
+ * optionalen Wert davor. Danger-Buttons fragen nach (confirmTap) und zeigen dann "SICHER?".
+ */
+void drawButtonRow(int y, const char* label, const char* hint, const String& value, const RowBtn* b, int n,
+                   uint16_t valueCol) {
+  RowFrame r = rowFrame(y);
+  constexpr int bh = 60, gap = 12;
+  for (int i = n - 1; i >= 0; --i) {
+    const bool danger = b[i].style == Style::Danger;
+    const bool conf = danger && pending(b[i].act, b[i].arg);
+    font(fBold);
+    int w = std::max(130, (int)canvas.textWidth(b[i].label) + 40);
+    if (danger) w = std::max(w, (int)canvas.textWidth("SICHER?") + 40);  // Breite bleibt beim Nachfragen
+    r.right -= w;
+    uint16_t bg = C.raised, fg = C.text;
+    if (b[i].style == Style::Accent) {
+      bg = C.accent;
+      fg = C.dark;
+    } else if (danger) {
+      bg = conf ? C.err : C.raised;
+      fg = conf ? C.text : C.err;
+    }
+    button(r.right, r.ctlCy - bh / 2, w, bh, conf ? "SICHER?" : b[i].label, bg, fg, b[i].act, b[i].arg);
+    r.right -= gap;
+  }
+  if (value.length()) {
+    font(fBold);
+    const int maxW = portrait ? r.right - r.x - 24 : std::max(100, r.right - r.x - 260);
+    const String v = fit(value, maxW);
+    text(v, r.right - 4, r.ctlCy, fBold, valueCol, textdatum_t::middle_right);
+    font(fBold);
+    r.right -= canvas.textWidth(v) + 4;
+  }
+  rowLabels(r, label, label, hint);
+}
+
+/// Zeile nur mit Text und Wert (Information).
+void drawInfoRow(int y, const char* label, const char* hint, const String& value, uint16_t valueCol) {
+  drawButtonRow(y, label, hint, value, nullptr, 0, valueCol);
+}
+
+/// Einträge des Menümodells einer Gruppe; skipLists: Mühlen/Störgeräusche (Tab5 zeigt sie einzeln).
+void drawModelItems(int& y, SetGroup g, bool skipLists = false) {
+  SetItem items[kMaxSetItems];
+  const int n = buildItems(items, g);
+  for (int i = 0; i < n; ++i) {
+    if (skipLists && (items[i] == SetItem::Grinder || items[i] == SetItem::Noise)) continue;
+    drawItemRow(items[i], y);
+    y += rowH;
+  }
+}
+
+/// Profil-Plätze aus dem letzten Bild (für Umbenennen: bisheriger Name).
+SlotSummary slotList[cfg::kProfileSlots];
+
+/// Reiter "Profile": jeder Platz mit Wählen, Umbenennen, Klartext und Löschen.
+void drawProfiles(int& y) {
+  uint8_t active = 0;
+  app().slots(slotList, active);
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i, y += rowH) {
+    const SlotSummary& sl = slotList[i];
+    char label[48];
+    snprintf(label, sizeof(label), "%u. %s%s", i + 1, sl.name, i == active ? "  – aktiv" : "");
+    char hint[112] = "";
+    if (sl.isDefault) appendf(hint, sizeof(hint), "Pumpe: Standardprofil");
+    else appendf(hint, sizeof(hint), "Pumpe: %u Aufnahme(n), Qualität %.0f", sl.recordings, sl.quality);
+    if (sl.grinderCount) appendf(hint, sizeof(hint), "  ·  %u Mühle(n)", sl.grinderCount);
+    if (sl.noiseCount) appendf(hint, sizeof(hint), "  ·  %u Störgeräusch(e)", sl.noiseCount);
+    RowBtn b[4];
+    int n = 0;
+    if (i != active) b[n++] = {"WÄHLEN", Act::SlotSelect, i, Style::Accent};
+    b[n++] = {"NAME", Act::SlotRename, i, Style::Plain};
+    b[n++] = {"TEXT", Act::SlotText, i, Style::Plain};
+    if (sl.stored) b[n++] = {"LÖSCHEN", Act::SlotDelete, i, Style::Danger};
+    drawButtonRow(y, label, hint, "", b, n, C.accent);
+  }
+  drawInfoRow(y, "Sichern und übertragen", "Profil-Dateien exportieren und importieren geht nur über die Webseite",
+              "Webseite", C.muted);
+  y += rowH;
+}
+
+/// Reiter "Gelernt": Mühlen und Störgeräusche einzeln, KI, Profil zurücksetzen.
+void drawLearned(int& y) {
+  for (uint8_t i = 0; i < snap.grinderCount; ++i, y += rowH) {
+    const RowBtn b[] = {{"NAME", Act::GrinderRename, i, Style::Plain},
+                        {"LÖSCHEN", Act::GrinderDelete, i, Style::Danger}};
+    drawButtonRow(y, snap.grinderNames[i], "Mühle – löst die Mühlen-Tara aus", "", b, 2, C.accent);
+  }
+  for (uint8_t i = 0; i < snap.noiseCount; ++i, y += rowH) {
+    char label[32];
+    snprintf(label, sizeof(label), "Störgeräusch %u", i + 1);
+    const RowBtn b[] = {{"LÖSCHEN", Act::NoiseDelete, i, Style::Danger}};
+    drawButtonRow(y, label, "wird ignoriert", "", b, 1, C.accent);
+  }
+  if (snap.noiseCount > 1) {
+    const RowBtn b[] = {{"ALLE LÖSCHEN", Act::NoiseClear, 0, Style::Danger}};
+    drawButtonRow(y, "Alle Störgeräusche", "löscht auch ihre KI-Trainingsdaten", "", b, 1, C.accent);
+    y += rowH;
+  }
+  if (!snap.grinderCount && !snap.noiseCount) {
+    drawInfoRow(y, "Keine Mühlen oder Störgeräusche", "TEACH auf der Hauptseite: Mühle oder Störgeräusch einlernen",
+                "", C.muted);
+    y += rowH;
+  }
+  char hint[112], value[40];
+  if (snap.clsReady) {
+    snprintf(value, sizeof(value), "%.0f %% richtig", snap.clsAccuracy * 100.0f);
+    snprintf(hint, sizeof(hint), "%u Klassen, %lu Klangbilder%s", snap.clsClasses, (unsigned long)snap.clsFrames,
+             snap.clsPumpKnown ? "" : " – Pumpe noch nicht eingelernt");
+  } else {
+    snprintf(value, sizeof(value), "nicht trainiert");
+    snprintf(hint, sizeof(hint), "jede Teach-Aufnahme trainiert die KI");
+  }
+  drawInfoRow(y, "KI-Erkennung", hint, value, snap.clsReady ? C.ok : C.warn);
+  y += rowH;
+  drawModelItems(y, SetGroup::Learned, true);
+}
+
+/// Reiter "Waage": Einstellungen und Angaben zur verbundenen Waage.
+void drawScaleTab(int& y) {
+  drawModelItems(y, SetGroup::Scale);
+  if (snap.scaleConnected) {
+    char hint[96] = "";
+    appendf(hint, sizeof(hint), "%s", scale::model());
+    if (snap.scaleBattery >= 0) appendf(hint, sizeof(hint), "  ·  Akku %d %%", snap.scaleBattery);
+    appendf(hint, sizeof(hint), "  ·  %s", scale::deviceAddress().c_str());
+    drawInfoRow(y, scale::deviceName().c_str(), hint, "verbunden", C.ok);
+    y += rowH;
+  }
+}
+
+/// Reiter "Maschine": Einstellungen, Zustand und La-Marzocco-Konto.
+void drawMachineTab(int& y) {
+  drawModelItems(y, SetGroup::Machine);
+  const machine::Status& m = snap.machine;
+  if (snap.machineConnected) {
+    char hint[128] = "";
+    appendf(hint, sizeof(hint), "Wasser %s", m.waterOk < 0 ? "–" : m.waterOk ? "ok" : "LEER");
+    if (!isnan(m.lastShotS)) appendf(hint, sizeof(hint), "  ·  letzter Bezug %.1f s", m.lastShotS);
+    const String result = machine::lastResult();
+    if (result.length()) appendf(hint, sizeof(hint), "  ·  zuletzt: %s", result.c_str());
+    const char* now = m.brewing ? (m.backflush ? "Rückspülen" : "Bezug") : machine::modeText(m.mode);
+    drawInfoRow(y, m.name[0] ? m.name : "Maschine", hint, now, m.waterOk == 0 ? C.err : C.accent);
+    y += rowH;
+  }
+  const machine::Config c = machine::config();
+  const char* hint = machine::cloudLoginRejected() ? "Passwort abgelehnt – bitte neu eingeben"
+                     : machine::fetchingCloudToken() ? "Token wird aus der Cloud geholt …"
+                     : c.cloudUser[0] && c.cloudPass[0]
+                         ? "holt den Bluetooth-Token aus der Cloud, auch automatisch (WLAN nötig)"
+                         : "E-Mail und Passwort der La-Marzocco-App – für den Bluetooth-Token";
+  const RowBtn b[] = {{"ÄNDERN", Act::AccountEdit, 0, Style::Accent}};
+  drawButtonRow(y, "La-Marzocco-Konto", hint, c.cloudUser[0] ? String(c.cloudUser) : String("nicht hinterlegt"), b,
+                1, machine::cloudLoginRejected() ? C.err : C.accent);
+  y += rowH;
+}
+
+/// Reiter "Gerät": Display, Historie, WLAN, Diagnose, Ausrichtung, Farben, Firmware.
+void drawDeviceTab(int& y) {
+  drawModelItems(y, SetGroup::Device);
+  {
+    const String name = net::networkName();
+    String hint = net::connected() ? "verbunden, IP " + net::ip()
+                  : net::apActive() ? "eigenes WLAN (Access-Point), IP " + net::ip()
+                                    : String("verbinde …");
+    const RowBtn b[] = {{"ÄNDERN", Act::WifiOpen, 0, Style::Accent}};
+    drawButtonRow(y, "WLAN", hint.c_str(), name.length() ? name : String("–"), b, 1,
+                  net::connected() ? C.ok : C.warn);
+    y += rowH;
+  }
+  {
+    const RowBtn b[] = {{"ANZEIGEN", Act::DiagOpen, 0, Style::Plain}};
+    drawButtonRow(y, "Diagnosebericht", "Profil, Schwellen und Messwerte der letzten 10 Erkennungen", "", b, 1,
+                  C.accent);
+    y += rowH;
+  }
+  {
+    char value[40], hint[112];
+    if (shotlog::available()) {
+      snprintf(value, sizeof(value), "%lu gespeichert", (unsigned long)shotlog::savedCount());
+      snprintf(hint, sizeof(hint), "jeder Bezug mit Brühkurve in /coffeetimer  ·  %lu von %lu MB belegt",
+               (unsigned long)shotlog::usedMb(), (unsigned long)shotlog::totalMb());
+    } else {
+      snprintf(value, sizeof(value), "keine Karte");
+      snprintf(hint, sizeof(hint), "microSD (FAT32) einstecken: jeder Bezug wird mit Brühkurve gespeichert");
+    }
+    const RowBtn b[] = {{"PRÜFEN", Act::SdCheck, 0, Style::Plain}};
+    drawButtonRow(y, "SD-Karte", hint, value, b, 1, shotlog::available() ? C.ok : C.muted);
+    y += rowH;
+  }
+  drawCycleRow(y, "Ausrichtung", "Quer oder hochkant, jeweils auch um 180° gedreht", rotationLabel(rotation),
+               Act::Rotate);
+  y += rowH;
+  drawCycleRow(y, "Farbschema", "Farben der Anzeige", kThemes[theme].name, Act::Theme);
+  y += rowH;
+  drawInfoRow(y, "Firmware", "Update: Datei über die Webseite oder PlatformIO über WLAN", cfg::kFirmwareVersion,
+              C.muted);
+  y += rowH;
+}
+
 /// Übersicht: Netzwerk, Profil, KI, Firmware (nur Anzeige).
 int drawOverview(int y) {
   char buf[96];
   const int x = paneX, w = paneW;
   struct Line { const char* label; String value; uint16_t col; };
-  Line lines[12];
+  Line lines[16];
   int n = 0;
   lines[n++] = {"WLAN",
                 net::apActive() ? "Access-Point " + net::networkName()
@@ -1315,6 +1705,32 @@ int drawOverview(int y) {
            snap.settings.levelThreshold * 100.0f, snap.settings.onDelayMs, snap.settings.offDelayMs);
   lines[n++] = {"Erkennung", buf, C.text};
   lines[n++] = {"Vibration", snap.vibAvailable ? "Sensor bereit" : "kein Sensor", C.text};
+  if (snap.scaleEnabled) {
+    if (snap.scaleConnected) {
+      snprintf(buf, sizeof(buf), "%s (%s)", scale::deviceName().c_str(), scale::model());
+      if (snap.scaleBattery >= 0) appendf(buf, sizeof(buf), "  ·  Akku %d %%", snap.scaleBattery);
+    } else {
+      snprintf(buf, sizeof(buf), "%s", snap.scaleState);
+    }
+    lines[n++] = {"Waage", buf, snap.scaleConnected ? C.ok : C.muted};
+  }
+  if (snap.machineEnabled) {
+    const machine::Status& m = snap.machine;
+    if (snap.machineConnected) {
+      snprintf(buf, sizeof(buf), "%s  ·  %s", m.model[0] ? m.model : m.name, machine::modeText(m.mode));
+      if (m.waterOk == 0) appendf(buf, sizeof(buf), "  ·  WASSER LEER");
+      if (!isnan(m.lastShotS)) appendf(buf, sizeof(buf), "  ·  letzter Bezug %.1f s", m.lastShotS);
+    } else {
+      snprintf(buf, sizeof(buf), "%s", machine::stateText());
+    }
+    lines[n++] = {"Maschine", buf, snap.machineConnected ? (m.waterOk == 0 ? C.err : C.ok) : C.muted};
+  }
+  if (shotlog::available()) {
+    snprintf(buf, sizeof(buf), "bereit  ·  %lu Bezüge gespeichert", (unsigned long)shotlog::savedCount());
+    lines[n++] = {"SD-Karte", buf, C.ok};
+  } else {
+    lines[n++] = {"SD-Karte", "keine Karte – Bezüge werden nicht gespeichert", C.muted};
+  }
   lines[n++] = {"Firmware", cfg::kFirmwareVersion, C.muted};
 
   constexpr int lineH = 52;
@@ -1342,19 +1758,14 @@ void drawMenu() {
   clipTop = paneTop;
   clipBottom = paneBottom;
   int y = paneTop - menuScroll;
-  if (tab == Tab::Overview) {
-    y += drawOverview(y);
-  } else {
-    SetItem items[kMaxSetItems];
-    const int n = buildItems(items, tabGroup(tab));
-    for (int i = 0; i < n; ++i, y += rowH) drawItemRow(items[i], y);
-    if (tab == Tab::Device) {
-      drawCycleRow(y, "Ausrichtung", "Quer oder hochkant, jeweils auch um 180° gedreht", rotationLabel(rotation),
-                   Act::Rotate);
-      y += rowH;
-      drawCycleRow(y, "Farbschema", "Farben der Anzeige", kThemes[theme].name, Act::Theme);
-      y += rowH;
-    }
+  switch (tab) {
+    case Tab::Overview: y += drawOverview(y); break;
+    case Tab::Profiles: drawProfiles(y); break;
+    case Tab::Scale:    drawScaleTab(y); break;
+    case Tab::Machine:  drawMachineTab(y); break;
+    case Tab::Learned:  drawLearned(y); break;
+    case Tab::Device:   drawDeviceTab(y); break;
+    default:            drawModelItems(y, tabGroup(tab)); break;
   }
   menuContentH = y + menuScroll - paneTop;
   canvas.clearClipRect();
@@ -1368,6 +1779,502 @@ void drawMenu() {
     const int thumbY = paneTop + 10 + (trackH - thumbH) * menuScroll / std::max(1, menuContentH - viewH);
     canvas.fillSmoothRoundRect(scrW - 12, thumbY, 6, thumbH, 3, C.faint);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Bildschirmtastatur (Namen, WLAN, La-Marzocco-Konto)
+// ---------------------------------------------------------------------------
+enum class KbPurpose : uint8_t { SlotName, GrinderName, CloudUser, CloudPass, WifiSsid, WifiPass };
+
+struct KeyboardState {
+  KbPurpose purpose = KbPurpose::SlotName;
+  int arg = 0;
+  String title, hint, text;
+  size_t maxLen = 0;      ///< in Bytes (UTF-8, wie gespeichert)
+  bool secret = false;    ///< Passwort: verdeckt anzeigen
+  bool reveal = false;    ///< Passwort doch zeigen
+  uint8_t shift = 0;      ///< 0 = klein, 1 = einmal groß, 2 = feststellen
+  bool symbols = false;   ///< Sonderzeichen statt Buchstaben
+  Screen back = Screen::Menu;  ///< Ziel bei Abbrechen/Fertig
+};
+KeyboardState kb;
+String kbPendingSsid;  ///< WLAN-Name zwischen den beiden Eingaben
+String kbPendingUser;  ///< Konto-E-Mail zwischen den beiden Eingaben
+
+/// Taste: Text klein/groß und Breite in halben Einheiten (eine Reihe = 22).
+/// Sondertasten beginnen mit einem Steuerzeichen.
+struct KeyDef {
+  const char* lo;
+  const char* up;
+  uint8_t w2;
+};
+constexpr const char* kKeyShift = "\x01";
+constexpr const char* kKeyBack = "\x02";
+constexpr const char* kKeySym = "\x03";
+constexpr int kKbRows = 5, kKbCols = 12;
+
+const KeyDef kLetters[kKbRows][kKbCols] = {
+    {{"1", "1", 2}, {"2", "2", 2}, {"3", "3", 2}, {"4", "4", 2}, {"5", "5", 2}, {"6", "6", 2},
+     {"7", "7", 2}, {"8", "8", 2}, {"9", "9", 2}, {"0", "0", 2}, {"ß", "ß", 2}},
+    {{"q", "Q", 2}, {"w", "W", 2}, {"e", "E", 2}, {"r", "R", 2}, {"t", "T", 2}, {"z", "Z", 2},
+     {"u", "U", 2}, {"i", "I", 2}, {"o", "O", 2}, {"p", "P", 2}, {"ü", "Ü", 2}},
+    {{"a", "A", 2}, {"s", "S", 2}, {"d", "D", 2}, {"f", "F", 2}, {"g", "G", 2}, {"h", "H", 2},
+     {"j", "J", 2}, {"k", "K", 2}, {"l", "L", 2}, {"ö", "Ö", 2}, {"ä", "Ä", 2}},
+    {{kKeyShift, kKeyShift, 3}, {"y", "Y", 2}, {"x", "X", 2}, {"c", "C", 2}, {"v", "V", 2}, {"b", "B", 2},
+     {"n", "N", 2}, {"m", "M", 2}, {"-", "-", 2}, {kKeyBack, kKeyBack, 3}},
+    {{kKeySym, kKeySym, 3}, {"@", "@", 2}, {",", ",", 2}, {" ", " ", 11}, {".", ".", 2}, {"_", "_", 2}},
+};
+const KeyDef kSymbols[kKbRows][kKbCols] = {
+    {{"1", "1", 2}, {"2", "2", 2}, {"3", "3", 2}, {"4", "4", 2}, {"5", "5", 2}, {"6", "6", 2},
+     {"7", "7", 2}, {"8", "8", 2}, {"9", "9", 2}, {"0", "0", 2}, {"^", "^", 2}},
+    {{"!", "!", 2}, {"\"", "\"", 2}, {"#", "#", 2}, {"$", "$", 2}, {"%", "%", 2}, {"&", "&", 2},
+     {"/", "/", 2}, {"(", "(", 2}, {")", ")", 2}, {"=", "=", 2}, {"?", "?", 2}},
+    {{"+", "+", 2}, {"*", "*", 2}, {"~", "~", 2}, {"<", "<", 2}, {">", ">", 2}, {"|", "|", 2},
+     {";", ";", 2}, {":", ":", 2}, {"{", "{", 2}, {"}", "}", 2}, {"'", "'", 2}},
+    {{kKeySym, kKeySym, 3}, {"[", "[", 2}, {"]", "]", 2}, {"\\", "\\", 2}, {"`", "`", 2}, {"€", "€", 2},
+     {"°", "°", 2}, {",", ",", 2}, {"-", "-", 2}, {kKeyBack, kKeyBack, 3}},
+    {{kKeySym, kKeySym, 3}, {"@", "@", 2}, {",", ",", 2}, {" ", " ", 11}, {".", ".", 2}, {"_", "_", 2}},
+};
+
+/// Anzahl der UTF-8-Zeichen.
+size_t utf8Len(const String& s) {
+  size_t n = 0;
+  for (size_t i = 0; i < s.length(); ++i) {
+    if ((static_cast<uint8_t>(s[i]) & 0xC0) != 0x80) ++n;
+  }
+  return n;
+}
+
+/// Kürzt Text von vorne mit "…", so dass das Ende sichtbar bleibt (Eingabefeld).
+String fitTail(String s, int maxW) {
+  if (canvas.textWidth(s) <= maxW) return s;
+  while (s.length() > 1 && canvas.textWidth("…" + s) > maxW) {
+    size_t cut = 1;
+    while (cut < s.length() && (static_cast<uint8_t>(s[cut]) & 0xC0) == 0x80) ++cut;
+    s.remove(0, cut);
+  }
+  return "…" + s;
+}
+
+void openKeyboard(KbPurpose p, int arg, const String& title, const String& hint, const String& text,
+                  size_t maxLen, bool secret) {
+  if (screen != Screen::Keyboard) kb.back = screen;  // bei zwei Eingaben nacheinander das ursprüngliche Ziel
+  kb.purpose = p;
+  kb.arg = arg;
+  kb.title = title;
+  kb.hint = hint;
+  kb.text = text;
+  kb.maxLen = maxLen;
+  kb.secret = secret;
+  kb.reveal = false;
+  kb.symbols = false;
+  kb.shift = (text.isEmpty() && (p == KbPurpose::SlotName || p == KbPurpose::GrinderName)) ? 1 : 0;
+  screen = Screen::Keyboard;
+}
+
+/// Taste aus der Tabelle (arg = Reihe * 16 + Spalte).
+const KeyDef& keyAt(int arg) {
+  const int row = constrain(arg / 16, 0, kKbRows - 1), col = constrain(arg % 16, 0, kKbCols - 1);
+  return kb.symbols ? kSymbols[row][col] : kLetters[row][col];
+}
+
+void kbType(int arg) {
+  const KeyDef& k = keyAt(arg);
+  if (!k.lo) return;
+  const char* s = kb.shift ? k.up : k.lo;
+  if (kb.text.length() + strlen(s) > kb.maxLen) {
+    toast("Maximale Länge erreicht");
+    return;
+  }
+  kb.text += s;
+  if (kb.shift == 1) kb.shift = 0;
+}
+
+void kbBackspace() {
+  if (kb.text.isEmpty()) return;
+  int cut = kb.text.length() - 1;
+  while (cut > 0 && (static_cast<uint8_t>(kb.text[cut]) & 0xC0) == 0x80) --cut;  // ganzes UTF-8-Zeichen
+  kb.text.remove(cut);
+}
+
+/// Neustart nach dem Speichern der WLAN-Daten (wie über die Webseite).
+void saveWifiAndRestart(const String& ssid, const String& password) {
+  WifiSettings w;
+  w.ssid = ssid;
+  w.ssid.trim();
+  w.password = password;
+  settings::saveWifi(w);
+  app().flushSettings();
+  beginFrame();
+  text(w.ssid.isEmpty() ? "WLAN gelöscht" : "WLAN gespeichert", scrW / 2, scrH / 2 - 30, fTitle, C.accent,
+       textdatum_t::middle_center);
+  text(w.ssid.isEmpty() ? "Neustart im Access-Point-Modus …" : "Neustart …", scrW / 2, scrH / 2 + 30, fText,
+       C.muted, textdatum_t::middle_center);
+  pushFrame();
+  Serial.printf("[ui] WLAN '%s' gespeichert, Neustart\n", w.ssid.c_str());
+  delay(1500);
+  ESP.restart();
+}
+
+/// OK auf der Tastatur: je nach Zweck speichern bzw. zur nächsten Eingabe.
+void kbSubmit() {
+  String t = kb.text;
+  switch (kb.purpose) {
+    case KbPurpose::SlotName:
+    case KbPurpose::GrinderName: {
+      t.trim();
+      if (t.isEmpty()) {
+        toast("Bitte einen Namen eingeben");
+        return;
+      }
+      const bool ok = kb.purpose == KbPurpose::SlotName ? app().cmdRenameSlot(kb.arg, t)
+                                                         : app().cmdRenameGrinder(kb.arg, t);
+      toast(ok ? "Umbenannt" : "Umbenennen fehlgeschlagen");
+      screen = kb.back;
+      return;
+    }
+    case KbPurpose::CloudUser: {
+      t.trim();
+      const machine::Config c = machine::config();
+      if (t.isEmpty()) {  // wie auf der Webseite: E-Mail leer = Konto entfernen
+        machine::Config n = c;
+        n.cloudUser[0] = '\0';
+        n.cloudPass[0] = '\0';
+        machine::setConfig(n);
+        toast("Konto entfernt");
+        screen = kb.back;
+        return;
+      }
+      kbPendingUser = t;
+      const bool known = t == c.cloudUser && c.cloudPass[0];
+      openKeyboard(KbPurpose::CloudPass, 0, "Passwort des La-Marzocco-Kontos",
+                   known ? "leer lassen = bisheriges Passwort behalten" : "Passwort der La-Marzocco-App", "",
+                   machine::kCloudLen - 1, true);
+      return;
+    }
+    case KbPurpose::CloudPass: {
+      machine::Config c = machine::config();
+      const bool sameUser = kbPendingUser == c.cloudUser;
+      if (t.isEmpty() && !(sameUser && c.cloudPass[0])) {
+        toast("Bitte das Passwort eingeben");
+        return;
+      }
+      strlcpy(c.cloudUser, kbPendingUser.c_str(), sizeof(c.cloudUser));
+      if (!t.isEmpty()) strlcpy(c.cloudPass, t.c_str(), sizeof(c.cloudPass));
+      c.enabled = true;  // wie "Token aus der Cloud holen" auf der Webseite
+      machine::setConfig(c);
+      machine::fetchCloudToken();
+      toast(net::connected() ? "Gespeichert – Token wird aus der Cloud geholt …"
+                             : "Gespeichert – für den Token wird WLAN gebraucht");
+      screen = kb.back;
+      return;
+    }
+    case KbPurpose::WifiSsid:
+      t.trim();
+      if (t.isEmpty()) {
+        toast("Bitte den WLAN-Namen eingeben");
+        return;
+      }
+      kbPendingSsid = t;
+      openKeyboard(KbPurpose::WifiPass, 0, "Passwort für „" + t + "“", "leer lassen bei offenem WLAN", "", 63,
+                   true);
+      return;
+    case KbPurpose::WifiPass:
+      saveWifiAndRestart(kbPendingSsid, t);
+      return;
+  }
+}
+
+/// Pfeil nach oben (Umschalttaste).
+void iconShift(int cx, int cy, int s, uint16_t col, bool filled, uint16_t bg) {
+  canvas.fillTriangle(cx, cy - s / 2, cx - s / 2, cy, cx + s / 2, cy, col);
+  canvas.fillRect(cx - s / 4, cy, s / 2, s / 2, col);
+  if (!filled) {
+    canvas.fillTriangle(cx, cy - s / 2 + 5, cx - s / 2 + 8, cy - 2, cx + s / 2 - 8, cy - 2, bg);
+    canvas.fillRect(cx - s / 4 + 3, cy - 2, s / 2 - 6, s / 2 - 1, bg);
+  }
+}
+
+/// Rücktaste: Pfeil nach links.
+void iconBackspace(int cx, int cy, int s, uint16_t col) {
+  canvas.fillTriangle(cx - s / 2, cy, cx - s / 8, cy - s / 3, cx - s / 8, cy + s / 3, col);
+  canvas.fillRect(cx - s / 8, cy - s / 8, s * 5 / 8, s / 4, col);
+}
+
+void drawKeyboard() {
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  // ABBRECHEN / OK oben rechts – unten brauchen die Tasten den Platz
+  const bool next = kb.purpose == KbPurpose::CloudUser || kb.purpose == KbPurpose::WifiSsid;
+  constexpr int bw = 200, bh = 60;
+  button(x + w - bw, kContentTop - 4, bw, bh, next ? "WEITER" : "OK", C.accent, C.dark, Act::KbOk, 0, &fTitle);
+  button(x + w - 2 * bw - 16, kContentTop - 4, bw, bh, "ABBRECHEN", C.raised, C.text, Act::KbCancel);
+  font(fTitle);
+  text(fit(kb.title, w - 2 * bw - 40), x, kContentTop + 26, fTitle, C.accent, textdatum_t::middle_left);
+
+  // Eingabefeld
+  const int fy = kContentTop + 68, fh = 72;
+  card(x, fy, w, fh, C.raised);
+  int fieldRight = x + w - 20;
+  if (kb.secret) {
+    constexpr int bw = 190;
+    button(x + w - bw - 10, fy + 8, bw, fh - 16, kb.reveal ? "VERBERGEN" : "ZEIGEN", C.card, C.text, Act::KbShowPw);
+    fieldRight = x + w - bw - 30;
+  }
+  String shown = kb.text;
+  if (kb.secret && !kb.reveal) {
+    shown = "";
+    for (size_t i = utf8Len(kb.text); i > 0; --i) shown += '*';
+  }
+  font(fTitle);
+  shown = fitTail(shown, fieldRight - x - 40);
+  text(shown, x + 24, fy + fh / 2, fTitle, C.text, textdatum_t::middle_left);
+  font(fTitle);
+  if ((millis() / 500) % 2 == 0) {  // Cursor blinkt
+    const int cxp = x + 26 + canvas.textWidth(shown);
+    canvas.fillRect(cxp, fy + 18, 3, fh - 36, C.accent);
+  }
+  // Hinweis und Länge
+  char cnt[16];
+  snprintf(cnt, sizeof(cnt), "%u/%u", (unsigned)kb.text.length(), (unsigned)kb.maxLen);
+  font(fSmall);
+  const int cntW = canvas.textWidth(cnt);
+  text(cnt, x + w, fy + fh + 22, fSmall, C.faint, textdatum_t::middle_right);
+  font(fSmall);
+  text(fit(kb.hint, w - cntW - 24), x, fy + fh + 22, fSmall, C.muted, textdatum_t::middle_left);
+
+  // Tasten: bis zum unteren Rand, Höhe begrenzt (hochkant ist viel Platz)
+  constexpr int gap = 10;
+  const int bottom = scrH - 16;
+  const int areaTop = fy + fh + 44;
+  const int keyH = std::min(110, (bottom - areaTop - (kKbRows - 1) * gap) / kKbRows);
+  const int top = bottom - kKbRows * keyH - (kKbRows - 1) * gap;
+  const float pitch = float(w + gap) / 11.0f;  // eine Einheit inkl. Abstand
+  const KeyDef (&rows)[kKbRows][kKbCols] = kb.symbols ? kSymbols : kLetters;
+  for (int r = 0; r < kKbRows; ++r) {
+    int pos2 = 0;  // Position in halben Einheiten
+    const int ky = top + r * (keyH + gap);
+    for (int c = 0; c < kKbCols && rows[r][c].lo; ++c) {
+      const KeyDef& k = rows[r][c];
+      const int kx = x + static_cast<int>(pos2 * pitch / 2);
+      const int kw = static_cast<int>((pos2 + k.w2) * pitch / 2) - static_cast<int>(pos2 * pitch / 2) - gap;
+      pos2 += k.w2;
+      const bool special = static_cast<uint8_t>(k.lo[0]) < 0x08;
+      Act act = Act::Key;
+      uint16_t bg = special ? C.raised : C.card;
+      if (k.lo == kKeyShift) {
+        act = Act::KbShift;
+        if (kb.shift) bg = C.accent;
+      } else if (k.lo == kKeyBack) {
+        act = Act::KbBackspace;
+      } else if (k.lo == kKeySym) {
+        act = Act::KbSymbols;
+      }
+      canvas.fillSmoothRoundRect(kx, ky, kw, keyH, 12, bg);
+      const int cx = kx + kw / 2, cy = ky + keyH / 2;
+      const int is = std::min(40, keyH / 2);
+      if (k.lo == kKeyShift) {
+        const uint16_t fg = kb.shift ? C.dark : C.text;
+        iconShift(cx, cy, is, fg, kb.shift > 0, bg);
+        if (kb.shift == 2) canvas.fillRect(cx - is / 4, cy + is / 2 + 4, is / 2, 4, fg);  // feststellen
+      } else if (k.lo == kKeyBack) {
+        iconBackspace(cx, cy, is, C.text);
+      } else if (k.lo == kKeySym) {
+        text(kb.symbols ? "ABC" : "?123", cx, cy, fBold, C.text, textdatum_t::middle_center);
+      } else if (k.lo[0] == ' ') {
+        text("Leerzeichen", cx, cy, fSmall, C.muted, textdatum_t::middle_center);
+      } else {
+        text(kb.shift ? k.up : k.lo, cx, cy, fTitle, C.text, textdatum_t::middle_center);
+      }
+      addZone(kx, ky, kw, keyH, act, r * 16 + c);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WLAN einrichten
+// ---------------------------------------------------------------------------
+std::vector<net::ScanResult> wifiList;  ///< wie im letzten Bild angezeigt (für das Antippen)
+
+void drawWifi() {
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  text("WLAN einrichten", x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  const String cur = net::connected() ? "Verbunden mit " + net::networkName() + "  ·  IP " + net::ip()
+                     : net::apActive() ? "Eigenes WLAN " + net::networkName() + "  ·  IP " + net::ip()
+                                       : String("Verbinde …");
+  font(fText);
+  text(fit(cur, w), x, kContentTop + 70, fText, net::connected() ? C.ok : C.warn, textdatum_t::middle_left);
+
+  const bool busy = net::scanning();
+  wifiList = net::scanResults();
+  constexpr int rh = 76, gap = 10;
+  int y = kContentTop + 110;
+  const int bottom = barY - 16;
+  const int rowsFit = (bottom - y + gap) / (rh + gap);
+  const int nets = std::min<int>(wifiList.size(), std::max(0, rowsFit - 2));  // Platz für die zwei Zeilen unten
+  if (wifiList.empty()) {
+    card(x, y, w, rh);
+    text(busy ? "Suche läuft …" : "Keine WLANs gefunden – NEU SUCHEN oder Namen eingeben", x + 24, y + rh / 2,
+         fText, C.muted, textdatum_t::middle_left);
+    y += rh + gap;
+  }
+  const String connected = net::connected() ? net::networkName() : String();
+  for (int i = 0; i < nets; ++i, y += rh + gap) {
+    const net::ScanResult& r = wifiList[i];
+    card(x, y, w, rh);
+    const int level = r.rssi > -60 ? 3 : r.rssi > -72 ? 2 : 1;
+    iconWifi(x + 24, y + rh / 2 + 14, level, C.text);
+    const bool isCur = r.ssid == connected;
+    const char* right = isCur ? "verbunden" : r.open ? "offen" : "mit Passwort";
+    font(fText);
+    const int rightW = canvas.textWidth(right);
+    text(right, x + w - 24, y + rh / 2, fText, isCur ? C.ok : C.muted, textdatum_t::middle_right);
+    font(fTitle);
+    text(fit(r.ssid, w - 110 - rightW - 40), x + 80, y + rh / 2, fTitle, C.text, textdatum_t::middle_left);
+    addZone(x, y, w, rh, Act::WifiPick, i);
+  }
+  // Name selbst eingeben (verstecktes WLAN) und Access-Point-Modus
+  card(x, y, w, rh);
+  text("Anderes WLAN – Namen eingeben", x + 24, y + rh / 2, fBold, C.accent, textdatum_t::middle_left);
+  addZone(x, y, w, rh, Act::WifiOther);
+  y += rh + gap;
+  const bool conf = pending(Act::WifiAp, 0);
+  card(x, y, w, rh, conf ? C.err : C.card);
+  font(fBold);
+  text(fit(conf ? "SICHER? WLAN-Daten löschen und neu starten" : "Kein WLAN – eigenes WLAN (Access-Point) öffnen",
+           w - 48),
+       x + 24, y + rh / 2, fBold, conf ? C.text : C.muted, textdatum_t::middle_left);
+  addZone(x, y, w, rh, Act::WifiAp);
+
+  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back},
+                         {busy ? "SUCHT …" : "NEU SUCHEN", C.accent, C.dark, Act::WifiScan}};
+  buttonBar(b, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Textansicht (Diagnosebericht, Profil-Klartext)
+// ---------------------------------------------------------------------------
+enum class TextSrc : uint8_t { Diag, Slot };
+TextSrc tvSrc = TextSrc::Diag;
+int tvArg = 0;
+String tvTitle, tvRaw;
+std::vector<String> tvLines;   ///< umgebrochene Zeilen
+int tvWrapW = 0;               ///< Breite, für die tvLines umgebrochen wurden (0 = neu umbrechen)
+int tvScroll = 0;
+int tvTop = 0, tvBottom = 0;   ///< verschiebbarer Bereich (für das Wischen)
+constexpr int kTvLineH = 30;
+
+void loadText() {
+  tvRaw = "";
+  if (tvSrc == TextSrc::Diag) {
+    tvTitle = "Diagnosebericht";
+    app().diagnosticsText(tvRaw);
+  } else {
+    tvTitle = "Profil " + String(tvArg + 1) + " – Klartext";
+    if (!app().slotText(tvArg, tvRaw)) tvRaw = "Ungültiger Profil-Platz";
+  }
+  tvWrapW = 0;
+}
+
+void openText(TextSrc src, int arg) {
+  tvSrc = src;
+  tvArg = arg;
+  tvScroll = 0;
+  loadText();
+  screen = Screen::TextView;
+}
+
+/// Bricht einen Absatz an Leerzeichen um (zu lange Wörter hart). Schrift: fSmall.
+void wrapParagraph(const String& para, int w) {
+  if (canvas.textWidth(para) <= w) {
+    tvLines.push_back(para);
+    return;
+  }
+  size_t start = 0;
+  while (start < para.length()) {
+    int width = 0;
+    size_t i = start, lastSpace = 0;
+    while (i < para.length()) {
+      size_t next = i + 1;
+      while (next < para.length() && (static_cast<uint8_t>(para[next]) & 0xC0) == 0x80) ++next;
+      const int cw = canvas.textWidth(para.substring(i, next));
+      if (width + cw > w && i > start) break;
+      if (para[i] == ' ') lastSpace = i;
+      width += cw;
+      i = next;
+    }
+    if (i >= para.length()) {
+      tvLines.push_back(para.substring(start));
+      return;
+    }
+    const size_t end = lastSpace > start ? lastSpace : i;
+    tvLines.push_back(para.substring(start, end));
+    start = end;
+    while (start < para.length() && para[start] == ' ') ++start;
+  }
+}
+
+void wrapText(int w) {
+  tvLines.clear();
+  font(fSmall);
+  int start = 0;
+  const int len = tvRaw.length();
+  while (start <= len) {
+    int end = tvRaw.indexOf('\n', start);
+    if (end < 0) end = len;
+    String para = tvRaw.substring(start, end);
+    para.replace("\r", "");
+    para.replace("\t", "    ");
+    wrapParagraph(para, w);
+    if ((tvLines.size() & 31) == 0) pollTouch();
+    start = end + 1;
+  }
+  tvWrapW = w;
+}
+
+void drawTextView() {
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  font(fTitle);
+  text(fit(tvTitle, w), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  tvTop = kContentTop + 60;
+  tvBottom = barY - 16;
+  card(x, tvTop, w, tvBottom - tvTop);
+  const int innerW = w - 64;
+  if (tvWrapW != innerW) wrapText(innerW);
+  const int viewTop = tvTop + 16, viewH = tvBottom - tvTop - 32;
+  const int contentH = tvLines.size() * kTvLineH;
+  tvScroll = constrain(tvScroll, 0, std::max(0, contentH - viewH));
+  canvas.setClipRect(x, viewTop, w, viewH);
+  font(fSmall);
+  canvas.setTextColor(C.text);
+  canvas.setTextDatum(textdatum_t::top_left);
+  for (size_t i = tvScroll / kTvLineH; i < tvLines.size(); ++i) {
+    const int yy = viewTop + static_cast<int>(i) * kTvLineH - tvScroll;
+    if (yy > viewTop + viewH) break;
+    canvas.drawString(tvLines[i], x + 32, yy);
+    if ((i & 15) == 0) pollTouch();
+  }
+  canvas.clearClipRect();
+  if (contentH > viewH) {
+    const int trackH = viewH - 20;
+    const int thumbH = std::max(40, trackH * viewH / contentH);
+    const int thumbY = viewTop + 10 + (trackH - thumbH) * tvScroll / std::max(1, contentH - viewH);
+    canvas.fillSmoothRoundRect(x + w - 16, thumbY, 6, thumbH, 3, C.faint);
+  }
+  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back},
+                         {"NEU LADEN", C.accent, C.dark, Act::TextReload}};
+  buttonBar(b, 2);
+}
+
+/// Kurze Meldung über der Button-Leiste.
+void drawToast() {
+  if (toastText.isEmpty() || millis() >= toastUntil) return;
+  font(fBold);
+  const String t = fit(toastText, scrW - 2 * kMargin - 48);
+  const int w = canvas.textWidth(t) + 48, h = 60;
+  const int x = (scrW - w) / 2;
+  const int y = screen == Screen::Keyboard ? kContentTop + 150 : barY - h - 20;
+  canvas.fillSmoothRoundRect(x, y, w, h, h / 2, C.text);
+  text(t, scrW / 2, y + h / 2, fBold, C.bg, textdatum_t::middle_center);
 }
 
 // ---------------------------------------------------------------------------
@@ -1392,7 +2299,9 @@ void handleAct(const Zone& z) {
       break;
     case Act::Back:
       if (screen == Screen::Menu) app().flushSettings();  // Änderungen beim Verlassen sofort sichern
-      screen = Screen::Main;
+      // WLAN und Textansicht werden aus dem Menü geöffnet
+      screen = (screen == Screen::Wifi || screen == Screen::TextView) ? Screen::Menu : Screen::Main;
+      pendingAct = Act::None;
       break;
     case Act::BigToggle: bigView = bigShowsWeight ? BigView::Timer : BigView::Weight; break;
     case Act::LearnPump:    app().cmdStartTeach(TeachMode::Pump);    screen = Screen::Teach; break;
@@ -1418,10 +2327,17 @@ void handleAct(const Zone& z) {
       tab = static_cast<Tab>(z.arg);
       menuScroll = 0;
       clearConfirm();
+      pendingAct = Act::None;
       break;
     case Act::ItemMinus:  adjustItem(it, -1); break;
     case Act::ItemPlus:   adjustItem(it, +1); break;
-    case Act::ItemToggle: adjustItem(it, toggleState(it) > 0 ? -1 : +1); break;
+    case Act::ItemToggle: {
+      if (pendingToggle(it)) break;  // wartet noch auf die Rückmeldung
+      const bool target = toggleState(it) <= 0;
+      adjustItem(it, target ? +1 : -1);
+      setPendingToggle(it, target);
+      break;
+    }
     case Act::ItemAction: pressAction(it); break;
     case Act::Rotate: {
       size_t i = 0;
@@ -1436,7 +2352,112 @@ void handleAct(const Zone& z) {
       applyTheme();
       uiPrefs.putUChar("theme", theme);
       break;
+
+    // --- Profile ---
+    case Act::SlotSelect:
+      app().cmdSelectSlot(z.arg);
+      toast("Profil gewechselt");
+      break;
+    case Act::SlotRename: {
+      const String title = "Profil " + String(z.arg + 1) + " umbenennen";
+      openKeyboard(KbPurpose::SlotName, z.arg, title, "Name des Profils, z. B. Maschine oder Ort",
+                   z.arg < (int)cfg::kProfileSlots ? String(slotList[z.arg].name) : String(),
+                   ProfileSlot::kNameLen - 1, false);
+      break;
+    }
+    case Act::SlotText: openText(TextSrc::Slot, z.arg); break;
+    case Act::SlotDelete:
+      if (confirmTap(z.act, z.arg)) {
+        toast(app().cmdDeleteSlot(z.arg) ? "Profil gelöscht – Standardprofil aktiv" : "Löschen fehlgeschlagen");
+      }
+      break;
+
+    // --- Gelerntes ---
+    case Act::GrinderRename:
+      if (z.arg < snap.grinderCount) {
+        openKeyboard(KbPurpose::GrinderName, z.arg, "Mühle umbenennen", "Name der Mühle",
+                     snap.grinderNames[z.arg], GrinderProfile::kNameLen - 1, false);
+      }
+      break;
+    case Act::GrinderDelete:
+      if (confirmTap(z.act, z.arg)) toast(app().cmdDeleteGrinder(z.arg) ? "Mühle gelöscht" : "Löschen fehlgeschlagen");
+      break;
+    case Act::NoiseDelete:
+      if (confirmTap(z.act, z.arg)) {
+        toast(app().cmdDeleteNoise(z.arg) ? "Störgeräusch gelöscht" : "Löschen fehlgeschlagen");
+      }
+      break;
+    case Act::NoiseClear:
+      if (confirmTap(z.act, z.arg)) {
+        app().cmdClearNoise();
+        toast("Störgeräusche gelöscht");
+      }
+      break;
+
+    // --- Konto, WLAN, Diagnose ---
+    case Act::AccountEdit:
+      openKeyboard(KbPurpose::CloudUser, 0, "La-Marzocco-Konto: E-Mail",
+                   "E-Mail der La-Marzocco-App – leer lassen = Konto entfernen", machine::config().cloudUser,
+                   machine::kCloudLen - 1, false);
+      break;
+    case Act::WifiOpen:
+      screen = Screen::Wifi;
+      net::startScan();
+      break;
+    case Act::WifiScan: net::startScan(); break;
+    case Act::WifiPick:
+      if (z.arg < (int)wifiList.size()) {
+        kbPendingSsid = wifiList[z.arg].ssid;
+        openKeyboard(KbPurpose::WifiPass, 0, "Passwort für „" + kbPendingSsid + "“",
+                     wifiList[z.arg].open ? "offenes WLAN – leer lassen" : "WLAN-Passwort", "", 63, true);
+      }
+      break;
+    case Act::WifiOther:
+      openKeyboard(KbPurpose::WifiSsid, 0, "Anderes WLAN", "Name (SSID) des WLANs", "", 32, false);
+      break;
+    case Act::WifiAp:
+      if (confirmTap(z.act, 0)) saveWifiAndRestart("", "");
+      break;
+    case Act::DiagOpen: openText(TextSrc::Diag, 0); break;
+    case Act::SdCheck:
+      toast(shotlog::check() ? "SD-Karte bereit" : "Keine SD-Karte gefunden (FAT32?)");
+      break;
+    case Act::TextReload:
+      loadText();
+      toast("Neu geladen");
+      break;
+
+    // --- Tastatur ---
+    case Act::Key: kbType(z.arg); break;
+    case Act::KbShift: kb.shift = (kb.shift + 1) % 3; break;
+    case Act::KbSymbols: kb.symbols = !kb.symbols; break;
+    case Act::KbBackspace: kbBackspace(); break;
+    case Act::KbShowPw: kb.reveal = !kb.reveal; break;
+    case Act::KbOk: kbSubmit(); break;
+    case Act::KbCancel: screen = kb.back; break;
     case Act::None: break;
+  }
+}
+
+/// Fläche unter dem aufgesetzten Finger (zuletzt gezeichnete gewinnt), sonst nullptr.
+const Zone* zoneAt(int x, int y) {
+  for (size_t i = zoneCount; i-- > 0;) {
+    const Zone& z = zones[i];
+    if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return &z;
+  }
+  return nullptr;
+}
+
+/// Rahmen um die berührte Fläche, solange der Finger liegt und nicht wischt.
+/// direct: sofort aufs Display (ein Bild braucht einige hundert ms), sonst in den Sprite.
+void highlightPress(bool direct) {
+  if (gestureMoved || !M5.Touch.getDetail().isPressed()) return;
+  const Zone* z = zoneAt(gestureX, gestureY);
+  if (!z || z->act == Act::None) return;
+  constexpr int t = 4;
+  for (int i = 0; i < t; ++i) {
+    if (direct) M5.Display.drawRoundRect(z->x + i, z->y + i, z->w - 2 * i, z->h - 2 * i, 14, C.accent);
+    else canvas.drawRoundRect(z->x + i, z->y + i, z->w - 2 * i, z->h - 2 * i, 14, C.accent);
   }
 }
 
@@ -1449,15 +2470,21 @@ void handleTouch() {
   if (ev.pressed) {
     if (power() != Power::Awake) swallowTouch = true;  // erste Berührung weckt nur
     wake();
+    if (!swallowTouch && down) highlightPress(true);
   }
   if (swallowTouch) {
     if (!down) swallowTouch = false;
     return;
   }
-  // Menü-Liste mit dem Finger verschieben
+  // Menü-Liste bzw. Textansicht mit dem Finger verschieben
   if (screen == Screen::Menu && ev.dragDy != 0 && ev.dragX >= paneX && ev.dragY >= paneTop &&
       ev.dragY < paneBottom) {
     menuScroll -= ev.dragDy;
+    lastDrawMs = 0;
+    return;
+  }
+  if (screen == Screen::TextView && ev.dragDy != 0 && ev.dragY >= tvTop && ev.dragY < tvBottom) {
+    tvScroll -= ev.dragDy;
     lastDrawMs = 0;
     return;
   }
@@ -1529,6 +2556,23 @@ void loop() {
 
   app().snapshot(snap);
   snapMs = millis();
+  updatePendingToggles();
+  if (saveDueMs && static_cast<int32_t>(millis() - saveDueMs) >= 0) saveShot();
+  if (sdMessage) {
+    toast(sdMessage);
+    sdMessage = nullptr;
+  }
+  {
+    // Rückmeldungen der Maschine (Rückspülen, Token, Befehle) kurz einblenden
+    static String lastMachineResult;
+    static bool first = true;
+    const String r = snap.machineEnabled ? machine::lastResult() : String();
+    if (r != lastMachineResult) {
+      if (!first && r.length() && !r.endsWith("…")) toast(r);
+      lastMachineResult = r;
+    }
+    first = false;
+  }
   updatePower();
   if (power() == Power::Off) return;
 
@@ -1546,7 +2590,12 @@ void loop() {
     case Screen::Teach:       drawTeach(); break;
     case Screen::Menu:        drawMenu(); break;
     case Screen::ResetMenu:   drawResetMenu(); break;
+    case Screen::Keyboard:    drawKeyboard(); break;
+    case Screen::Wifi:        drawWifi(); break;
+    case Screen::TextView:    drawTextView(); break;
   }
+  drawToast();
+  highlightPress(false);
   const uint32_t drawn = millis();
   pushFrame();
 

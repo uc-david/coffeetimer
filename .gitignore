@@ -7,3 +7,4 @@
 # Lokale Dateien (nicht veröffentlichen)
 *.code-workspace
 profile_backup*/
+.DS_Store

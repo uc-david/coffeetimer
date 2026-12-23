@@ -376,34 +376,34 @@ String jsonString(const char* key1, const char* val1, const char* key2, const ch
 
 namespace lmcloud {
 
-Result fetchBleToken(const char* user, const char* password, const char* bleName, String& token, String& message) {
-  token = "";
+namespace {
+
+/// Prüft Zugangsdaten, WLAN und Uhrzeit vor einer Cloud-Anfrage.
+bool ready(const char* user, const char* password, const char* what, String& message) {
   if (!user || !user[0] || !password || !password[0]) {
     message = "La-Marzocco-Konto (E-Mail/Passwort) fehlt";
-    return Result::Error;
+    return false;
   }
   if (!WiFi.isConnected()) {
-    message = "Token aus der Cloud: kein WLAN";
-    return Result::Error;
+    message = String(what) + ": kein WLAN";
+    return false;
   }
   if (time(nullptr) < kValidEpoch) {
-    message = "Token aus der Cloud: Uhrzeit noch nicht gestellt";
-    return Result::Error;
+    message = String(what) + ": Uhrzeit noch nicht gestellt";
+    return false;
   }
   if (psramFound()) mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
+  return true;
+}
 
-  WiFiClientSecure tls;
-  tls.setCACert(kRootCa);
-  tls.setHandshakeTimeout(15);
-
-  // 1.–2. Registrieren (einmalig) und anmelden. Kennt die Cloud die Installation nicht
-  //       mehr, wird einmal mit neuem Schlüssel neu registriert.
-  Key key;
-  String response, accessToken;
+/// Registriert die Installation (einmalig) und meldet sich an -> accessToken.
+Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* password, String& accessToken,
+              String& message) {
+  String response;
   const String signinBody = jsonString("username", user, "password", password);
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (!key.load(attempt > 0)) {
-      message = "Token aus der Cloud: Schlüssel fehlerhaft";
+      message = "Cloud: Schlüssel fehlerhaft";
       return Result::Error;
     }
     const bool justRegistered = !key.registered;
@@ -432,19 +432,52 @@ Result fetchBleToken(const char* user, const char* password, const char* bleName
     if (code >= 200 && code < 300) {
       JsonDocument doc;
       if (!deserializeJson(doc, response)) accessToken = doc["accessToken"] | "";
-      break;
+      if (accessToken.isEmpty()) {
+        message = "Cloud: Anmeldung ohne Zugangs-Token";
+        return Result::Error;
+      }
+      return Result::Ok;
     }
-    Serial.printf("[lmcloud] /auth/signin: HTTP %d\n", code);
-    if ((code == 401 || code == 403) && !justRegistered && response.indexOf("USER_MUST_ACCEPT_POLICY") < 0) continue;
+    {
+      // Diagnose: Antwort der Cloud, Uhrzeit (Signatur enthält einen Zeitstempel) und
+      // Länge der Zugangsdaten – die Zugangsdaten selbst werden nicht ausgegeben.
+      const time_t now = time(nullptr);
+      struct tm t;
+      gmtime_r(&now, &t);
+      char utc[24];
+      strftime(utc, sizeof(utc), "%Y-%m-%d %H:%M:%S", &t);
+      Serial.printf("[lmcloud] /auth/signin: HTTP %d, Uhrzeit %s UTC, E-Mail %u Z., Passwort %u Z., Antwort: %.200s\n",
+                    code, utc, (unsigned)strlen(user), (unsigned)strlen(password), response.c_str());
+    }
+    // Kennt die Cloud die Installation nicht mehr, einmal neu registrieren. Nicht bei falschen
+    // Zugangsdaten: das brächte nichts und legte nur weitere Installationen im Konto an.
+    const bool badCredentials = response.indexOf("Bad credentials") >= 0;
+    if ((code == 401 || code == 403) && !justRegistered && !badCredentials &&
+        response.indexOf("USER_MUST_ACCEPT_POLICY") < 0) {
+      continue;
+    }
     message = errorText(code, response, "Anmeldung");
     return code == 401 ? Result::BadLogin : Result::Error;
   }
-  if (accessToken.isEmpty()) {
-    message = "Cloud: Anmeldung ohne Zugangs-Token";
-    return Result::Error;
-  }
+  message = "Cloud: Anmeldung fehlgeschlagen";
+  return Result::Error;
+}
 
-  // 3. Geräteliste mit den Bluetooth-Tokens
+/// Eine Maschine aus der Geräteliste.
+struct Thing {
+  String serial;
+  String bleToken;
+  String info;  ///< ", Maschine online" usw.
+  bool online = false;
+};
+
+/**
+ * Liest die Geräteliste und wählt die Maschine: passend zum Bluetooth-Namen,
+ * sonst die einzige im Konto (needToken: nur Maschinen mit Bluetooth-Token zählen).
+ */
+Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, const char* bleName, bool needToken,
+                 Thing& out, String& message) {
+  String response;
   const String bearer = "Bearer " + accessToken;
   const int code = call(tls, "GET", "/things", "",
                         [&](HTTPClient& http) {
@@ -471,39 +504,93 @@ Result fetchBleToken(const char* user, const char* password, const char* bleName
   String serial = bleName ? bleName : "";
   const int sep = serial.lastIndexOf('_');
   if (sep >= 0) serial = serial.substring(sep + 1);
-  String fallback, fallbackSerial, fallbackInfo, all;
-  int withToken = 0;
+  Thing fallback;
+  String all;
+  int candidates = 0;
   for (JsonObjectConst t : doc.as<JsonArrayConst>()) {
-    const String sn = t["serialNumber"] | "";
-    const String tk = t["bleAuthToken"] | "";
+    Thing th;
+    th.serial = t["serialNumber"] | "";
+    th.bleToken = t["bleAuthToken"] | "";
+    th.online = t["connected"] | false;
     // Ist die Maschine nicht mit der Cloud verbunden, kann ihr Token dort veraltet sein.
-    const String info = String(t["offlineMode"] | false ? ", Offline-Modus" : "") +
-                        (t["connected"] | false ? ", Maschine online" : ", Maschine NICHT online");
+    th.info = String(t["offlineMode"] | false ? ", Offline-Modus" : "") +
+              (th.online ? ", Maschine online" : ", Maschine NICHT online");
     if (all.length()) all += ", ";
-    all += sn;
-    if (tk.isEmpty()) continue;
-    ++withToken;
-    fallback = tk;
-    fallbackSerial = sn;
-    fallbackInfo = info;
-    if (serial.length() && sn.equalsIgnoreCase(serial)) {
-      token = tk;
-      message = "Token aus der Cloud geholt (" + sn + info + ")";
+    all += th.serial;
+    if (needToken && th.bleToken.isEmpty()) continue;
+    ++candidates;
+    fallback = th;
+    if (serial.length() && th.serial.equalsIgnoreCase(serial)) {
+      out = th;
       return Result::Ok;
     }
   }
-  if (withToken == 1) {  // nur eine Maschine im Konto -> die ist es
-    token = fallback;
-    message = "Token aus der Cloud geholt (" + fallbackSerial + fallbackInfo + ")";
+  if (candidates == 1) {  // nur eine Maschine im Konto -> die ist es
+    out = fallback;
     return Result::Ok;
   }
-  if (withToken == 0) {
-    message = all.length() ? "Cloud: kein Bluetooth-Token im Konto (" + all + ")"
-                           : String("Cloud: keine Maschine im Konto");
+  if (candidates == 0) {
+    message = all.length() && needToken ? "Cloud: kein Bluetooth-Token im Konto (" + all + ")"
+                                        : String("Cloud: keine Maschine im Konto");
   } else {
     message = "Cloud: Maschine " + serial + " nicht im Konto (" + all + ")";
   }
   return Result::Error;
+}
+
+}  // namespace
+
+Result fetchBleToken(const char* user, const char* password, const char* bleName, String& token, String& message) {
+  token = "";
+  if (!ready(user, password, "Token aus der Cloud", message)) return Result::Error;
+  WiFiClientSecure tls;
+  tls.setCACert(kRootCa);
+  tls.setHandshakeTimeout(15);
+  Key key;
+  String accessToken;
+  Result r = signIn(tls, key, user, password, accessToken, message);
+  if (r != Result::Ok) return r;
+  Thing th;
+  r = findThing(tls, key, accessToken, bleName, true, th, message);
+  if (r != Result::Ok) return r;
+  token = th.bleToken;
+  message = "Token aus der Cloud geholt (" + th.serial + th.info + ")";
+  return Result::Ok;
+}
+
+Result startBackflush(const char* user, const char* password, const char* bleName, String& message) {
+  if (!ready(user, password, "Rückspülen", message)) return Result::Error;
+  WiFiClientSecure tls;
+  tls.setCACert(kRootCa);
+  tls.setHandshakeTimeout(15);
+  Key key;
+  String accessToken;
+  Result r = signIn(tls, key, user, password, accessToken, message);
+  if (r != Result::Ok) return r;
+  Thing th;
+  r = findThing(tls, key, accessToken, bleName, false, th, message);
+  if (r != Result::Ok) return r;
+  if (!th.online) {
+    message = "Rückspülen: Maschine " + th.serial + " ist nicht mit der Cloud verbunden (WLAN der Maschine?)";
+    return Result::Error;
+  }
+  // POST /things/{Seriennummer}/command/CoffeeMachineBackFlushStartCleaning {"enabled": true}
+  String response;
+  const String bearer = "Bearer " + accessToken;
+  const int code = call(tls, "POST", "/things/" + th.serial + "/command/CoffeeMachineBackFlushStartCleaning",
+                        "{\"enabled\":true}",
+                        [&](HTTPClient& http) {
+                          http.addHeader("Authorization", bearer);
+                          return key.sign(http);
+                        },
+                        response);
+  Serial.printf("[lmcloud] Rückspülen: HTTP %d %.200s\n", code, response.c_str());
+  if (code < 200 || code >= 300) {
+    message = errorText(code, response, "Rückspülen");
+    return Result::Error;
+  }
+  message = "Rückspülen bereit – Blindsieb mit Reiniger einsetzen und Hebel betätigen";
+  return Result::Ok;
 }
 
 }  // namespace lmcloud

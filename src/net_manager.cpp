@@ -10,6 +10,8 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include <algorithm>
+
 #include "config.h"
 
 namespace {
@@ -21,6 +23,38 @@ uint32_t connectStartMs = 0;
 bool mdnsStarted = false;
 bool ntpStarted = false;
 String apName;
+
+bool scanRunning = false;
+std::vector<net::ScanResult> scanList;
+
+/// Ergebnis einer fertigen Suche übernehmen.
+void collectScan() {
+  if (!scanRunning) return;
+  const int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  scanRunning = false;
+  scanList.clear();
+  for (int i = 0; i < n; ++i) {
+    const String ssid = WiFi.SSID(i);
+    if (ssid.isEmpty()) continue;  // verstecktes Netz
+    auto same = std::find_if(scanList.begin(), scanList.end(),
+                             [&](const net::ScanResult& r) { return r.ssid == ssid; });
+    const int rssi = WiFi.RSSI(i);
+    if (same != scanList.end()) {
+      same->rssi = std::max(same->rssi, rssi);
+      continue;
+    }
+    net::ScanResult r;
+    r.ssid = ssid;
+    r.rssi = rssi;
+    r.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+    scanList.push_back(r);
+  }
+  std::sort(scanList.begin(), scanList.end(),
+            [](const net::ScanResult& a, const net::ScanResult& b) { return a.rssi > b.rssi; });
+  WiFi.scanDelete();
+  Serial.printf("[wifi] Suche: %u Netze\n", (unsigned)scanList.size());
+}
 
 /// Startet mDNS (einmalig), sobald irgendein Netz verfügbar ist.
 void startMdns() {
@@ -69,6 +103,7 @@ void begin(const WifiSettings& wifi) {
 }
 
 void loop() {
+  collectScan();
   const bool staUp = WiFi.status() == WL_CONNECTED;
 
   switch (state) {
@@ -118,5 +153,21 @@ String networkName() {
   if (apActive()) return apName;
   return "";
 }
+
+void startScan() {
+  if (scanRunning) return;
+  // Suchen geht nur mit aktiver Station (im AP-Modus läuft sie bereits mit)
+  if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(WIFI_AP_STA);
+  WiFi.scanDelete();
+  scanRunning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+  if (!scanRunning) Serial.println("[wifi] Suche konnte nicht gestartet werden");
+}
+
+bool scanning() {
+  collectScan();
+  return scanRunning;
+}
+
+std::vector<ScanResult> scanResults() { return scanList; }
 
 }  // namespace net

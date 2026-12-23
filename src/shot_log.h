@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 uc-david
+/**
+ * @file shot_log.h
+ * @brief Bezüge auf der microSD-Karte speichern (Tab5).
+ *
+ * Steckt eine Karte (FAT32), wird jeder Bezug gespeichert:
+ *  - /coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv: Daten des Bezugs als
+ *    Kommentarzeilen und die Brühkurve (Zeit, Gewicht, Durchfluss)
+ *  - /coffeetimer/bezuege.csv: eine Zeile je Bezug (zum Auswerten in einer Tabelle)
+ *
+ * Die Karte wird beim Start und vor jedem Speichern geprüft, darf also
+ * zwischendurch gewechselt werden. Ohne Karte passiert nichts.
+ * Am CoreS3 (SD am Display-SPI) ist das Speichern nicht eingebaut.
+ */
+#pragma once
+
+#include <Arduino.h>
+
+#include "app.h"
+
+namespace shotlog {
+
+/// Ein Punkt der Brühkurve.
+struct Point {
+  uint32_t t;   ///< Bezugszeit in ms
+  float g;      ///< Gewicht in g
+  float flow;   ///< Durchfluss in g/s
+};
+
+/// Angaben vom Beginn des Bezugs (danach können sie sich schon geändert haben).
+struct ShotInfo {
+  char profile[ProfileSlot::kNameLen] = {};
+  char machine[24] = {};        ///< Modell bzw. Name der Maschine ("" = keine)
+  float coffeeTemp = NAN;       ///< Kaffeekessel beim Start
+  float coffeeTarget = NAN;
+  bool fromMachine = false;     ///< Zeit kam von der Maschine (sonst Mikrofon/Vibration)
+};
+
+/// Karte einhängen (falls eine steckt).
+void begin();
+/// Karte erneut prüfen (einhängen bzw. Wechsel erkennen). @return Karte bereit
+bool check();
+/// Karte eingehängt?
+bool available();
+/// Belegter und gesamter Platz in MB (0, wenn keine Karte).
+uint32_t usedMb();
+uint32_t totalMb();
+/// Seit dem Start gespeicherte Bezüge.
+uint32_t savedCount();
+/// Pfad der zuletzt geschriebenen Kurve ("" = noch keine).
+const char* lastFile();
+
+/**
+ * Speichert einen Bezug (prüft vorher die Karte).
+ * @return false ohne Karte oder bei Schreibfehler
+ */
+bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t n);
+
+}  // namespace shotlog

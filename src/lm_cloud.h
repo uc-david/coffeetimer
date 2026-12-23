@@ -43,4 +43,12 @@ enum class Result : uint8_t {
  */
 Result fetchBleToken(const char* user, const char* password, const char* bleName, String& token, String& message);
 
+/**
+ * Startet das Rückspül-Programm der Maschine (Cloud-Befehl
+ * CoffeeMachineBackFlushStartCleaning, wie die La-Marzocco-App). Danach Hebel
+ * betätigen – die Maschine taktet die Pumpe selbst. Geht nur über die Cloud
+ * (nicht per Bluetooth), die Maschine muss also mit der Cloud verbunden sein.
+ */
+Result startBackflush(const char* user, const char* password, const char* bleName, String& message);
+
 }  // namespace lmcloud

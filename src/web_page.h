@@ -248,10 +248,12 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <input type="password" id="maCloudPass" placeholder="Passwort – nur zum Ändern eintragen" autocomplete="new-password">
       <div class="row">
         <button onclick="cloudMachineToken()" id="maCloudBtn">Token aus der Cloud holen</button>
+        <button onclick="machineBackflush()" id="maBackflushBtn">Rückspülen starten</button>
       </div>
       <small>Die Maschine verlangt beim Verbinden einen Token. Mit dem La-Marzocco-Konto holt ihn der Coffee Timer aus
         der Cloud – und automatisch neu, sobald die Maschine ihn ablehnt (WLAN nötig). E-Mail und Passwort bleiben im
-        Gerät. E-Mail leeren = Konto entfernen. Maschinen ohne Konto: am Display unter EINST. → Token → HOLEN
+        Gerät. E-Mail leeren = Konto entfernen. Rückspülen startet das Reinigungsprogramm der Maschine (geht nur
+        über die Cloud): danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen. Maschinen ohne Konto: am Display unter EINST. → Token → HOLEN
         (Maschine im Pairing-Modus).</small>
     </div>
     <div class="field">
@@ -869,6 +871,8 @@ function renderMachine(m) {
     (!m.hasCloud ? 'nicht hinterlegt' : m.cloudLoginBad ? 'Passwort abgelehnt' : 'hinterlegt');
   $('maCloudBtn').disabled = !!m.cloudBusy;
   $('maCloudBtn').textContent = m.cloudBusy ? 'Token wird geholt …' : 'Token aus der Cloud holen';
+  $('maBackflushBtn').disabled = !!m.backflushBusy || !m.hasCloud;
+  $('maBackflushBtn').textContent = m.backflushBusy ? 'Rückspülen startet …' : 'Rückspülen starten';
 
   const bound = m.boundAddr || '';
   $('maBound').textContent = bound ? `${m.boundName || 'Maschine'} (${bound})` : 'keine – erste passende Maschine';
@@ -924,6 +928,9 @@ async function cloudMachineToken() {
     $('maEnabled').checked = true;
   }
   post('/api/machine/cloud-token');
+}
+function machineBackflush() {
+  if (confirm('Rückspülen starten? Danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen.')) post('/api/machine/backflush');
 }
 function searchMachines() { post('/api/machine/search'); }
 function bindMachine(i) {

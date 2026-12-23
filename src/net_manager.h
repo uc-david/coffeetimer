@@ -14,6 +14,8 @@
 
 #include <Arduino.h>
 
+#include <vector>
+
 #include "settings.h"
 
 namespace net {
@@ -36,5 +38,19 @@ String ip();
 
 /// Name des verbundenen WLANs bzw. des eigenen Access-Points.
 String networkName();
+
+/// In der Umgebung gefundenes WLAN.
+struct ScanResult {
+  String ssid;
+  int rssi = 0;      ///< Signalstärke in dBm
+  bool open = false; ///< ohne Passwort
+};
+
+/// Startet die Suche nach WLANs im Hintergrund (ca. 3–5 s).
+void startScan();
+/// true, solange die Suche läuft.
+bool scanning();
+/// Ergebnis der letzten Suche: je Name einmal, stärkstes Signal zuerst.
+std::vector<ScanResult> scanResults();
 
 }  // namespace net
