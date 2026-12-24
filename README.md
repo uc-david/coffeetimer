@@ -12,13 +12,17 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
   einmal aufgenommen. Jede Aufnahme ist eigenständig – die Reihenfolge ist egal.
 - **Bluetooth-Waagen:** Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …),
   Bookoo Themis, Decent Scale. Gewicht und Durchfluss live, Endgewicht in der Historie.
-- **Mühlen-Tara:** Läuft eine eingelernte Mühle, wird die leere Waage auf *−Siebträgergewicht* tariert. Legst du
-  danach den gefüllten Siebträger auf, steht dort direkt der gemahlene Kaffee – groß auf dem Display. Die Dosis wird dem
-  nächsten Bezug zugeordnet (Historie: `18,0 g → 36,2 g (1:2,0)`).
+- **Mühlen-Tara:** Läuft eine eingelernte Mühle, wird die Waage tariert, so dass sie den gemahlenen Kaffee zeigt –
+  egal ob der leere Siebträger schon auf der Waage liegt oder erst gefüllt aufgelegt wird. Der Kaffee steht groß auf
+  dem Display, die Dosis wird dem nächsten Bezug zugeordnet (Historie: `18,0 g → 36,2 g (1:2,0)`). Am Tab5 erscheint
+  dazu eine Taste **SIEBTRÄGER TARIEREN**, sobald der leere Siebträger auf der Waage liegt.
 - **La Marzocco (Linea Micra u. a.) per Bluetooth – ohne Cloud und ohne WLAN:** Die Maschine meldet Start und
   Ende des Bezugs selbst (Timer exakt mit dem Brühventil), zeigt Betriebsart, Kessel-Temperaturen und Wassertank
-  und lässt sich schalten: Ein/Standby, Dampfkessel, Kaffee-Temperatur, Dampfstufe, Smart-Standby.
+  und lässt sich schalten: Ein/Standby, Dampfkessel, Kaffee-Temperatur, Dampfstufe, Smart-Standby; Rückspülen über
+  die La-Marzocco-Cloud.
 - **Bis zu 3 Mühlen** und 3 Störgeräusche je Profil, **5 Profile** (z. B. verschiedene Maschinen).
+- **Bezüge auf der SD-Karte (Tab5):** jeder Bezug mit Brühkurve, ansehen am Display und auf der Webseite.
+- **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
 - **Webseite** mit allen Einstellungen, Historie, Profil-Export/-Import, Diagnosebericht und Firmware-Update.
 - **Akkuanzeige**, Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
@@ -64,7 +68,8 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
 
 **Hauptbildschirm**
 
-- Statuszeile: *Bereit*, *Pumpe läuft*, *<Mühle> läuft*, *Störgeräusch – ignoriert*; rechts das aktive Profil.
+- Statuszeile: *Bereit*, *Pumpe läuft*, *<Mühle> läuft*; rechts das aktive Profil. Erkannte Störgeräusche ändern
+  die Anzeige nicht.
 - Große Zahl: der Timer – beim Mahlen automatisch der gemahlene Kaffee. **Antippen** schaltet zwischen Timer und
   Gewicht um; beginnt oder endet das Mahlen bzw. ein Bezug, gilt wieder die Automatik.
 - Waagenzeile mit Gewicht bzw. Zeit und Durchfluss.
@@ -78,6 +83,10 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
 **EINST.** enthält alle Einstellungen: Zeile antippen, mit **− / +** ändern, unten auf „< Seite >“ blättern.
 Lösch-Aktionen erst nach zweitem Tippen („SICHER?“). Änderungen wirken sofort und werden kurz danach gespeichert.
 
+**Sprache:** *EINST. → Sprache* (CoreS3), *Menü → Gerät → Sprache* (Tab5) oder die Auswahl **DE / EN / FR / ES / IT**
+oben auf der Webseite. Die Einstellung gilt für Display, Webseite und Meldungen und bleibt nach einem Neustart
+erhalten. Diagnosebericht, serielles Log und die Dateien auf der SD-Karte bleiben deutsch.
+
 **Energiesparen:** Nach der unter *EINST. → Display dimmen* bzw. auf der Webseite unter *Display* gewählten Zeit ohne Aktivität (Standard 5 min, „nie“
 schaltet es ab) wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth laufen weiter.
 Berühren, ein Bezug, die Mühle, Teach oder eine Gewichtsänderung an der Waage wecken es; die weckende Berührung
@@ -88,16 +97,21 @@ löst keinen Button aus.
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
 - **Hauptseite:** links Status, aktives Profil und die große Zahl (Timer bzw. beim Mahlen das Gewicht,
-  **antippen** zum Umschalten). Rechts Karten für die **Maschine** (Betriebsart, Kaffee- und Dampftemperatur,
-  Wassertank), die **Waage** (Gewicht, Durchfluss, Dosis), die **Erkennung** (Messbalken) und die
-  **letzten Bezüge** mit Uhrzeit, Gewicht und Verhältnis. Unten **TEACH** · **RESET** · **MENÜ**.
+  **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
+  (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
+  Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
+  mit Uhrzeit, Gewicht und Verhältnis – antippen öffnet alle Bezüge der SD-Karte. Unten **TEACH** · **RESET** · **MENÜ**.
 - **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Waage, Maschine, SD-Karte,
   Firmware), *Profile* (wählen, umbenennen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
   Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
-  Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Display dimmen, Historie,
-  WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
+  Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Sprache, Display dimmen,
+  Historie, WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
   Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
   Finger verschieben. Lösch-Aktionen erst nach zweitem Tippen („SICHER?“).
+- **Schalter**, die die Maschine umstellen (Ein/Standby, Dampfkessel …), zeigen „schaltet …“, bis die Maschine
+  den neuen Zustand meldet (danach wird sie einige Sekunden lang jede Sekunde abgefragt). Meldet sie ihn nicht
+  innerhalb von 12 s, erscheint ein Hinweis. Antippen geht auf der ganzen Zeile; gedrückte Flächen werden
+  umrandet.
 - **Texte** (Profil- und Mühlennamen, WLAN, La-Marzocco-Konto) über eine Bildschirmtastatur (QWERTZ mit
   Umlauten, **?123** für Sonderzeichen). **WLAN einrichten** sucht die Netze in der Nähe; nach dem Speichern
   startet der Tab5 neu.
@@ -116,6 +130,17 @@ Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald 
 - `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation
 
 Die Karte darf gewechselt werden; *Menü → Gerät → SD-Karte → PRÜFEN* zeigt, ob sie erkannt wird.
+
+**Ansehen:**
+
+- **Tab5:** Karte *Letzte Bezüge* auf der Hauptseite antippen oder *Menü → Gerät → SD-Karte → BEZÜGE*. Die Liste
+  (neueste zuerst) zeigt Datum, Profil, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
+  ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Profil,
+  Maschine und die Brühkurve; **« NEUER** / **ÄLTER »** blättert.
+- **Webseite:** Bereich *Bezüge auf der SD-Karte* (nur mit Karte): Liste, Klick zeigt Angaben und Brühkurve,
+  *Kurve als CSV* bzw. *Alle als CSV* lädt die Dateien herunter.
+- **API:** `GET /api/sd/shots?first=0&count=30` (Liste als JSON), `GET /api/sd/file?name=bezuege.csv` bzw.
+  `?name=kurven/….csv` (`&dl=1` zum Herunterladen). Andere Pfade werden abgelehnt.
 
 ## Einlernen (Teach)
 
@@ -186,8 +211,21 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
 - **Mühlen-Tara:**
   1. Leeren Siebträger auflegen → *Jetzt wiegen* (Webseite) bzw. *EINST. → Siebträger → WIEGEN*.
   2. *Mühlen-Tara* einschalten.
-  3. Mahlen: Die leere Waage wird tariert und zeigt −Siebträgergewicht; gefüllten Siebträger auflegen → der
-     gemahlene Kaffee steht groß im Display. Nachmahlen tariert nicht erneut.
+  3. Mahlen – beim Start der Mühle wird tariert:
+     - **Leerer Siebträger liegt auf der Waage:** Tara auf 0, der Kaffee fällt direkt auf die Waage.
+     - **Waage leer** (Siebträger in der Mühle): Tara auf −Siebträgergewicht; gefüllten Siebträger auflegen → der
+       gemahlene Kaffee steht groß im Display.
+
+     Nachmahlen tariert nicht erneut. Als Dosis gilt der letzte ruhige Wert zwischen 3 und 40 g, frühestens 2 s
+     nach der Tara; sie gehört zum nächsten Bezug, wenn der innerhalb von 15 min folgt.
+- **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
+  ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim
+  letzten Bezug mit der Tasse tariert wurde und ohne Tasse im Minus steht. Dafür zuerst die Tasse abnehmen, dann
+  den Siebträger auflegen.
+- **SIEBTRÄGER TARIEREN (Tab5):** Die Taste erscheint auf der Hauptseite, solange der leere Siebträger erkannt
+  ist. Sie tariert auf 0 und speichert dabei das gemessene Siebträgergewicht dauerhaft (gleicht kleine
+  Abweichungen aus). Der folgende Mühlenstart tariert nicht noch einmal. Ohne Tastendruck übernimmt das die
+  Mühlen-Tara.
 - **Historie:** Endgewicht je Bezug (inkl. 4 s Nachtropfen), Dosis und Verhältnis.
 
 Die Waagen selbst zeigen das Rohgewicht – den Siebträger zieht der Coffee Timer rechnerisch ab, da die Waagen
@@ -229,7 +267,13 @@ können gleichzeitig verbunden sein.
 | Ein / Standby, Dampfkessel an/aus | Schaltflächen | *EINST. → Maschine an / Dampfkessel* |
 | Kaffee-Temperatur (80–100 °C) | 0,1-°C-genau | in 0,5-°C-Schritten |
 | Dampfstufe 1–3 (126 / 128 / 131 °C, Micra / Mini R) | Auswahl | *EINST. → Dampfstufe* |
-| Smart-Standby (Minuten, ab letztem Bezug oder Einschalten) | ja | – |
+| Smart-Standby (Minuten, ab letztem Bezug oder Einschalten) | ja | *EINST. → Smart-Standby* bzw. Tab5 *Menü → Maschine* |
+| Rückspülen (Reinigungsprogramm, nur über die Cloud mit La-Marzocco-Konto) | Schaltfläche | *EINST. → Rückspülen* bzw. Tab5 *Menü → Maschine* |
+
+Auf der Tab5-Hauptseite schaltet ein Schalter in der Maschinen-Karte zwischen **Ein** und **Standby**. Nach
+jedem Befehl fragt der Coffee Timer die Maschine 10 s lang jede Sekunde ab (sonst alle 10 s), damit der neue
+Zustand schnell angezeigt wird. Ein Bezug lässt sich über Bluetooth und Cloud nicht durch Umschalten der
+Betriebsart abbrechen – die Micra ignoriert das während des Bezugs.
 
 **Bezugszeit von der Maschine** (Standard: an): Solange die Maschine verbunden ist, startet und stoppt der Timer
 mit ihren Bezugsmeldungen statt über Mikrofon/Vibration – unabhängig von Raumgeräuschen. Spülen und Rückspülen
@@ -269,7 +313,7 @@ und die Antwort auf den letzten Befehl.
   freiem Speicher und den Messwerten der letzten 10 Erkennungen.
 - Serieller Monitor (115200 Baud): Teach-Kennwerte, jede Erkennung, Waagenbefehle.
 - Übersteuert das Mikrofon, erscheint eine Warnung – dann die Verstärkung (Webseite *Mikrofon*) verringern.
-  Eingelernte Geräusche rechnen eine geänderte Verstärkung automatisch um.
+  Ohne Profil steht sie auf 1. Eingelernte Geräusche rechnen eine geänderte Verstärkung automatisch um.
 
 ## Projektstruktur
 
@@ -291,8 +335,9 @@ und die Antwort auf den letzten Befehl.
 | `src/ui.h` | Schnittstelle der Display-Oberfläche |
 | `src/ui.cpp` | Display und Touch am CoreS3 (320×240) |
 | `src/ui_tab5.cpp` | Display und Touch am Tab5 (1280×720) |
+| `src/i18n.*` | Sprachen: Auswahl, Speicherung, `TR("de", "en", "fr", "es", "it")` |
 | `src/ui_model.*` | gemeinsame Logik beider Oberflächen: Einstellungsmenü, Energiesparen |
-| `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern (Tab5) |
+| `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern und wieder lesen (Tab5) |
 | `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
 | `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |
