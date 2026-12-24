@@ -267,7 +267,7 @@ können gleichzeitig verbunden sein.
 | Ein / Standby, Dampfkessel an/aus | Schaltflächen | *EINST. → Maschine an / Dampfkessel* |
 | Kaffee-Temperatur (80–100 °C) | 0,1-°C-genau | in 0,5-°C-Schritten |
 | Dampfstufe 1–3 (126 / 128 / 131 °C, Micra / Mini R) | Auswahl | *EINST. → Dampfstufe* |
-| Smart-Standby (Minuten, ab letztem Bezug oder Einschalten) | ja | *EINST. → Smart-Standby* bzw. Tab5 *Menü → Maschine* |
+| Smart-Standby (Minuten, ab letztem Bezug oder Einschalten) | ja | *EINST. → Standby nach* bzw. Tab5 *Menü → Maschine* |
 | Rückspülen (Reinigungsprogramm, nur über die Cloud mit La-Marzocco-Konto) | Schaltfläche | *EINST. → Rückspülen* bzw. Tab5 *Menü → Maschine* |
 
 Auf der Tab5-Hauptseite schaltet ein Schalter in der Maschinen-Karte zwischen **Ein** und **Standby**. Nach
