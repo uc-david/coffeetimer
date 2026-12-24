@@ -168,6 +168,9 @@ void handleStatus() {
   sc["grindTare"] = scfg.grindTare;
   sc["portafilterG"] = scfg.portafilterG;
   sc["doseMode"] = s.scaleDoseMode;
+  sc["tarePending"] = s.scaleTarePending;
+  sc["noticeSeq"] = scale::noticeSeq();  // ändert sich -> Hinweis einblenden
+  sc["notice"] = scale::notice();
   if (!isnan(s.doseG)) sc["dose"] = s.doseG;
   sc["model"] = scale::model();
   sc["state"] = s.scaleState;

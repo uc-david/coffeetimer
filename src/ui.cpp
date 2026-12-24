@@ -360,7 +360,13 @@ void drawMain() {
   const bool weightKnown = snap.scaleEnabled && !isnan(snap.scaleWeight);
   const bool showDose = snap.scaleDoseMode && !snap.timerRunning;  // automatisch Gewicht
   bigShowsWeight = weightKnown && (bigView == BigView::Weight || (bigView == BigView::Auto && showDose));
-  if (bigShowsWeight) {
+  if (bigShowsWeight && snap.scaleDoseMode && snap.scaleTarePending) {
+    // Waage hat die Dosier-Tara noch nicht ausgeführt: alter Wert wäre irreführend
+    canvas.setFont(kFontBold);
+    canvas.setTextColor(kColAccent);
+    canvas.setTextDatum(textdatum_t::middle_center);
+    canvas.drawString(TR("tariere …", "taring …", "tarage …", "tarando …", "taratura …"), kW / 2, 100);
+  } else if (bigShowsWeight) {
     char num[16];
     snprintf(num, sizeof(num), "%.1f", snap.scaleWeight);
     canvas.setFont(kFontTimer);

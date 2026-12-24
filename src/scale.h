@@ -107,12 +107,19 @@ const char* model();
 // Befehle (werden vom Waagen-Task gesendet)
 /// Tariert auf 0 (beendet die Dosier-Tara).
 void tare();
+/// Tara zum Bezugsstart: wird nur in den ersten 2 s geprüft/wiederholt (danach läuft Kaffee).
+void tareForShot();
+/// Taste "Siebträger tarieren" wartet noch auf ruhiges Gewicht.
+bool pfTarePending();
+/// Eine Dosier-Tara ist angefordert, aber von der Waage noch nicht ausgeführt.
+bool tarePending();
 /// Tariert und zieht das Siebträgergewicht ab (Anzeige startet negativ).
 void tareForDose();
 /// Tariert mit aufgelegtem leerem Siebträger auf 0 und startet die Dosier-Anzeige
 /// (danach steht dort direkt das Kaffeemehl).
 void tareWithPortafilter();
-/// Siebträger liegt (laut gespeichertem Gewicht ±tol) auf der Waage, ohne Dosier-Tara.
+/// Leerer Siebträger liegt (laut gespeichertem Gewicht ±tol) auf der Waage – im Dosier-Modus:
+/// die Anzeige zeigt den Siebträger statt Kaffeemehl (Tara ging schief).
 bool portafilterOnScale(float tolG = 5.0f);
 /**
  * Gewicht des gerade aufgelegten leeren Siebträgers dauerhaft übernehmen
@@ -120,6 +127,21 @@ bool portafilterOnScale(float tolG = 5.0f);
  * @return übernommenes Gewicht in g oder NAN
  */
 float storePortafilterOnScale(float tolG);
+/// Siebträgergewicht dauerhaft speichern (nur bei Änderung).
+void savePortafilter(float g);
+/**
+ * Wie tareWithPortafilter(), aber erst tarieren, wenn das Gewicht ruhig ist
+ * (höchstens 3 s): dann wird auch das Siebträgergewicht gemessen – abholen mit
+ * takeLearnedPortafilter() und speichern.
+ */
+void tareWithPortafilterWhenStable();
+/// Beim Warten gemessenes Siebträgergewicht (einmalig). @return false = keins
+bool takeLearnedPortafilter(float& g);
+/// Hinweise der Waage für Display/Webseite: Zähler (ändert sich bei jedem neuen) und Text.
+uint32_t noticeSeq();
+String notice();
+/// Eigenen Hinweis setzen (z. B. "Siebträger gespeichert").
+void notify(const char* text);
 /// Beendet die Dosier-Tara ohne zu tarieren.
 void clearDoseOffset();
 /// true, solange die Dosier-Tara aktiv ist.

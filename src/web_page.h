@@ -209,7 +209,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="field"><label><span><input type="checkbox" id="scGrindTare"> Beim Mahlen auf −Siebträger tarieren (gemahlenen Kaffee wiegen)</span></label></div>
     <div class="field">
       <label>Gewicht leerer Siebträger</label>
-      <div class="row"><input type="number" id="scPortafilter" min="0" max="2000" step="0.1" style="width:110px"> g
+      <div class="row"><input type="number" id="scPortafilter" min="0" max="2000" step="0.1" style="width:110px" oninput="pfDirty = true"> g
         <button onclick="learnPortafilter()">Jetzt wiegen</button></div>
       <small>Leeren Siebträger auf die Waage legen und „Jetzt wiegen“ tippen – oder Gewicht eintragen.</small>
     </div>
@@ -699,7 +699,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Zeit von":["Time from", "Temps de", "Tiempo de", "Tempo da"],
 "Keine Brühkurve (ohne Waage)":["No brew curve (no scale)", "Pas de courbe (sans balance)", "Sin curva (sin báscula)", "Nessuna curva (senza bilancia)"],
 "Kurve als CSV":["Curve as CSV", "Courbe en CSV", "Curva como CSV", "Curva in CSV"],
-"Schließen":["Close", "Fermer", "Cerrar", "Chiudi"]}/*TX*/;
+"Schließen":["Close", "Fermer", "Cerrar", "Chiudi"],
+"tariere …":["taring …", "tarage …", "tarando …", "taratura …"]}/*TX*/;
 const norm = s => s.replace(/\s+/g, ' ').trim();
 function t(de, ...args) {
   const i = LANGS.indexOf(LANG) - 1;
@@ -755,9 +756,11 @@ let lastSlot = -1;
 let micLoaded = false;
 let displayLoaded = false;
 let scaleLoaded = false;
+let pfDirty = false;  // Siebträgergewicht im Feld von Hand geändert (noch nicht übernommen)
 // Große Anzeige: 'auto' | 'timer' | 'weight'
 let bigView = 'auto', bigLastDose = false, bigLastRunning = false;
 let bigShowsWeight = false, weightKnown = false;
+let scaleNoticeSeq = -1;
 function toggleBigView() {
   if (!weightKnown) return;
   bigView = bigShowsWeight ? 'timer' : 'weight';
@@ -822,6 +825,10 @@ function render(s) {
   // Große Anzeige wie am Display: automatisch beim Mahlen der gemahlene Kaffee, sonst
   // der Timer; Klick schaltet um, Beginn/Ende von Mahlen oder Bezug -> wieder Automatik.
   const tEl = $('timer');
+  if (s.scale.noticeSeq !== undefined) {  // Hinweis der Waage (nicht tariert, Siebträger gespeichert …)
+    if (scaleNoticeSeq >= 0 && s.scale.noticeSeq !== scaleNoticeSeq && s.scale.notice) toast(s.scale.notice);
+    scaleNoticeSeq = s.scale.noticeSeq;
+  }
   if (s.scale.doseMode !== bigLastDose || s.running !== bigLastRunning) {
     bigView = 'auto';
     bigLastDose = s.scale.doseMode;
@@ -830,7 +837,9 @@ function render(s) {
   weightKnown = s.scale.enabled && s.scale.weight !== undefined;
   const autoWeight = s.scale.doseMode && !s.running;
   bigShowsWeight = weightKnown && (bigView === 'weight' || (bigView === 'auto' && autoWeight));
-  tEl.innerHTML = bigShowsWeight
+  tEl.innerHTML = bigShowsWeight && s.scale.doseMode && s.scale.tarePending
+    ? `<small>${t('tariere …')}</small>`  // Waage hat die Dosier-Tara noch nicht ausgeführt
+    : bigShowsWeight
     ? s.scale.weight.toFixed(1) + `<small>g${s.scale.doseMode ? ' ' + t('Kaffee gemahlen') : ''}</small>`
     : fmtSec(s.timerMs) + '<small>s</small>';
   tEl.classList.toggle('running', s.running);
@@ -858,9 +867,12 @@ function render(s) {
     kvs('Siebträger', sc.portafilterG.toFixed(1) + ' g');
   if (!scaleLoaded) {
     $('scEnabled').checked = sc.enabled; $('scAutoTare').checked = sc.autoTare; $('scSyncTimer').checked = sc.syncTimer;
-    $('scGrindTare').checked = sc.grindTare; $('scPortafilter').value = sc.portafilterG.toFixed(1);
+    $('scGrindTare').checked = sc.grindTare;
     scaleLoaded = true;
   }
+  // Siebträgergewicht: Änderungen am Gerät (Taste, WIEGEN) übernehmen – außer der
+  // Wert wird gerade hier eingetippt
+  if (!pfDirty && document.activeElement !== $('scPortafilter')) $('scPortafilter').value = sc.portafilterG.toFixed(1);
 
   renderMachine(s.machine);
 
@@ -1229,9 +1241,13 @@ function importProfile() {
 function updateGainLabel() { $('v_gain').textContent = $('micGain').value + '×'; }
 $('micGain').addEventListener('input', updateGainLabel);
 function saveScale() {
-  post('/api/scale', { enabled: $('scEnabled').checked, autoTare: $('scAutoTare').checked,
-                       syncTimer: $('scSyncTimer').checked, grindTare: $('scGrindTare').checked,
-                       portafilterG: parseFloat($('scPortafilter').value) || 0 });
+  const body = { enabled: $('scEnabled').checked, autoTare: $('scAutoTare').checked,
+                 syncTimer: $('scSyncTimer').checked, grindTare: $('scGrindTare').checked };
+  // Siebträgergewicht nur mitschicken, wenn es hier geändert wurde – sonst würde ein
+  // veralteter Feldinhalt den Wert vom Gerät überschreiben
+  if (pfDirty) body.portafilterG = parseFloat($('scPortafilter').value) || 0;
+  pfDirty = false;
+  post('/api/scale', body);
 }
 function searchScales() { post('/api/scale/search'); }
 function bindScale(addr, name) { post('/api/scale/bind', { addr, name }); }
@@ -1264,6 +1280,7 @@ function bindFound(i) {
   if (f) bindScale(f.addr, f.name);
 }
 function learnPortafilter() {
+  pfDirty = false;  // gewogener Wert ersetzt eine Eingabe im Feld
   post('/api/scale/portafilter').then(j => { if (j && j.ok) scaleLoaded = false; });
 }
 // --- Kaffeemaschine ----------------------------------------------------------

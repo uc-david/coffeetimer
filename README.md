@@ -206,7 +206,8 @@ Der Timer-Start wird auf den Beginn des Geräuschs zurückdatiert. Als Sicherung
 Einschalten auf der Webseite (*Waage*) oder am Display (*EINST. → Waage +*). Die Waage wird über Bluetooth
 automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth gar nicht gestartet.
 
-- **Auto-Tara:** beim Pumpenstart wird tariert (wird wiederholt, falls die Waage den Befehl ignoriert).
+- **Auto-Tara:** beim Pumpenstart wird tariert. Ignoriert die Waage den Befehl, wird er höchstens in den ersten
+  2 s wiederholt – danach läuft schon Kaffee, und eine späte Tara würde ihn aus dem Ertrag nehmen.
 - **Waagen-Timer:** startet/stoppt mit der Pumpe; beim Mahlen wird er auf 0 gesetzt.
 - **Mühlen-Tara:**
   1. Leeren Siebträger auflegen → *Jetzt wiegen* (Webseite) bzw. *EINST. → Siebträger → WIEGEN*.
@@ -216,16 +217,29 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      - **Waage leer** (Siebträger in der Mühle): Tara auf −Siebträgergewicht; gefüllten Siebträger auflegen → der
        gemahlene Kaffee steht groß im Display.
 
-     Nachmahlen tariert nicht erneut. Als Dosis gilt der letzte ruhige Wert zwischen 3 und 40 g, frühestens 2 s
-     nach der Tara; sie gehört zum nächsten Bezug, wenn der innerhalb von 15 min folgt.
+     Nachmahlen tariert nicht erneut – solange die Waage plausibel Kaffeemehl zeigt (0–40 g). Zeigt sie etwas
+     anderes (z. B. den Siebträger, −Siebträger, nach Reset oder Tara an der Waage), wird beim Mühlenstart
+     wieder ganz normal tariert. Startet die Mühle innerhalb von 10 s nach ihrem Stopp erneut, gilt das als
+     derselbe Mahlvorgang (keine neue Tara). Während eines Bezugs wird nie wegen der Mühle tariert.
+     Als Dosis gilt der letzte ruhige Wert zwischen 3 und 40 g, frühestens 2 s nach der Tara; sie gehört zum
+     nächsten Bezug, wenn der innerhalb von 15 min folgt. Bis die Waage eine Dosier-Tara ausgeführt hat, steht
+     groß „tariere …“ statt des Gewichts.
 - **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
   ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim
   letzten Bezug mit der Tasse tariert wurde und ohne Tasse im Minus steht. Dafür zuerst die Tasse abnehmen, dann
   den Siebträger auflegen.
 - **SIEBTRÄGER TARIEREN (Tab5):** Die Taste erscheint auf der Hauptseite, solange der leere Siebträger erkannt
-  ist. Sie tariert auf 0 und speichert dabei das gemessene Siebträgergewicht dauerhaft (gleicht kleine
-  Abweichungen aus). Der folgende Mühlenstart tariert nicht noch einmal. Ohne Tastendruck übernimmt das die
-  Mühlen-Tara.
+  ist – auch im Dosier-Modus, wenn statt Kaffeemehl der Siebträger angezeigt wird. Sie tariert auf 0. Weicht
+  das gemessene Gewicht höchstens 1,5 g vom gespeicherten ab, wird es dabei übernommen (größere Abweichungen,
+  z. B. Kaffeereste im Sieb, ändern den gespeicherten Wert nicht). Schwankt das Gewicht (Finger auf der Waage),
+  wird bis zu 3 s auf Ruhe gewartet; wird es nicht ruhig, wird nicht tariert. Startet die Mühle in dieser Zeit,
+  wird sofort mit Siebträger auf 0 tariert. Der folgende Mühlenstart tariert nicht noch einmal. Ohne
+  Tastendruck übernimmt das die Mühlen-Tara.
+- **Tara-Prüfung:** Nach jeder Tara wird geprüft (sobald das Gewicht ruhig ist), ob die Waage sie ausgeführt
+  hat, und der Befehl bis zu 5× wiederholt. Hilft das nicht, zieht der Coffee Timer das Gewicht rechnerisch ab
+  („Waage hat nicht tariert – Gewicht wird abgezogen“). War die Waage aus und zeigt danach einen anderen
+  Nullpunkt, wird die Dosier-Tara beendet. Eine Tara direkt an der Waage bekommt der Coffee Timer nicht mit –
+  beim nächsten Mühlenstart wird es wieder richtig. Der Diagnosebericht zeigt die letzten 8 Taras.
 - **Historie:** Endgewicht je Bezug (inkl. 4 s Nachtropfen), Dosis und Verhältnis.
 
 Die Waagen selbst zeigen das Rohgewicht – den Siebträger zieht der Coffee Timer rechnerisch ab, da die Waagen

@@ -173,6 +173,9 @@ constexpr float kMaxDoseG = 40.0f;
 constexpr uint32_t kDoseSettleMs = 2000;
 /// ... und wird höchstens so lange danach dem nächsten Bezug zugeordnet.
 constexpr uint32_t kDoseValidMs = 15 * 60 * 1000;
+/// Startet die Mühle so kurz nach ihrem letzten Stopp wieder, ist es derselbe
+/// Mahlvorgang (Erkennung flackert) – keine neue Tara.
+constexpr uint32_t kGrinderSessionMs = 10000;
 
 /// KI-Erkennung: Mindest-Wahrscheinlichkeit der erkannten Klasse für den Start
 /// und – solange sie schon gilt – zum Halten (Hysterese).

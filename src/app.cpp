@@ -9,6 +9,7 @@
 
 #include <M5Unified.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <math.h>
 
 #include <new>
@@ -69,6 +70,14 @@ void App::begin() {
 }
 
 void App::loop() {
+  // Siebträgergewicht, das die Waage nach dem Warten auf ruhiges Gewicht gemessen hat
+  float pf;
+  if (scale::takeLearnedPortafilter(pf)) {
+    scale::savePortafilter(pf);
+    char msg[64];
+    snprintf(msg, sizeof(msg), TR("Siebträger %.1f g gespeichert – jetzt mahlen", "Portafilter %.1f g saved – grind now", "Porte-filtre %.1f g enregistré – moudre", "Portafiltro %.1f g guardado – a moler", "Portafiltro %.1f g salvato – macina"), pf);
+    scale::notify(msg);
+  }
   // Schneller Vorab-Check ohne Mutex; Details unter dem Mutex in flushSettings()
   if (settingsDirty_ && millis() - settingsChangedMs_ >= cfg::kSettingsSaveDelayMs) flushSettings();
 }
@@ -217,7 +226,7 @@ void App::handleFrame(AudioFrame& f) {
       scale::clearDoseOffset();
       const scale::Config sc = scale::config();
       if (scale::connected()) {
-        if (sc.autoTare) scale::tare();
+        if (sc.autoTare) scale::tareForShot();
         if (sc.syncTimer) {
           scale::timerReset();
           scale::timerStart();
@@ -268,18 +277,26 @@ void App::handleFrame(AudioFrame& f) {
 
 void App::handleGrinder(const AudioFrame& f) {
   const bool on = detector_.status().grinderOn;
-  if (on && !grinderWasOn_) {
+  if (!on && grinderWasOn_) grinderOffMs_ = f.timestampMs ? f.timestampMs : 1;
+  // Erneuter Start kurz nach dem Stopp: derselbe Mahlvorgang (Erkennung flackert)
+  const bool sameSession = grinderOffMs_ && f.timestampMs - grinderOffMs_ < cfg::kGrinderSessionMs;
+  if (on && !grinderWasOn_ && !sameSession) {
     const int8_t gi = detector_.status().grinderIndex;
     Serial.printf("[detect] %s läuft\n", gi >= 0 && gi < grinders_.count ? grinders_.names[gi] : "Mühle");
     ++grinderStarts_;
-    // Nachmahlen (Dosier-Tara läuft noch) nicht neu tarieren – die Waage ist
-    // dann ggf. schon mit der ersten Portion belegt worden.
-    const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs;
+    // Nachmahlen nur, wenn die Waage plausibel Kaffeemehl zeigt (0–40 g) – dann
+    // bleibt die erste Portion. Alles andere (Siebträger statt Mehl, -Siebträger,
+    // nach Reset oder Tara an der Waage) -> wieder ganz normal tarieren.
+    const float shown = scale::weight();
+    const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs &&
+                        !isnan(shown) && shown > -2.0f && shown <= cfg::kMaxDoseG;
     const scale::Config sc = scale::config();
-    if (sc.grindTare && scale::connected() && !recent) {
-      // Steht der leere Siebträger schon auf der Waage: auf 0 tarieren, sonst auf
-      // -Siebträger (mit gefülltem Siebträger darauf steht dann die Dosis)
-      if (scale::portafilterOnScale(5.0f)) scale::tareWithPortafilter();
+    // Läuft ein Bezug, ist es keine Mühle (oder sie stört nur): nie mitten im Bezug tarieren
+    if (sc.grindTare && scale::connected() && !recent && !timer_.running()) {
+      // Steht der leere Siebträger schon auf der Waage (oder wartet die Taste noch auf
+      // ruhiges Gewicht – die Mühle vibriert): auf 0 tarieren, sonst auf -Siebträger
+      // (mit gefülltem Siebträger darauf steht dann die Dosis)
+      if (scale::pfTarePending() || scale::portafilterOnScale(5.0f)) scale::tareWithPortafilter();
       else scale::tareForDose();
       doseG_ = NAN;
       doseTareMs_ = f.timestampMs;
@@ -346,6 +363,25 @@ void App::diagnosticsText(String& out) {
   add("Firmware %s, Laufzeit %lu min, Frames %lu, als Stoergeraeusch verworfen: %lu",
       cfg::kFirmwareVersion, (unsigned long)(millis() / 60000), (unsigned long)audioFrames_,
       (unsigned long)rejectedFrames_);
+  {
+    const char* why = "unbekannt";
+    switch (esp_reset_reason()) {
+      case ESP_RST_POWERON:  why = "Einschalten"; break;
+      case ESP_RST_SW:       why = "Neustart durch Software (Update, WLAN, ESP-Hosted)"; break;
+      case ESP_RST_PANIC:    why = "ABSTURZ (Panic)"; break;
+      case ESP_RST_INT_WDT:
+      case ESP_RST_TASK_WDT:
+      case ESP_RST_WDT:      why = "ABSTURZ (Watchdog)"; break;
+      case ESP_RST_BROWNOUT: why = "Spannungseinbruch"; break;
+      case ESP_RST_DEEPSLEEP: why = "Aufwachen"; break;
+      case ESP_RST_EXT:      why = "Reset-Taste"; break;
+      case ESP_RST_USB:
+      case ESP_RST_JTAG:     why = "USB (Flashen)"; break;
+      case ESP_RST_CPU_LOCKUP: why = "ABSTURZ (CPU)"; break;
+      default: break;
+    }
+    add("Letzter Start: %s (Code %d)", why, static_cast<int>(esp_reset_reason()));
+  }
   add("Speicher frei: intern %u kB (min %u kB), PSRAM %u kB",
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -432,6 +468,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.scaleFlow = scale::flowRate();
   out.scaleBattery = scale::battery();
   out.scaleDoseMode = scale::doseMode();
+  out.scaleTarePending = scale::tarePending();
   out.doseG = doseG_;
   out.machineEnabled = machine::config().enabled;
   out.machineConnected = machine::connected();
@@ -682,13 +719,18 @@ void App::cmdResetTimer(bool withScale) {
   }
 }
 
-bool App::cmdTarePortafilter(float* storedG) {
+bool App::cmdTarePortafilter(float* storedG, bool* waiting) {
   if (!scale::connected()) return false;
   // Gewicht des leeren Siebträgers vor der Tara dauerhaft übernehmen (NVS, ohne Sperre)
   const float g = scale::storePortafilterOnScale(5.0f);
   if (storedG) *storedG = g;
+  // Gewicht unruhig (z. B. Finger auf der Waage): erst tarieren, wenn es ruhig ist –
+  // die Waage ignoriert Tara sonst, und das Siebträgergewicht wird dabei gemessen.
+  const bool wait = isnan(g) && scale::portafilterOnScale(5.0f) && !scale::stable();
+  if (waiting) *waiting = wait;
   Lock lock(mutex_);
-  scale::tareWithPortafilter();
+  if (wait) scale::tareWithPortafilterWhenStable();
+  else scale::tareWithPortafilter();
   doseG_ = NAN;
   doseTareMs_ = millis();  // Mühlenstart gilt als Nachmahlen -> keine zweite Tara
   return true;

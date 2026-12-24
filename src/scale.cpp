@@ -5,6 +5,9 @@
  * @brief Anbindung von Bluetooth-Kaffeewaagen über NimBLE.
  */
 #include "scale.h"
+#include "config.h"
+
+#include <algorithm>
 #include "i18n.h"
 
 #include <NimBLEDevice.h>
@@ -271,7 +274,7 @@ constexpr float kTareChangedG = 5.0f;
 
 // --- Zustand (von mehreren Tasks genutzt) -------------------------------------
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-scale::Config cfg;  ///< geschützt durch mux – sonst nur über scale::config() lesen
+scale::Config conf;  ///< geschützt durch mux – sonst nur über scale::config() lesen
 std::atomic<scale::State> state{scale::State::Off};
 std::atomic<uint8_t> pendingCmds{0};  ///< Bitmaske vorgemerkter Befehle
 std::atomic<const Protocol*> proto{nullptr};  ///< Protokoll der verbundenen Waage
@@ -283,8 +286,39 @@ float lastWeight = NAN;   ///< Rohgewicht der Waage
 float plateauG = NAN;       ///< letztes ruhiges Gewicht (roh)
 bool pfPlaced = false;      ///< letzter Sprung entsprach dem Siebträger
 float pfBaseG = NAN;        ///< ruhiges Gewicht vor dem Auflegen (roh)
+
+/// Letzte Taras für den Diagnosebericht (wer, wann, Gewicht davor).
+struct TareEvent {
+  uint32_t ms;
+  const char* kind;
+  float raw;      ///< Rohgewicht der Waage vor der Tara
+  float shown;    ///< angezeigtes Gewicht vor der Tara
+  bool pfPlaced;  ///< Siebträger war per Gewichtssprung erkannt
+};
+constexpr size_t kTareLog = 8;
+TareEvent tareLog[kTareLog];
+size_t tareLogN = 0;
 constexpr float kPlateauStepG = 2.0f;  ///< ab dieser Änderung gilt ein neues ruhiges Gewicht
+constexpr float kMaxFlowGs = 20.0f;    ///< mehr fließt bei Espresso nie – darüber war es ein Sprung
+constexpr float kPfTolG = 5.0f;        ///< Siebträger erkannt: gespeichertes Gewicht ±kPfTolG
+/// Taste übernimmt das gemessene Siebträgergewicht nur bei kleiner Abweichung – sonst
+/// könnte es mit Kaffeeresten im Sieb über viele Tage schleichend wandern.
+constexpr float kPfLearnTolG = 1.5f;
+
+// Taste "Siebträger tarieren" bei unruhigem Gewicht: erst tarieren (und das
+// Siebträgergewicht übernehmen), wenn die Waage ruhig ist – höchstens so lange warten.
+constexpr uint32_t kPfTareWaitMs = 3000;
+uint32_t pfTareUntilMs = 0;  ///< 0 = keine wartende Siebträger-Tara
+float learnedPfG = NAN;      ///< dabei gemessenes Siebträgergewicht (holt takeLearnedPortafilter ab)
+
+// Hinweise an die Oberflächen (Waage hat nicht tariert, Siebträger gespeichert …)
+char noticeText[96] = "";
+uint32_t noticeCount = 0;
 float doseOffset = 0.0f;  ///< Dosier-Tara: wird zum Rohgewicht addiert
+/// Neuer Dosier-Offset, der erst gilt, wenn die Waage die Tara ausgeführt hat – sonst
+/// stünde bis dahin z. B. -Siebträger zusätzlich zum alten Gewicht (doppelt) da.
+float pendingOffset = 0.0f;
+bool offsetPending = false;
 bool doseActive = false;
 uint32_t lastPacketMs = 0;
 int batteryPct = -1;
@@ -325,6 +359,18 @@ uint32_t lastHeartbeatMs = 0;
 uint32_t tareCheckAtMs = 0;  ///< 0 = keine Tara-Prüfung offen
 float weightAtTare = 0.0f;   ///< Rohgewicht beim Senden der Tara
 uint8_t tareTries = 0;
+uint32_t tareSentMs = 0;     ///< zuletzt gesendet (Warten auf ruhiges Gewicht)
+/// So lange wird auf ruhiges Gewicht gewartet, bevor die Tara trotzdem bewertet wird.
+constexpr uint32_t kTareStableWaitMs = 4000;
+/// Tara zum Bezugsstart: nur so lange prüfen/wiederholen – danach läuft schon Kaffee
+/// und eine späte Tara (oder rechnerischer Abzug) würde ihn aus dem Ertrag nehmen.
+constexpr uint32_t kShotTareWindowMs = 2000;
+std::atomic<bool> shotTareRequested{false};  ///< nächste gesendete Tara ist die zum Bezugsstart
+bool tareIsShot = false;
+uint32_t tareFirstSentMs = 0;
+// Nach dem (Neu-)Verbinden: hat die Waage einen anderen Nullpunkt (aus- und eingeschaltet)?
+bool checkReconnect = false;
+float reconnectRefG = NAN;
 
 /// Liegen aktuelle Gewichtsdaten vor? (Aufruf nur unter mux)
 bool freshLocked() { return lastPacketMs && millis() - lastPacketMs < kStaleMs; }
@@ -357,6 +403,9 @@ bool stableLocked() {
   }
   return ok;
 }
+void setNotice(const char* text);
+void logTare(const char* kind);
+
 /// Wertet ein Datenpaket mit dem Protokoll der verbundenen Waage aus.
 void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
   portENTER_CRITICAL(&mux);
@@ -377,22 +426,107 @@ void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
   portENTER_CRITICAL(&mux);
   ++packetCount;
   if (r.battery >= 0) batteryPct = r.battery;
+  bool scaleTared = false;
   if (r.hasWeight) {
+    // Erster Wert nach dem (Neu-)Verbinden weit weg vom letzten: Die Waage war aus und hat
+    // einen neuen Nullpunkt -> Dosier-Tara, Abzug und Siebträger-Erkennung gelten nicht mehr.
+    if (checkReconnect) {
+      checkReconnect = false;
+      if (isnan(reconnectRefG) || fabsf(r.g - reconnectRefG) > 5.0f) {
+        doseActive = false;
+        doseOffset = 0.0f;
+        offsetPending = false;
+        pfTareUntilMs = 0;
+        pfPlaced = false;
+        plateauG = NAN;
+      }
+    }
     lastWeight = r.g;
     lastPacketMs = now;
+    // Tara ausgeführt (Gewicht auf ~0 gefallen) -> jetzt den neuen Dosier-Offset
+    if (offsetPending && tareCheckAtMs && fabsf(r.g) < fmaxf(3.0f, fabsf(weightAtTare) * 0.5f)) {
+      doseOffset = pendingOffset;
+      offsetPending = false;
+    }
     samples[sampleHead] = {now, r.g};
     sampleHead = (sampleHead + 1) % kSamples;
     if (sampleCount < kSamples) ++sampleCount;
     // Neues ruhiges Gewicht: Sprung gegenüber dem vorigen merken (Siebträger aufgelegt?)
-    if (stableLocked()) {
+    // Eigene Tara läuft (angefordert, noch nicht bestätigt oder gerade gesendet): der
+    // Sprung auf 0 ist kein Auflegen -> erst danach neu anfangen.
+    const bool ownTare = (pendingCmds.load() & kBitTare) || tareCheckAtMs || pfTareUntilMs ||
+                         now - tareSentMs < 1500;
+    if (ownTare) {
+      plateauG = NAN;
+    } else if (stableLocked()) {
+      // Ruhig bei roh ≈ −Siebträger trotz Siebträger-Abzug (Anzeige ≈ −2 × Siebträger):
+      // An der Waage wurde mit aufgelegtem Siebträger tariert, sie zieht ihn also schon
+      // selbst ab -> nicht noch einmal abziehen.
+      const float pf = conf.portafilterG;
+      if (doseActive && !offsetPending && pf >= kMinPortafilterG && fabsf(doseOffset + pf) <= 1.0f &&
+          fabsf(r.g + pf) <= kPfTolG) {
+        doseOffset = 0.0f;
+        plateauG = NAN;
+        pfPlaced = false;
+        scaleTared = true;
+      }
       if (isnan(plateauG)) {
         plateauG = r.g;
       } else if (fabsf(r.g - plateauG) > kPlateauStepG) {
-        pfPlaced = cfg.portafilterG >= kMinPortafilterG && fabsf(r.g - plateauG - cfg.portafilterG) <= 5.0f;
+        pfPlaced = conf.portafilterG >= kMinPortafilterG && fabsf(r.g - plateauG - conf.portafilterG) <= 5.0f;
         pfBaseG = plateauG;
         plateauG = r.g;
       }
     }
+  }
+  portEXIT_CRITICAL(&mux);
+  if (scaleTared) {
+    Serial.printf("[scale] Tara an der Waage mit Siebträger erkannt (roh %.1f g) – Abzug entfernt\n", r.g);
+    logTare("Tara an der Waage erkannt: Abzug entfernt");
+    setNotice(TR("Tara an der Waage erkannt – Siebträger nicht doppelt abgezogen",
+                 "Tare on the scale detected – portafilter not subtracted twice",
+                 "Tare sur la balance détectée – porte-filtre pas soustrait deux fois",
+                 "Tara en la báscula detectada – portafiltro no restado dos veces",
+                 "Tara sulla bilancia rilevata – portafiltro non sottratto due volte"));
+  }
+}
+
+/// Hinweis für Display und Webseite (wird dort kurz eingeblendet).
+void setNotice(const char* text) {
+  portENTER_CRITICAL(&mux);
+  strlcpy(noticeText, text, sizeof(noticeText));
+  ++noticeCount;
+  portEXIT_CRITICAL(&mux);
+}
+
+/**
+ * Gewicht des aufgelegten leeren Siebträgers (Aufruf unter mux, Gewicht ruhig):
+ * auf leerer Waage tariert das Gewicht selbst, sonst der Sprung beim Auflegen.
+ * @return Gewicht in g oder NAN, wenn es nicht zum gespeicherten passt
+ */
+float measurePortafilterLocked() {
+  const float pf = conf.portafilterG;
+  if (pf < kMinPortafilterG || isnan(lastWeight)) return NAN;
+  float g = NAN;
+  if (fabsf(lastWeight - pf) <= kPfTolG) g = lastWeight;
+  else if (pfPlaced && !isnan(pfBaseG) && fabsf(lastWeight - pfBaseG - pf) <= kPfTolG) g = lastWeight - pfBaseG;
+  return isnan(g) ? NAN : roundf(g * 10.0f) / 10.0f;
+}
+
+/// Nach einer Tara gilt die bisherige Siebträger-Erkennung nicht mehr (neuer Nullpunkt).
+void forgetPlateau() {
+  portENTER_CRITICAL(&mux);
+  plateauG = NAN;
+  pfPlaced = false;
+  portEXIT_CRITICAL(&mux);
+}
+
+/// Wartenden Dosier-Offset übernehmen (Tara erledigt oder nicht mehr zu erwarten).
+void applyPendingOffset() {
+  portENTER_CRITICAL(&mux);
+  if (offsetPending) {
+    doseOffset = pendingOffset;
+    offsetPending = false;
   }
   portEXIT_CRITICAL(&mux);
 }
@@ -402,31 +536,108 @@ void armTareCheck(uint32_t now) {
   portENTER_CRITICAL(&mux);
   weightAtTare = isnan(lastWeight) ? 0.0f : lastWeight;
   portEXIT_CRITICAL(&mux);
+  tareSentMs = now;
+  tareFirstSentMs = now;
+  tareIsShot = shotTareRequested.exchange(false);
   tareCheckAtMs = now + kTareCheckMs;
 }
 
+/// Tara im Diagnose-Verlauf festhalten (vor dem Ändern des Offsets aufrufen).
+void logTare(const char* kind) {
+  portENTER_CRITICAL(&mux);
+  TareEvent& e = tareLog[tareLogN % kTareLog];
+  e = {millis(), kind, lastWeight, lastWeight + doseOffset, pfPlaced};
+  ++tareLogN;
+  portEXIT_CRITICAL(&mux);
+}
+
+
 /**
- * Hat die Waage die Tara übernommen? Erneut gesendet wird nur, wenn sie den
- * Befehl offensichtlich ignoriert hat: Gewicht weder nahe 0 noch deutlich
- * verändert. Wurde inzwischen z. B. eine Tasse abgestellt, bleibt sie stehen.
+ * Hat die Waage die Tara übernommen? Bewertet wird erst, wenn das Gewicht ruhig
+ * ist (höchstens kTareStableWaitMs gewartet) – sonst sähe ein Finger auf der Waage
+ * aus wie "inzwischen etwas abgestellt". Erneut gesendet wird nur, wenn die Waage
+ * den Befehl offensichtlich ignoriert hat: Gewicht weder nahe 0 noch deutlich
+ * verändert. Hilft auch das nicht, wird rechnerisch tariert.
  */
 void checkTare(const Protocol* p, uint32_t now) {
   if (!tareCheckAtMs || static_cast<int32_t>(now - tareCheckAtMs) < 0) return;
   portENTER_CRITICAL(&mux);
   const float w = freshLocked() ? lastWeight : NAN;
+  const bool calm = stableLocked();
   portEXIT_CRITICAL(&mux);
-  const bool zeroed = isnan(w) || fabsf(w) < fmaxf(3.0f, fabsf(weightAtTare) * 0.5f);
-  const bool changed = !isnan(w) && fabsf(w - weightAtTare) > kTareChangedG;
-  const bool done = zeroed || changed;
-  if (done || tareTries >= kTareRetries) {
-    if (!done) Serial.println("[scale] Tara nicht übernommen – aufgegeben");
+  if (isnan(w)) {  // keine Daten: nichts zu prüfen
+    applyPendingOffset();
+    tareCheckAtMs = 0;
+    return;
+  }
+  const bool lateShot = tareIsShot && now - tareFirstSentMs > kShotTareWindowMs;
+  if (!calm && now - tareSentMs < kTareStableWaitMs && !lateShot) {
+    tareCheckAtMs = now + 200;  // Gewicht bewegt sich noch
+    return;
+  }
+  const bool zeroed = fabsf(w) < fmaxf(3.0f, fabsf(weightAtTare) * 0.5f);
+  const bool changed = calm && fabsf(w - weightAtTare) > kTareChangedG;
+  if (zeroed || changed) {
+    applyPendingOffset();
+    tareCheckAtMs = 0;
+    return;
+  }
+  if (lateShot) {
+    // Bezug läuft schon: lieber nichts mehr tun als den ersten Kaffee abzuziehen
+    Serial.printf("[scale] Tara zum Bezugsstart nicht bestätigt (%.1f g) – keine weitere Tara\n", w);
+    applyPendingOffset();
+    tareCheckAtMs = 0;
+    return;
+  }
+  if (tareTries >= kTareRetries) {
+    // Waage tariert nicht: das jetzige Gewicht rechnerisch abziehen
+    logTare("Waage tarierte nicht: rechnerisch");
+    applyPendingOffset();
+    portENTER_CRITICAL(&mux);
+    doseOffset -= lastWeight;
+    portEXIT_CRITICAL(&mux);
+    forgetPlateau();
+    Serial.printf("[scale] Tara nicht übernommen – %.1f g werden rechnerisch abgezogen\n", w);
+    setNotice(TR("Waage hat nicht tariert – Gewicht wird abgezogen", "Scale did not tare – weight is subtracted", "La balance n’a pas taré – poids soustrait", "La báscula no taró – se resta el peso", "La bilancia non ha tarato – peso sottratto"));
     tareCheckAtMs = 0;
     return;
   }
   ++tareTries;
   Serial.printf("[scale] Tara nicht übernommen (%.1f g) – Versuch %u\n", w, tareTries + 1);
   send(p->command(Cmd::Tare));
+  tareSentMs = now;
   tareCheckAtMs = now + kTareCheckMs;
+}
+
+/// Wartende Siebträger-Tara: sobald ruhig (oder nach kPfTareWaitMs) Gewicht übernehmen und tarieren.
+void handlePfTare(uint32_t now) {
+  if (!pfTareUntilMs) return;
+  portENTER_CRITICAL(&mux);
+  const bool calm = stableLocked();
+  const bool timeout = static_cast<int32_t>(now - pfTareUntilMs) >= 0;
+  float g = NAN;
+  if (calm) g = measurePortafilterLocked();
+  if (calm || timeout) {
+    pfTareUntilMs = 0;
+    if (!isnan(g) && fabsf(g - conf.portafilterG) <= kPfLearnTolG) learnedPfG = g;
+  }
+  portEXIT_CRITICAL(&mux);
+  if (pfTareUntilMs) return;
+  if (!calm) {
+    // Nie ruhig geworden (Siebträger bewegt/abgenommen): lieber nicht tarieren –
+    // sonst wird z. B. mit angehobenem Siebträger auf 0 gesetzt.
+    portENTER_CRITICAL(&mux);
+    doseActive = false;
+    doseOffset = 0.0f;
+    offsetPending = false;
+    portEXIT_CRITICAL(&mux);
+    setNotice(TR("Waage nicht ruhig – nicht tariert, bitte erneut drücken", "Scale not steady – not tared, please press again", "Balance instable – pas tarée, réessayer", "Báscula inestable – sin tarar, pulsa de nuevo", "Bilancia instabile – non tarata, premi di nuovo"));
+    return;
+  }
+  logTare("Siebtraeger aufgelegt: 0 (nach Warten)");
+  forgetPlateau();
+  ++tares;
+  pendingCmds |= kBitTare;
 }
 
 /// Sendet vorgemerkte Befehle und ggf. das Lebenszeichen an die Waage.
@@ -439,6 +650,7 @@ void sendPending() {
     lastHeartbeatMs = now;
   }
   checkTare(p, now);
+  handlePfTare(now);
 
   const uint8_t cmds = pendingCmds.exchange(0);
   if (!cmds) return;
@@ -585,6 +797,8 @@ bool findAndConnect() {
   sampleCount = 0;
   batteryPct = -1;
   lastPacketMs = 0;
+  reconnectRefG = lastWeight;  // letzter Wert vor der Trennung
+  checkReconnect = true;
   portEXIT_CRITICAL(&mux);
   proto = p;
   p->start();
@@ -649,13 +863,13 @@ namespace scale {
 
 void begin() {
   prefs.begin("scale", false);
-  cfg.enabled = prefs.getBool("enabled", false);
-  cfg.autoTare = prefs.getBool("autoTare", true);
-  cfg.syncTimer = prefs.getBool("syncTimer", false);
-  cfg.grindTare = prefs.getBool("grindTare", false);
-  cfg.portafilterG = prefs.getFloat("pfG", 0.0f);
-  prefs.getString("bAddr", cfg.boundAddr, sizeof(cfg.boundAddr));
-  prefs.getString("bName", cfg.boundName, sizeof(cfg.boundName));
+  conf.enabled = prefs.getBool("enabled", false);
+  conf.autoTare = prefs.getBool("autoTare", true);
+  conf.syncTimer = prefs.getBool("syncTimer", false);
+  conf.grindTare = prefs.getBool("grindTare", false);
+  conf.portafilterG = prefs.getFloat("pfG", 0.0f);
+  prefs.getString("bAddr", conf.boundAddr, sizeof(conf.boundAddr));
+  prefs.getString("bName", conf.boundName, sizeof(conf.boundName));
   // Eigener Task auf Core 0 (niedrige Priorität): Suche/Verbindungsaufbau
   // blockieren einige Sekunden und dürfen Display und Erkennung nicht stören.
   xTaskCreatePinnedToCore(scaleTask, "scale", 6144, nullptr, 1, nullptr, 0);
@@ -663,7 +877,7 @@ void begin() {
 
 Config config() {
   portENTER_CRITICAL(&mux);
-  const Config c = cfg;
+  const Config c = conf;
   portEXIT_CRITICAL(&mux);
   return c;
 }
@@ -672,7 +886,7 @@ void setConfig(const Config& in) {
   Config c = in;
   c.portafilterG = isfinite(in.portafilterG) ? constrain(in.portafilterG, 0.0f, 2000.0f) : 0.0f;
   portENTER_CRITICAL(&mux);
-  cfg = c;
+  conf = c;
   portEXIT_CRITICAL(&mux);
   // Speichern außerhalb des kritischen Abschnitts (NVS-Zugriff, malloc)
   prefs.putBool("enabled", c.enabled);
@@ -722,6 +936,8 @@ float flowRate() {
       if (last.ms - s.ms >= kFlowWindowMs || i == sampleCount) {
         const uint32_t dt = last.ms - s.ms;
         if (dt > 200) rate = (last.g - s.g) * 1000.0f / dt;
+        // Sprünge (Tara, Tasse aufgestellt) sind kein Durchfluss
+        if (rate < 0.0f || rate > kMaxFlowGs) rate = 0.0f;
         break;
       }
     }
@@ -820,23 +1036,83 @@ const char* model() {
 }
 
 void tare() {
+  logTare("Tara");
+  forgetPlateau();
+  pfTareUntilMs = 0;
   clearDoseOffset();
   ++tares;
   pendingCmds |= kBitTare;
 }
 
-void tareForDose() {
+void tareForShot() {
+  shotTareRequested = true;
+  tare();
+}
+
+bool pfTarePending() { return pfTareUntilMs != 0; }
+
+bool tarePending() {
   portENTER_CRITICAL(&mux);
-  doseOffset = -cfg.portafilterG;
+  const bool p = offsetPending || pfTareUntilMs;
+  portEXIT_CRITICAL(&mux);
+  return p;
+}
+
+void tareForDose() {
+  logTare("Muehle: -Siebtraeger");
+  forgetPlateau();
+  portENTER_CRITICAL(&mux);
+  pfTareUntilMs = 0;
+  pendingOffset = -conf.portafilterG;  // gilt erst, wenn die Waage tariert hat
+  offsetPending = true;
   doseActive = true;
   portEXIT_CRITICAL(&mux);
   ++tares;
   pendingCmds |= kBitTare;
 }
 
-void tareWithPortafilter() {
+void tareWithPortafilterWhenStable() {
   portENTER_CRITICAL(&mux);
-  doseOffset = 0.0f;
+  pendingOffset = 0.0f;
+  offsetPending = true;
+  doseActive = true;
+  pfTareUntilMs = millis() + kPfTareWaitMs;
+  if (!pfTareUntilMs) pfTareUntilMs = 1;
+  portEXIT_CRITICAL(&mux);
+}
+
+bool takeLearnedPortafilter(float& g) {
+  portENTER_CRITICAL(&mux);
+  g = learnedPfG;
+  learnedPfG = NAN;
+  portEXIT_CRITICAL(&mux);
+  return !isnan(g);
+}
+
+uint32_t noticeSeq() {
+  portENTER_CRITICAL(&mux);
+  const uint32_t n = noticeCount;
+  portEXIT_CRITICAL(&mux);
+  return n;
+}
+
+String notice() {
+  char buf[sizeof(noticeText)];
+  portENTER_CRITICAL(&mux);
+  memcpy(buf, noticeText, sizeof(buf));
+  portEXIT_CRITICAL(&mux);
+  return buf;
+}
+
+void notify(const char* text) { setNotice(text); }
+
+void tareWithPortafilter() {
+  logTare("Siebtraeger aufgelegt: 0");
+  forgetPlateau();
+  portENTER_CRITICAL(&mux);
+  pfTareUntilMs = 0;
+  pendingOffset = 0.0f;
+  offsetPending = true;
   doseActive = true;
   portEXIT_CRITICAL(&mux);
   ++tares;
@@ -844,32 +1120,35 @@ void tareWithPortafilter() {
 }
 
 float storePortafilterOnScale(float tolG) {
-  if (!portafilterOnScale(tolG) || !stable()) return NAN;
-  const float pf = config().portafilterG;
+  (void)tolG;  // Toleranz: kPfTolG
+  if (!portafilterOnScale(kPfTolG) || !stable()) return NAN;
   portENTER_CRITICAL(&mux);
-  const float raw = lastWeight;  // außerhalb der Dosier-Tara = angezeigtes Gewicht
-  const float viaStep = pfPlaced ? raw - pfBaseG : NAN;
+  float g = measurePortafilterLocked();
+  if (!isnan(g) && fabsf(g - conf.portafilterG) > kPfLearnTolG) g = NAN;  // zu weit weg: nicht übernehmen
   portEXIT_CRITICAL(&mux);
-  // Auf leerer Waage tariert: das Gewicht selbst, sonst der Sprung beim Auflegen
-  float g = fabsf(raw - pf) <= tolG ? raw : viaStep;
-  if (isnan(g) || g < kMinPortafilterG) return NAN;
-  g = roundf(g * 10.0f) / 10.0f;
-  if (fabsf(g - pf) >= 0.05f) {
-    Config c = config();
-    c.portafilterG = g;
-    setConfig(c);
-    Serial.printf("[scale] Siebträger: %.1f g (beim Tarieren übernommen)\n", g);
-  }
+  if (!isnan(g)) savePortafilter(g);
   return g;
 }
 
+void savePortafilter(float g) {
+  Config c = config();
+  if (isnan(g) || fabsf(g - c.portafilterG) < 0.05f) return;
+  c.portafilterG = g;
+  setConfig(c);
+  Serial.printf("[scale] Siebträger: %.1f g (beim Tarieren übernommen)\n", g);
+}
+
 bool portafilterOnScale(float tolG) {
-  const float pf = config().portafilterG;  // cfg nur unter mux lesen
-  if (!connected() || doseMode() || pf < kMinPortafilterG) return false;
+  const float pf = config().portafilterG;  // conf nur unter mux lesen
+  if (!connected() || pf < kMinPortafilterG || pfTareUntilMs) return false;
   const float w = weight();
   if (isnan(w)) return false;
-  // Auf leerer Waage tariert: das Gewicht selbst; sonst der letzte Sprung (z. B. nach
-  // dem Bezug ist mit Tasse tariert, ohne Tasse steht dort -Tasse)
+  // Dosier-Modus mit plausiblem Kaffeemehl (0–40 g): alles in Ordnung, nichts anbieten.
+  // Sonst (Siebträger statt Mehl, -Siebträger …) ging die Tara schief -> wie ohne
+  // Dosier-Modus prüfen, ob der leere Siebträger daliegt.
+  if (doseMode() && w > -2.0f && w <= cfg::kMaxDoseG) return false;
+  // Gewicht selbst (auf leerer Waage tariert) oder der letzte Sprung beim Auflegen
+  // (z. B. nach dem Bezug mit Tasse tariert, oder mit Siebträger tariert und wieder aufgelegt)
   portENTER_CRITICAL(&mux);
   const bool placed = pfPlaced;
   portEXIT_CRITICAL(&mux);
@@ -879,6 +1158,7 @@ bool portafilterOnScale(float tolG) {
 void clearDoseOffset() {
   portENTER_CRITICAL(&mux);
   doseOffset = 0.0f;
+  offsetPending = false;
   doseActive = false;
   portEXIT_CRITICAL(&mux);
 }
@@ -923,7 +1203,7 @@ void diagnostics(String& out) {
   sent = sentCount;
   failed = failedCount;
   memcpy(cmd, lastCmd, sizeof(cmd));
-  const Config c = cfg;
+  const Config c = conf;
   portEXIT_CRITICAL(&mux);
 
   snprintf(buf, sizeof(buf),
@@ -939,6 +1219,21 @@ void diagnostics(String& out) {
   snprintf(buf, sizeof(buf), "  Befehle: gesendet %lu, fehlgeschlagen %lu, zuletzt %s\n", (unsigned long)sent,
            (unsigned long)failed, cmd[0] ? cmd : "-");
   out += buf;
+  {
+    TareEvent log[kTareLog];
+    size_t n;
+    portENTER_CRITICAL(&mux);
+    n = tareLogN;
+    memcpy(log, tareLog, sizeof(log));
+    portEXIT_CRITICAL(&mux);
+    const uint32_t now = millis();
+    for (size_t k = 0; k < std::min(n, kTareLog); ++k) {  // neueste zuerst
+      const TareEvent& e = log[(n - 1 - k) % kTareLog];
+      snprintf(buf, sizeof(buf), "  %s vor %lu s: %s (roh %.1f g, angezeigt %.1f g%s)\n", k ? "     " : "Taras:",
+               (unsigned long)((now - e.ms) / 1000), e.kind, e.raw, e.shown, e.pfPlaced ? ", Siebtraeger erkannt" : "");
+      out += buf;
+    }
+  }
   if (rawLen) {
     out += "  Letztes Paket:";
     for (size_t i = 0; i < rawLen; ++i) {

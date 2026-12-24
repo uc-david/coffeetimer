@@ -227,7 +227,7 @@ String toastText;
 uint32_t toastUntil = 0;
 void toast(const String& msg) {
   toastText = msg;
-  toastUntil = millis() + 2500;
+  toastUntil = millis() + 3500;
 }
 
 /// Rückfrage für Tab5-eigene Aktionen (Löschen …): erst das zweite Tippen
@@ -704,6 +704,10 @@ void statusLine(const char*& txt, uint16_t& col) {
     txt = grindTxt;
     col = C.accent;
   // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
+  } else if (toastText.length() && millis() < toastUntil) {
+    // Meldungen (gespeichert, Maschine, Tara …) stehen auf der Hauptseite hier statt unten
+    txt = toastText.c_str();
+    col = C.accent;
   } else {
     txt = TR("Bereit", "Ready", "Prêt", "Listo", "Pronto");
     col = C.ok;
@@ -892,6 +896,8 @@ constexpr uint32_t kCurveMinStepMs = 50;   ///< dichter als 20 Punkte/s nicht
 constexpr uint32_t kCurveFlowMs = 1000;    ///< Zeitfenster für den Durchfluss
 /// Fällt das Gewicht zwischen zwei Messwerten um mehr, wurde tariert.
 constexpr float kCurveTareDropG = 2.0f;
+/// Steigt es schneller (g/s), ist es kein Kaffee: Tara aus dem Minus, Tasse aufgestellt …
+constexpr float kCurveMaxFlowGs = 20.0f;
 CurvePoint curve[kCurveMax];
 size_t curveN = 0;
 uint32_t curveStepMs = kCurveMinStepMs;  ///< Mindestabstand (verdoppelt sich beim Ausdünnen)
@@ -944,9 +950,11 @@ void startShotRecord() {
 void addCurvePoint(uint32_t t, float g) {
   if (curveN) {
     const CurvePoint& last = curve[curveN - 1];
-    // Tara während des Bezugs (z. B. automatisch beim Pumpenstart): bisherige
-    // Punkte mitverschieben, damit die Kurve ohne Sprung weiterläuft.
-    if (g < last.g - kCurveTareDropG) {
+    // Tara während des Bezugs (z. B. automatisch beim Pumpenstart) oder Tasse
+    // aufgestellt: bisherige Punkte mitverschieben, damit die Kurve ohne Sprung
+    // weiterläuft (sonst ein riesiger Durchfluss am Anfang).
+    const float dtS = std::max(0.05f, (t - last.t) / 1000.0f);
+    if (g < last.g - kCurveTareDropG || g > last.g + std::max(kCurveTareDropG, kCurveMaxFlowGs * dtS)) {
       const float shift = g - last.g;
       for (size_t i = 0; i < curveN; ++i) curve[i].g += shift;
     }
@@ -1088,10 +1096,11 @@ void drawMain() {
   statusLine(statusTxt, statusCol);
   const int sy = kContentTop + 28;
   canvas.fillSmoothCircle(kMargin + 12, sy, 10, statusCol);
-  text(statusTxt, kMargin + 34, sy, fTitle, statusCol, textdatum_t::middle_left);
-  {
-    font(fTitle);
-    const int left = kMargin + 34 + canvas.textWidth(statusTxt) + 24;
+  font(fTitle);
+  const String status = fit(statusTxt, leftW - 34);  // Meldungen können lang sein
+  text(status, kMargin + 34, sy, fTitle, statusCol, textdatum_t::middle_left);
+  const int left = kMargin + 34 + canvas.textWidth(status) + 24;
+  if (left < kMargin + leftW - 120) {  // Profil nur, wenn daneben noch Platz ist
     String prof = TR("Profil ", "Profile ", "Profil ", "Perfil ", "Profilo ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
     if (snap.profileDefault) prof += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
     font(fText);
@@ -1112,7 +1121,10 @@ void drawMain() {
   const bool withCurve = curveVisible();
   const int cx = kMargin + leftW / 2;
   const int baseline = withCurve ? kContentTop + 250 : (portrait ? kContentTop + 330 : 430);
-  if (bigShowsWeight) {
+  if (bigShowsWeight && snap.scaleDoseMode && snap.scaleTarePending) {
+    // Waage hat die Dosier-Tara noch nicht ausgeführt: alter Wert wäre irreführend
+    text(TR("tariere …", "taring …", "tarage …", "tarando …", "taratura …"), cx, baseline - 60, fTitle, C.accent, textdatum_t::middle_center);
+  } else if (bigShowsWeight) {
     char num[16];
     snprintf(num, sizeof(num), "%.1f", snap.scaleWeight);
     drawBigNumber(num, "g", cx, baseline, leftW, snap.timerRunning ? C.run : C.accent, withCurve);
@@ -2478,9 +2490,9 @@ void drawShotDetail() {
   buttonBar(b, 3);
 }
 
-/// Kurze Meldung über der Button-Leiste.
+/// Kurze Meldung über der Button-Leiste (auf der Hauptseite steht sie in der Statuszeile).
 void drawToast() {
-  if (toastText.isEmpty() || millis() >= toastUntil) return;
+  if (toastText.isEmpty() || millis() >= toastUntil || screen == Screen::Main) return;
   font(fBold);
   const String t = fit(toastText, scrW - 2 * kMargin - 48);
   const int w = canvas.textWidth(t) + 48, h = 60;
@@ -2520,8 +2532,11 @@ void handleAct(const Zone& z) {
       break;
     case Act::PortafilterTare: {
       float g = NAN;
-      if (!app().cmdTarePortafilter(&g)) break;
-      if (isnan(g)) {
+      bool waiting = false;
+      if (!app().cmdTarePortafilter(&g, &waiting)) break;
+      if (waiting) {
+        toast(TR("Tariere, sobald die Waage ruhig liegt …", "Taring once the scale is steady …", "Tare dès que la balance est stable …", "Tarando cuando la báscula esté quieta …", "Taro appena la bilancia è ferma …"));
+      } else if (isnan(g)) {
         toast(TR("Tariert – jetzt mahlen", "Tared – grind now", "Taré – moudre maintenant", "Tarado – ahora a moler", "Tarato – ora macina"));
       } else {
         char buf[64];
@@ -2809,6 +2824,15 @@ void loop() {
     sdMessage = nullptr;
   }
   {
+    // Hinweise der Waage (nicht tariert, Siebträger gespeichert …)
+    static uint32_t lastNotice = scale::noticeSeq();
+    const uint32_t n = scale::noticeSeq();
+    if (n != lastNotice) {
+      lastNotice = n;
+      toast(scale::notice());
+    }
+  }
+  {
     // Rückmeldungen der Maschine (Rückspülen, Token, Befehle) kurz einblenden
     static String lastMachineResult;
     static bool first = true;
@@ -2857,9 +2881,15 @@ void loop() {
 }
 
 void showUpdateProgress(int percent, const char* title) {
+  // Ein Bild dauert ~330 ms. Währenddessen stauen sich die WLAN-Pakete des Uploads im
+  // ESP-Hosted-Treiber, bis ihm der Speicher ausgeht (Absturz) -> selten zeichnen.
   static int lastPercent = -2;
+  static uint32_t lastMs = 0;
   if (percent == lastPercent && percent >= 0 && percent < 100) return;
+  const bool edge = percent <= 0 || percent >= 100 || lastPercent < 0;
+  if (!edge && millis() - lastMs < 1500) return;
   lastPercent = percent;
+  lastMs = millis();
   wake();
 
   beginFrame();

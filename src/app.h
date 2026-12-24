@@ -96,6 +96,7 @@ struct StatusSnapshot {
   float scaleFlow = 0.0f;         ///< g/s
   int scaleBattery = -1;
   bool scaleDoseMode = false;     ///< Dosier-Tara aktiv (Gewicht = Kaffeemehl)
+  bool scaleTarePending = false;  ///< Dosier-Tara angefordert, Waage hat noch nicht tariert
   float doseG = NAN;              ///< zuletzt gewogene Dosis (für den nächsten Bezug)
 
   // Kaffeemaschine (optional, Bluetooth)
@@ -210,7 +211,8 @@ class App {
   /// Leerer Siebträger liegt auf der Waage: auf 0 tarieren und die Dosier-Anzeige
   /// starten (die Mühle tariert danach nicht noch einmal). false = keine Waage.
   /// storedG: dabei übernommenes Siebträgergewicht (NAN = keins)
-  bool cmdTarePortafilter(float* storedG = nullptr);
+  /// waiting: Tara wartet noch auf ruhiges Gewicht (Ergebnis kommt als scale::notice()).
+  bool cmdTarePortafilter(float* storedG = nullptr, bool* waiting = nullptr);
   /// Übernimmt Einstellungen sofort; gespeichert wird erst, wenn sie
   /// cfg::kSettingsSaveDelayMs lang unverändert bleiben (schont den Flash).
   void cmdApplySettings(DetectorSettings s);
@@ -279,6 +281,7 @@ class App {
   /// Klangbilder je Art (Pumpe, Mühle, Störgeräusch, Ruhe) eines Trainingssatzes.
   static void countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]);
   bool grinderWasOn_ = false;
+  uint32_t grinderOffMs_ = 0;   ///< letzter Stopp der Mühle (0 = noch nie)
   bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis
   uint32_t doseAtMs_ = 0;       ///< Zeitpunkt der Dosis
