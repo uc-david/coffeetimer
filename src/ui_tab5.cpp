@@ -38,6 +38,7 @@
 #include "battery.h"
 #include "datetime.h"
 #include "fonts_tab5.h"
+#include "i18n.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
@@ -169,10 +170,11 @@ enum class Act : uint8_t {
   LearnPump, LearnGrinder, LearnNoise,
   ResetAll, ResetTimer, ResetTare, ResetScale,
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
-  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme,
+  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme, PortafilterTare,
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
   SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
+  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload,
   WifiScan, WifiPick, WifiOther, WifiAp,
   // Bildschirmtastatur
   Key, KbShift, KbSymbols, KbBackspace, KbShowPw, KbOk, KbCancel,
@@ -199,7 +201,7 @@ void addZone(int x, int y, int w, int h, Act act, int arg = 0) {
 // ---------------------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------------------
-enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu, Keyboard, Wifi, TextView };
+enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu, Keyboard, Wifi, TextView, ShotList, ShotDetail };
 Screen screen = Screen::Main;
 
 /// Große Anzeige: automatisch (beim Mahlen Gewicht, sonst Timer) oder per
@@ -248,14 +250,24 @@ bool confirmTap(Act a, int arg) {
 Preferences uiPrefs;
 uint8_t rotation = 3;  ///< 3 = quer (Standard), 1 = quer gedreht, 0/2 = hochkant
 
+/// Name des Farbschemas (übersetzt; kThemes[].name ist nur die deutsche Vorlage).
+const char* themeName(uint8_t t) {
+  switch (t) {
+    case 1:  return TR("Nacht", "Night", "Nuit", "Noche", "Notte");
+    case 2:  return TR("Hell", "Light", "Clair", "Claro", "Chiaro");
+    case 3:  return TR("Kontrast", "Contrast", "Contraste", "Contraste", "Contrasto");
+    default: return "Espresso";
+  }
+}
+
 /// Reihenfolge beim Umschalten der Ausrichtung im Menü.
 constexpr uint8_t kRotationOrder[] = {3, 1, 0, 2};
 const char* rotationLabel(uint8_t r) {
   switch (r) {
-    case 1:  return "Quer, gedreht";
-    case 0:  return "Hochkant";
-    case 2:  return "Hochkant, gedreht";
-    default: return "Quer";
+    case 1:  return TR("Quer, gedreht", "Landscape, rotated", "Paysage, retourné", "Horizontal, girado", "Orizzontale, ruotato");
+    case 0:  return TR("Hochkant", "Portrait", "Portrait", "Vertical", "Verticale");
+    case 2:  return TR("Hochkant, gedreht", "Portrait, rotated", "Portrait, retourné", "Vertical, girado", "Verticale, ruotato");
+    default: return TR("Quer", "Landscape", "Paysage", "Horizontal", "Orizzontale");
   }
 }
 
@@ -351,8 +363,8 @@ SetGroup tabGroup(Tab t) {
 }
 
 const char* tabLabel(Tab t) {
-  if (t == Tab::Overview) return "Übersicht";
-  if (t == Tab::Profiles) return "Profile";
+  if (t == Tab::Overview) return TR("Übersicht", "Overview", "Aperçu", "Resumen", "Panoramica");
+  if (t == Tab::Profiles) return TR("Profile", "Profiles", "Profils", "Perfiles", "Profili");
   return groupLabel(tabGroup(t));
 }
 
@@ -505,7 +517,7 @@ void updatePendingToggles() {
     const bool done = st >= 0 && (st > 0) == p.target;
     const bool expired = millis() - p.since > kToggleTimeoutMs;
     if (done || expired) {
-      if (!done) toast(String(itemLabelLong(p.item)) + ": keine Rückmeldung – nicht umgeschaltet");
+      if (!done) toast(String(itemLabelLong(p.item)) + TR(": keine Rückmeldung – nicht umgeschaltet", ": no response – not switched", " : pas de réponse – non commuté", ": sin respuesta – no se cambió", ": nessuna risposta – non commutato"));
       pendingToggles[i] = pendingToggles[--pendingToggleCount];
     } else {
       ++i;
@@ -618,7 +630,7 @@ void drawHeader() {
     col = C.warn;
     level = 2;
   } else {
-    netTxt = "WLAN …";
+    netTxt = TR("WLAN …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …");
   }
   if (!portrait) {  // hochkant fehlt der Platz, die IP steht in der Übersicht
     text(netTxt, right, cy, fBold, col, textdatum_t::middle_right);
@@ -629,10 +641,10 @@ void drawHeader() {
   right -= 30 + 24;
   // Bluetooth-Geräte
   if (snap.machineEnabled) {
-    right = chip(right, cy, "Maschine", snap.machineConnected ? C.ok : C.faint) - 12;
+    right = chip(right, cy, TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"), snap.machineConnected ? C.ok : C.faint) - 12;
   }
   if (snap.scaleEnabled) {
-    right = chip(right, cy, "Waage", snap.scaleConnected ? C.ok : C.faint) - 12;
+    right = chip(right, cy, TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), snap.scaleConnected ? C.ok : C.faint) - 12;
   }
 }
 
@@ -680,22 +692,20 @@ void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int 
 
 void statusLine(const char*& txt, uint16_t& col) {
   if (!snap.lastSaveOk) {
-    txt = "Speichern fehlgeschlagen!";
+    txt = TR("Speichern fehlgeschlagen!", "Saving failed!", "Échec de l’enregistrement !", "¡Error al guardar!", "Salvataggio non riuscito!");
     col = C.err;
   } else if (snap.pumpRunning) {
-    txt = snap.shotFromMachine && snap.machine.backflush ? "Rückspülen" : "Pumpe läuft";
+    txt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     col = C.run;
   } else if (snap.grinderOn) {
     static char grindTxt[GrinderProfile::kNameLen + 8];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
-    snprintf(grindTxt, sizeof(grindTxt), "%s läuft", named ? snap.grinderNames[snap.grinderActive] : "Mühle");
+    snprintf(grindTxt, sizeof(grindTxt), TR("%s läuft", "%s running", "%s en marche", "%s en marcha", "%s in funzione"), named ? snap.grinderNames[snap.grinderActive] : TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino"));
     txt = grindTxt;
     col = C.accent;
-  } else if (snap.detector.rejected) {
-    txt = "Störgeräusch – ignoriert";
-    col = C.muted;
+  // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
   } else {
-    txt = "Bereit";
+    txt = TR("Bereit", "Ready", "Prêt", "Listo", "Pronto");
     col = C.ok;
   }
 }
@@ -706,35 +716,43 @@ int cardMachine(int x, int y, int w) {
   if (!snap.machineConnected) {
     constexpr int h = 76;
     card(x, y, w, h);
-    text("Maschine", x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
+    text(TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"), x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
     font(fText);
     text(fit(machine::stateText(), w - 180), x + w - 20, y + h / 2, fText, C.faint, textdatum_t::middle_right);
     return h;
   }
   constexpr int h = 196;
   card(x, y, w, h);
-  const String title = String(m.model[0] ? m.model : "Maschine");
-  text(fit(title, w - 200), x + 20, y + 30, fBold, C.text, textdatum_t::middle_left);
-  text(machine::modeText(m.mode), x + w - 20, y + 30, fBold, m.mode == machine::Mode::On ? C.ok : C.muted,
-       textdatum_t::middle_right);
+  // Ein/Aus (Standby) direkt hier umschalten – wie der Schalter im Menü
+  const PendingToggle* pend = pendingToggle(SetItem::MachinePower);
+  const int sx = x + w - 20 - 96;
+  toggleSwitch(sx, y + 10, pend ? pend->target : toggleState(SetItem::MachinePower), pend != nullptr);
+  const char* modeTxt = pend ? TR("schaltet …", "switching …", "commutation …", "cambiando …", "commutazione …") : m.brewing ? (m.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Bezug", "Shot", "Extraction", "Extracción", "Erogazione")) : machine::modeText(m.mode);
+  const uint16_t modeCol = pend ? C.accent : m.mode == machine::Mode::On ? C.ok : C.muted;
+  text(modeTxt, sx - 16, y + 36, fBold, modeCol, textdatum_t::middle_right);
+  font(fBold);
+  const int modeLeft = sx - 16 - canvas.textWidth(modeTxt);
+  addZone(modeLeft - 12, y, x + w - modeLeft + 12, 72, Act::ItemToggle, static_cast<int>(SetItem::MachinePower));
+  const String title = String(m.model[0] ? m.model : TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"));
+  text(fit(title, modeLeft - 16 - (x + 20)), x + 20, y + 36, fBold, C.text, textdatum_t::middle_left);
   // Kaffee- und Dampftemperatur nebeneinander
   const int colW = (w - 40) / 2;
   auto temp = [&](int cx, const char* label, const String& value, bool off) {
     text(label, cx, y + 68, fSmall, C.muted, textdatum_t::middle_left);
     if (off) {
-      text("aus", cx, y + 140, fTitle, C.faint, textdatum_t::baseline_left);
+      text(TR("aus", "off", "arrêt", "apagado", "spento"), cx, y + 140, fTitle, C.faint, textdatum_t::baseline_left);
       return;
     }
     text(value, cx, y + 140, fValue, C.text, textdatum_t::baseline_left);
     font(fValue);
     text("°C", cx + canvas.textWidth(value) + 6, y + 140, fBold, C.muted, textdatum_t::baseline_left);
   };
-  temp(x + 20, "Kaffee", formatTemp(m.coffeeTemp), false);
-  temp(x + 20 + colW, "Dampf", formatTemp(m.steamTemp), m.steamEnabled == 0);
+  temp(x + 20, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"), formatTemp(m.coffeeTemp), false);
+  temp(x + 20 + colW, TR("Dampf", "Steam", "Vapeur", "Vapor", "Vapore"), formatTemp(m.steamTemp), m.steamEnabled == 0);
   if (m.waterOk == 0) {
-    text("Wassertank leer!", x + 20, y + h - 22, fBold, C.err, textdatum_t::middle_left);
+    text(TR("Wassertank leer!", "Water tank empty!", "Réservoir d’eau vide !", "¡Depósito de agua vacío!", "Serbatoio acqua vuoto!"), x + 20, y + h - 22, fBold, C.err, textdatum_t::middle_left);
   } else {
-    text(snap.shotFromMachine ? "Timer folgt der Maschine" : "Timer: Mikrofon / Vibration", x + 20, y + h - 22,
+    text(snap.shotFromMachine ? TR("Timer folgt der Maschine", "Timer follows the machine", "Le minuteur suit la machine", "El temporizador sigue a la máquina", "Il timer segue la macchina") : TR("Timer: Mikrofon / Vibration", "Timer: microphone / vibration", "Minuteur : micro / vibration", "Temporizador: micrófono / vibración", "Timer: microfono / vibrazione"), x + 20, y + h - 22,
          fSmall, C.faint, textdatum_t::middle_left);
   }
   return h;
@@ -745,16 +763,18 @@ int cardScale(int x, int y, int w) {
   if (isnan(snap.scaleWeight)) {
     constexpr int h = 76;
     card(x, y, w, h);
-    text("Waage", x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
+    text(TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), x + 20, y + h / 2, fBold, C.muted, textdatum_t::middle_left);
     text(fit(snap.scaleState, w - 140), x + w - 20, y + h / 2, fText, C.faint, textdatum_t::middle_right);
     return h;
   }
+  // Leerer Siebträger liegt auf (±5 g vom gespeicherten Gewicht): vor dem Mahlen tarieren
+  const bool pfOn = !snap.timerRunning && scale::portafilterOnScale(5.0f);
   constexpr int h = 132;
-  card(x, y, w, h);
-  text(bigShowsWeight ? "Bezugszeit" : snap.scaleDoseMode ? "Kaffeemehl" : "Waage", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
+  card(x, y, w, pfOn ? h + 80 : h);
+  text(bigShowsWeight ? TR("Bezugszeit", "Shot time", "Durée d’extraction", "Tiempo de extracción", "Tempo di erogazione") : snap.scaleDoseMode ? TR("Kaffeemehl", "Ground coffee", "Mouture", "Café molido", "Macinato") : TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.scaleBattery >= 0) {
     char b[24];
-    snprintf(b, sizeof(b), "Akku %d %%", snap.scaleBattery);
+    snprintf(b, sizeof(b), TR("Akku %d %%", "Battery %d %%", "Batterie %d %%", "Batería %d %%", "Batteria %d %%"), snap.scaleBattery);
     text(b, x + w - 20, y + 30, fSmall, C.faint, textdatum_t::middle_right);
   }
   char buf[24];
@@ -774,8 +794,14 @@ int cardScale(int x, int y, int w) {
     snprintf(buf, sizeof(buf), "%.1f g/s", snap.scaleFlow);
     text(buf, x + w - 20, y + h - 24, fTitle, C.run, textdatum_t::baseline_right);
   } else if (!isnan(snap.doseG) && !snap.scaleDoseMode) {
-    snprintf(buf, sizeof(buf), "Dosis %.1f g", snap.doseG);
+    snprintf(buf, sizeof(buf), TR("Dosis %.1f g", "Dose %.1f g", "Dose %.1f g", "Dosis %.1f g", "Dose %.1f g"), snap.doseG);
     text(buf, x + w - 20, y + h - 24, fText, C.muted, textdatum_t::baseline_right);
+  }
+  if (pfOn) {
+    button(x + 16, y + h, w - 32, 64,
+           TR("SIEBTRÄGER TARIEREN", "TARE PORTAFILTER", "TARER PORTE-FILTRE", "TARAR PORTAFILTRO", "TARA PORTAFILTRO"),
+           C.accent, C.dark, Act::PortafilterTare);
+    return h + 80;
   }
   return h;
 }
@@ -790,23 +816,23 @@ int cardMeters(int x, int y, int w) {
   const bool useMic = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Vib) || !snap.vibAvailable;
   const bool useVib = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Mic) && snap.vibAvailable;
   if (useMic) {
-    meters[count++] = {"Pegel", sc.levelRatio, st.levelThreshold, sc.levelRatio >= st.levelThreshold};
+    meters[count++] = {TR("Pegel", "Level", "Niveau", "Nivel", "Livello"), sc.levelRatio, st.levelThreshold, sc.levelRatio >= st.levelThreshold};
     // Schwankung 0..6 dB: gut, solange unter der gelernten Grenze (wie auf der Webseite)
     const float steadyTh = snap.profileSteadyTh > 0.0f ? snap.profileSteadyTh : 3.0f;
     const float steady = fminf(sc.steadiness, 6.0f);
-    meters[count++] = {"Gleichm.", steady / 6.0f, steadyTh / 6.0f, sc.steadiness <= steadyTh};
+    meters[count++] = {TR("Gleichm.", "Steadiness", "Régularité", "Estabilidad", "Costanza"), steady / 6.0f, steadyTh / 6.0f, sc.steadiness <= steadyTh};
     if (sc.clsActive && sc.clsPumpKnown) {
-      meters[count++] = {"KI Pumpe", sc.clsPump, cfg::kClsMinProb, sc.clsPump >= cfg::kClsMinProb};
+      meters[count++] = {TR("KI Pumpe", "AI pump", "IA pompe", "IA bomba", "IA pompa"), sc.clsPump, cfg::kClsMinProb, sc.clsPump >= cfg::kClsMinProb};
     }
   }
   if (useVib) {
     const float over = snap.vibLevelDb - snap.vibBaselineDb;
     const float v = over / (2.0f * snap.vibThresholdDb);
-    meters[count++] = {"Vibration", v, 0.5f, v >= 0.5f};
+    meters[count++] = {TR("Vibration", "Vibration", "Vibration", "Vibración", "Vibrazione"), v, 0.5f, v >= 0.5f};
   }
   const int h = 56 + count * 44;
   card(x, y, w, h);
-  text("Erkennung", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
+  text(TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento"), x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   int yy = y + 76;
   for (int i = 0; i < count; ++i, yy += 44) {
     text(meters[i].label, x + 20, yy, fText, C.text, textdatum_t::middle_left);
@@ -819,9 +845,13 @@ int cardMeters(int x, int y, int w) {
 void cardHistory(int x, int y, int w, int h) {
   if (h < 90) return;
   card(x, y, w, h);
-  text("Letzte Bezüge", x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
+  if (shotlog::available()) {  // antippen: alle Bezüge von der SD-Karte
+    addZone(x, y, w, h, Act::SdShots);
+    text(TR("alle »", "all »", "toutes »", "todas »", "tutte »"), x + w - 20, y + 30, fText, C.accent, textdatum_t::middle_right);
+  }
+  text(TR("Letzte Bezüge", "Recent shots", "Dernières extractions", "Últimas extracciones", "Ultime erogazioni"), x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.historyCount == 0) {
-    text("noch keine", x + 20, y + 76, fText, C.faint, textdatum_t::middle_left);
+    text(TR("noch keine", "none yet", "aucune pour l’instant", "ninguna todavía", "ancora nessuna"), x + 20, y + 76, fText, C.faint, textdatum_t::middle_left);
     return;
   }
   constexpr int rowH = 42;
@@ -891,8 +921,8 @@ void saveShot() {
   if (snap.historyCount == histMarkCount && r.durationMs == histMark.durationMs && r.endEpoch == histMark.endEpoch) {
     return;  // kein neuer Eintrag
   }
-  if (shotlog::save(r, shotInfo, curve, curveN)) sdMessage = "Bezug auf der SD-Karte gespeichert";
-  else if (shotlog::available()) sdMessage = "SD-Karte: Speichern fehlgeschlagen";
+  if (shotlog::save(r, shotInfo, curve, curveN)) sdMessage = TR("Bezug auf der SD-Karte gespeichert", "Shot saved to the SD card", "Extraction enregistrée sur la carte SD", "Extracción guardada en la tarjeta SD", "Erogazione salvata sulla scheda SD");
+  else if (shotlog::available()) sdMessage = TR("SD-Karte: Speichern fehlgeschlagen", "SD card: saving failed", "Carte SD : échec de l’enregistrement", "Tarjeta SD: error al guardar", "Scheda SD: salvataggio non riuscito");
 }
 
 /// Beim Bezugsstart: Angaben festhalten, die sich danach ändern können.
@@ -978,10 +1008,11 @@ bool curveVisible() {
 /// Rundet auf das nächste Vielfache von step auf (mindestens minimum).
 float niceMax(float v, float step, float minimum) { return std::max(minimum, ceilf(v / step) * step); }
 
-void cardCurve(int x, int y, int w, int h) {
+/// Brühkurve in einer Karte: Gewicht (links) und Durchfluss (rechts) über der Bezugszeit.
+void drawCurve(int x, int y, int w, int h, const CurvePoint* curve, size_t curveN) {
   card(x, y, w, h);
   const CurvePoint* last = curveN ? &curve[curveN - 1] : nullptr;
-  text("Brühkurve", x + 20, y + 28, fBold, C.muted, textdatum_t::middle_left);
+  text(TR("Brühkurve", "Brew curve", "Courbe d’extraction", "Curva de extracción", "Curva di erogazione"), x + 20, y + 28, fBold, C.muted, textdatum_t::middle_left);
   // Legende mit aktuellen Werten (rechts nach links)
   char buf[32];
   int right = x + w - 20;
@@ -1048,6 +1079,8 @@ void cardCurve(int x, int y, int w, int h) {
   }
 }
 
+void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, curve, curveN); }
+
 void drawMain() {
   // --- Status und Profil -------------------------------------------------------------
   const char* statusTxt;
@@ -1059,8 +1092,8 @@ void drawMain() {
   {
     font(fTitle);
     const int left = kMargin + 34 + canvas.textWidth(statusTxt) + 24;
-    String prof = "Profil " + String(snap.activeSlot + 1) + ": " + snap.profileName;
-    if (snap.profileDefault) prof += " (Standard)";
+    String prof = TR("Profil ", "Profile ", "Profil ", "Perfil ", "Profilo ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
+    if (snap.profileDefault) prof += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
     font(fText);
     text(fit(prof, kMargin + leftW - left), kMargin + leftW, sy, fText, C.muted, textdatum_t::middle_right);
   }
@@ -1096,15 +1129,15 @@ void drawMain() {
     below += h + 16;
   } else {
     if (weightKnown) {
-      text(bigShowsWeight ? "Antippen: Bezugszeit" : "Antippen: Gewicht", cx, baseline + 40, fSmall, C.faint,
+      text(bigShowsWeight ? TR("Antippen: Bezugszeit", "Tap: shot time", "Toucher : durée", "Tocar: tiempo", "Tocca: tempo") : TR("Antippen: Gewicht", "Tap: weight", "Toucher : poids", "Tocar: peso", "Tocca: peso"), cx, baseline + 40, fSmall, C.faint,
            textdatum_t::middle_center);
     }
     // Hinweis beim Mahlen bzw. (ohne Waage) der letzte Bezug
     char buf[48] = "";
     if (bigShowsWeight && snap.scaleDoseMode) {
-      snprintf(buf, sizeof(buf), "Kaffee gemahlen");
+      snprintf(buf, sizeof(buf), TR("Kaffee gemahlen", "Coffee ground", "Café moulu", "Café molido", "Caffè macinato"));
     } else if (!snap.scaleEnabled && snap.historyCount > 0 && !snap.timerRunning) {
-      snprintf(buf, sizeof(buf), "Letzter Bezug %s s", formatSeconds(snap.history[0].durationMs).c_str());
+      snprintf(buf, sizeof(buf), TR("Letzter Bezug %s s", "Last shot %s s", "Dernière extraction %s s", "Última extracción %s s", "Ultima erogazione %s s"), formatSeconds(snap.history[0].durationMs).c_str());
     }
     if (buf[0]) text(buf, cx, baseline + 100, fTitle, C.muted, textdatum_t::middle_center);
     below = baseline + 140;
@@ -1120,7 +1153,7 @@ void drawMain() {
 
   const BarButton b[] = {{"TEACH", C.accent, C.dark, Act::Teach},
                          {"RESET", C.raised, C.text, Act::Reset},
-                         {"MENÜ", C.raised, C.text, Act::Menu}};
+                         {TR("MENÜ", "MENU", "MENU", "MENÚ", "MENU"), C.raised, C.text, Act::Menu}};
   buttonBar(b, 3);
 }
 
@@ -1142,7 +1175,7 @@ void tile(int x, int y, int w, int h, const char* title, const char* sub, uint16
 }
 
 void drawTeachSelect() {
-  text("Was soll gelernt werden?", kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  text(TR("Was soll gelernt werden?", "What should be learned?", "Que faut-il apprendre ?", "¿Qué se debe aprender?", "Cosa imparare?"), kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   const int y = kContentTop + 70;
   const int avail = barY - 24 - y - 50;
   constexpr int gap = 20;
@@ -1155,26 +1188,26 @@ void drawTeachSelect() {
   };
   int tx, ty;
   pos(0, tx, ty);
-  tile(tx, ty, w, h, "PUMPE", "Ruhe + ein Bezug", C.accent, C.dark, Act::LearnPump, iconCup);
+  tile(tx, ty, w, h, TR("PUMPE", "PUMP", "POMPE", "BOMBA", "POMPA"), TR("Ruhe + ein Bezug", "silence + one shot", "silence + une extraction", "silencio + una extracción", "silenzio + un’erogazione"), C.accent, C.dark, Act::LearnPump, iconCup);
   pos(1, tx, ty);
-  tile(tx, ty, w, h, "MÜHLE", "mahlen lassen", C.raised, C.text, Act::LearnGrinder, iconGrinder);
+  tile(tx, ty, w, h, TR("MÜHLE", "GRINDER", "MOULIN", "MOLINO", "MACININO"), TR("mahlen lassen", "let it grind", "laisser moudre", "dejar moler", "lascia macinare"), C.raised, C.text, Act::LearnGrinder, iconGrinder);
   pos(2, tx, ty);
-  tile(tx, ty, w, h, "STÖRGERÄUSCH", "z. B. Milchaufschäumer", C.raised, C.text,
+  tile(tx, ty, w, h, TR("STÖRGERÄUSCH", "NOISE", "BRUIT", "RUIDO", "RUMORE"), TR("z. B. Milchaufschäumer", "e.g. milk frother", "p. ex. mousseur à lait", "p. ej. espumador de leche", "es. montalatte"), C.raised, C.text,
        Act::LearnNoise, [](int cx, int cy, int s, uint16_t c, uint16_t) { iconNoise(cx, cy, s, c); });
   font(fText);
-  text(fit("Jede Aufnahme misst zuerst 3 s Ruhe – die Reihenfolge ist egal.", scrW - 2 * kMargin), kMargin,
+  text(fit(TR("Jede Aufnahme misst zuerst 3 s Ruhe – die Reihenfolge ist egal.", "Every recording first measures 3 s of silence – the order does not matter.", "Chaque enregistrement mesure d’abord 3 s de silence – l’ordre n’a pas d’importance.", "Cada grabación mide primero 3 s de silencio; el orden da igual.", "Ogni registrazione misura prima 3 s di silenzio – l’ordine non conta."), scrW - 2 * kMargin), kMargin,
        barY - 40, fText, C.muted, textdatum_t::middle_left);
-  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back}};
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back}};
   buttonBar(b, 1);
 }
 
 void drawResetMenu() {
-  text("Was soll auf 0?", kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  text(TR("Was soll auf 0?", "What should be reset?", "Que remettre à 0 ?", "¿Qué poner a 0?", "Cosa azzerare?"), kMargin, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   const int y = kContentTop + 70;
   constexpr int gap = 20;
   const int fullW = scrW - 2 * kMargin;
   const int h1 = 200;
-  tile(kMargin, y, fullW, h1, "ALLES AUF 0", "Bezugszeit, Gewicht und Timer der Waage", C.accent, C.dark,
+  tile(kMargin, y, fullW, h1, TR("ALLES AUF 0", "RESET ALL", "TOUT À 0", "TODO A 0", "AZZERA TUTTO"), TR("Bezugszeit, Gewicht und Timer der Waage", "shot time, weight and scale timer", "durée, poids et minuteur de la balance", "tiempo, peso y temporizador de la báscula", "tempo, peso e timer della bilancia"), C.accent, C.dark,
        Act::ResetAll, nullptr);
   const int y2 = y + h1 + gap;
   const int avail = barY - 24 - y2;
@@ -1183,10 +1216,10 @@ void drawResetMenu() {
   const int h2 = portrait ? std::min(200, (avail - 2 * gap) / 3) : avail;
   auto px = [&](int i) { return portrait ? kMargin : kMargin + i * (w + gap); };
   auto py = [&](int i) { return portrait ? y2 + i * (h2 + gap) : y2; };
-  tile(px(0), py(0), w, h2, "BEZUGSZEIT", "nur hier am Display", C.raised, C.text, Act::ResetTimer, nullptr);
-  tile(px(1), py(1), w, h2, "GEWICHT", "Waage tarieren", C.raised, C.text, Act::ResetTare, nullptr);
-  tile(px(2), py(2), w, h2, "WAAGEN-ZEIT", "Timer der Waage", C.raised, C.text, Act::ResetScale, nullptr);
-  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back}};
+  tile(px(0), py(0), w, h2, TR("BEZUGSZEIT", "SHOT TIME", "DURÉE", "TIEMPO", "TEMPO"), TR("nur hier am Display", "only on this display", "seulement sur cet écran", "solo en esta pantalla", "solo su questo display"), C.raised, C.text, Act::ResetTimer, nullptr);
+  tile(px(1), py(1), w, h2, TR("GEWICHT", "WEIGHT", "POIDS", "PESO", "PESO"), TR("Waage tarieren", "tare the scale", "tarer la balance", "tarar la báscula", "tara la bilancia"), C.raised, C.text, Act::ResetTare, nullptr);
+  tile(px(2), py(2), w, h2, TR("WAAGEN-ZEIT", "SCALE TIME", "TEMPS BALANCE", "TIEMPO BÁSCULA", "TEMPO BILANCIA"), TR("Timer der Waage", "scale timer", "minuteur de la balance", "temporizador de la báscula", "timer della bilancia"), C.raised, C.text, Act::ResetScale, nullptr);
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back}};
   buttonBar(b, 1);
 }
 
@@ -1195,9 +1228,9 @@ void drawResetMenu() {
 // ---------------------------------------------------------------------------
 const char* teachTitle(TeachMode m) {
   switch (m) {
-    case TeachMode::Pump:    return "Teach: Pumpe";
-    case TeachMode::Noise:   return "Teach: Störgeräusch";
-    case TeachMode::Grinder: return "Teach: Mühle";
+    case TeachMode::Pump:    return TR("Teach: Pumpe", "Teach: pump", "Apprentissage : pompe", "Aprendizaje: bomba", "Apprendimento: pompa");
+    case TeachMode::Noise:   return TR("Teach: Störgeräusch", "Teach: noise", "Apprentissage : bruit", "Aprendizaje: ruido", "Apprendimento: rumore");
+    case TeachMode::Grinder: return TR("Teach: Mühle", "Teach: grinder", "Apprentissage : moulin", "Aprendizaje: molino", "Apprendimento: macinino");
   }
   return "Teach";
 }
@@ -1217,25 +1250,25 @@ void drawTeach() {
     const int oy = extra;  // Verschiebung der Elemente darunter
 
     // Fortschritt
-    text("Fortschritt", x, 372 + oy, fBold, C.muted, textdatum_t::middle_left);
+    text(TR("Fortschritt", "Progress", "Progression", "Progreso", "Avanzamento"), x, 372 + oy, fBold, C.muted, textdatum_t::middle_left);
     bar(x + 200, 360 + oy, w - 200, 24, snap.teachProgress, -1.0f, C.accent);
 
     // Mikrofonpegel -90..0 dBFS; Marke = Auslöseschwelle für "Pumpe läuft"
     const bool showBg = snap.teachPhase == TeachPhase::WaitPump || snap.teachPhase == TeachPhase::RecordPump;
     const float trigger = snap.teachBgDb + cfg::kTeachPumpTriggerDb;
     auto norm = [](float db) { return (db + 90.0f) / 90.0f; };
-    text("Pegel", x, 430 + oy, fBold, C.muted, textdatum_t::middle_left);
+    text(TR("Pegel", "Level", "Niveau", "Nivel", "Livello"), x, 430 + oy, fBold, C.muted, textdatum_t::middle_left);
     bar(x + 200, 416 + oy, w - 200, 28, norm(snap.teachLiveDb), showBg ? norm(trigger) : -1.0f,
         showBg && snap.teachLiveDb >= trigger ? C.ok : C.accent);
 
     char buf[80];
     if (snap.teachPhase == TeachPhase::RecordPump) {
-      snprintf(buf, sizeof(buf), "Aufnahme %.1f s   ·   Pegel %.1f dB", snap.teachRecordedMs / 1000.0f,
+      snprintf(buf, sizeof(buf), TR("Aufnahme %.1f s   ·   Pegel %.1f dB", "Recording %.1f s   ·   level %.1f dB", "Enregistrement %.1f s   ·   niveau %.1f dB", "Grabación %.1f s   ·   nivel %.1f dB", "Registrazione %.1f s   ·   livello %.1f dB"), snap.teachRecordedMs / 1000.0f,
                snap.teachLiveDb);
     } else if (showBg) {
-      snprintf(buf, sizeof(buf), "Pegel %.1f dB   ·   Hintergrund %.1f dB", snap.teachLiveDb, snap.teachBgDb);
+      snprintf(buf, sizeof(buf), TR("Pegel %.1f dB   ·   Hintergrund %.1f dB", "Level %.1f dB   ·   background %.1f dB", "Niveau %.1f dB   ·   fond %.1f dB", "Nivel %.1f dB   ·   fondo %.1f dB", "Livello %.1f dB   ·   fondo %.1f dB"), snap.teachLiveDb, snap.teachBgDb);
     } else {
-      snprintf(buf, sizeof(buf), "Pegel %.1f dB", snap.teachLiveDb);
+      snprintf(buf, sizeof(buf), TR("Pegel %.1f dB", "Level %.1f dB", "Niveau %.1f dB", "Nivel %.1f dB", "Livello %.1f dB"), snap.teachLiveDb);
     }
     font(fText);
     text(fit(buf, w - 200), x + 200, 486 + oy, fText, C.muted, textdatum_t::middle_left);
@@ -1245,9 +1278,9 @@ void drawTeach() {
     const char* title;
     uint16_t col;
     switch (r.quality) {
-      case TeachQuality::Ok:      title = "Aufnahme OK";             col = C.ok;   break;
-      case TeachQuality::Warning: title = "OK mit Einschränkungen"; col = C.warn; break;
-      default:                    title = "Nicht verwendbar";        col = C.err;  break;
+      case TeachQuality::Ok:      title = TR("Aufnahme OK", "Recording OK", "Enregistrement OK", "Grabación correcta", "Registrazione OK");             col = C.ok;   break;
+      case TeachQuality::Warning: title = TR("OK mit Einschränkungen", "OK with limitations", "OK avec réserves", "Correcta con limitaciones", "OK con limitazioni"); col = C.warn; break;
+      default:                    title = TR("Nicht verwendbar", "Not usable", "Inutilisable", "No utilizable", "Non utilizzabile");        col = C.err;  break;
     }
     const int by = kContentTop + 8;
     canvas.fillSmoothRoundRect(x, by, w, 72, kRadius, col);
@@ -1268,15 +1301,13 @@ void drawTeach() {
     }
     // Messwerte (auf der Webseite unter "Messwerte")
     char det[256];
-    int len = snprintf(det, sizeof(det), "Hörbar %.1f s  ·  Abstand %.1f dB  ·  Hintergrund ±%.1f dB  ·  "
-                       "Übersteuerung %.2f %%  ·  %u Klangbilder für die KI",
+    int len = snprintf(det, sizeof(det), TR("Hörbar %.1f s  ·  Abstand %.1f dB  ·  Hintergrund ±%.1f dB  ·  Übersteuerung %.2f %%  ·  %u Klangbilder für die KI", "Audible %.1f s  ·  margin %.1f dB  ·  background ±%.1f dB  ·  clipping %.2f %%  ·  %u sound frames for the AI", "Audible %.1f s  ·  écart %.1f dB  ·  fond ±%.1f dB  ·  saturation %.2f %%  ·  %u empreintes pour l’IA", "Audible %.1f s  ·  margen %.1f dB  ·  fondo ±%.1f dB  ·  saturación %.2f %%  ·  %u muestras para la IA", "Udibile %.1f s  ·  margine %.1f dB  ·  fondo ±%.1f dB  ·  saturazione %.2f %%  ·  %u campioni per l’IA"),
                        r.activeSeconds, r.snrDb, r.bgStdDb, r.clipRatio * 100.0f, (unsigned)r.trainFrames);
     if (r.clsReady && len < (int)sizeof(det)) {
-      len += snprintf(det + len, sizeof(det) - len, "  ·  bisher als Pumpe erkannt %.0f %%", r.clsAsPump * 100.0f);
+      len += snprintf(det + len, sizeof(det) - len, TR("  ·  bisher als Pumpe erkannt %.0f %%", "  ·  recognised as pump so far %.0f %%", "  ·  reconnu comme pompe jusqu’ici %.0f %%", "  ·  reconocido como bomba hasta ahora %.0f %%", "  ·  riconosciuto come pompa finora %.0f %%"), r.clsAsPump * 100.0f);
     }
     if (snap.teachMode == TeachMode::Pump && len < (int)sizeof(det)) {
-      snprintf(det + len, sizeof(det) - len, "  ·  längste Pause %.1f s  ·  Schwankung ±%.1f dB (Grenze %.1f)  ·  "
-               "Ausschaltverz. %u ms", r.longestPauseMs / 1000.0f, r.pumpSteadiness,
+      snprintf(det + len, sizeof(det) - len, TR("  ·  längste Pause %.1f s  ·  Schwankung ±%.1f dB (Grenze %.1f)  ·  Ausschaltverz. %u ms", "  ·  longest pause %.1f s  ·  fluctuation ±%.1f dB (limit %.1f)  ·  off delay %u ms", "  ·  pause la plus longue %.1f s  ·  variation ±%.1f dB (limite %.1f)  ·  délai d’arrêt %u ms", "  ·  pausa más larga %.1f s  ·  variación ±%.1f dB (límite %.1f)  ·  retardo de apagado %u ms", "  ·  pausa più lunga %.1f s  ·  oscillazione ±%.1f dB (limite %.1f)  ·  ritardo spegn. %u ms"), r.longestPauseMs / 1000.0f, r.pumpSteadiness,
                r.profile.steadyThreshold, (unsigned)r.suggestedOffDelayMs);
     }
     if (y < maxY - 28) {
@@ -1294,17 +1325,17 @@ void drawTeach() {
   const bool learned = snap.profileValid && !snap.profileDefault;
   BarButton b[4];
   int n = 0;
-  if (snap.teachPhase == TeachPhase::RecordPump) b[n++] = {"FERTIG", C.ok, C.dark, Act::TeachFinish};
+  if (snap.teachPhase == TeachPhase::RecordPump) b[n++] = {TR("FERTIG", "DONE", "TERMINÉ", "LISTO", "FATTO"), C.ok, C.dark, Act::TeachFinish};
   if (usable && !(grinderMode && snap.grinderCount >= cfg::kMaxGrinders)) {
-    const char* label = pumpMode && learned                   ? "ERSETZEN"
-                        : grinderMode && snap.grinderCount > 0 ? "NEUE MÜHLE"
-                                                                : "SPEICHERN";
+    const char* label = pumpMode && learned                   ? TR("ERSETZEN", "REPLACE", "REMPLACER", "SUSTITUIR", "SOSTITUISCI")
+                        : grinderMode && snap.grinderCount > 0 ? TR("NEUE MÜHLE", "NEW GRINDER", "NOUVEAU MOULIN", "NUEVO MOLINO", "NUOVO MACININO")
+                                                                : TR("SPEICHERN", "SAVE", "ENREGISTRER", "GUARDAR", "SALVA");
     b[n++] = {label, C.ok, C.dark, Act::TeachSave};
   }
   const bool canAdd = usable && (pumpMode ? learned : grinderMode ? snap.grinderCount > 0 : snap.noiseCount > 0);
-  if (canAdd) b[n++] = {"ERGÄNZEN", C.accent, C.dark, Act::TeachAdd};
-  if (done && !canAdd) b[n++] = {"WIEDERHOLEN", C.raised, C.text, Act::TeachRetry};
-  b[n++] = {done ? "VERWERFEN" : "ABBRECHEN", C.err, C.text, Act::TeachCancel};
+  if (canAdd) b[n++] = {TR("ERGÄNZEN", "ADD", "AJOUTER", "AÑADIR", "AGGIUNGI"), C.accent, C.dark, Act::TeachAdd};
+  if (done && !canAdd) b[n++] = {TR("WIEDERHOLEN", "REPEAT", "RECOMMENCER", "REPETIR", "RIPETI"), C.raised, C.text, Act::TeachRetry};
+  b[n++] = {done ? TR("VERWERFEN", "DISCARD", "REJETER", "DESCARTAR", "SCARTA") : TR("ABBRECHEN", "CANCEL", "ANNULER", "CANCELAR", "ANNULLA"), C.err, C.text, Act::TeachCancel};
   buttonBar(b, n);
 }
 
@@ -1345,10 +1376,10 @@ void drawTabs() {
     addZone(x, y, w, h, Act::Tab, i);
   }
   if (portrait) {
-    const BarButton b[] = {{"ZURÜCK", C.accent, C.dark, Act::Back}};
+    const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.accent, C.dark, Act::Back}};
     buttonBar(b, 1);
   } else {
-    button(kMargin, scrH - 16 - kBarH, kSideW, kBarH, "ZURÜCK", C.accent, C.dark, Act::Back, 0, &fTitle);
+    button(kMargin, scrH - 16 - kBarH, kSideW, kBarH, TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.accent, C.dark, Act::Back, 0, &fTitle);
   }
 }
 
@@ -1391,7 +1422,7 @@ void drawItemRow(SetItem it, int y) {
     right -= aw;
     const uint16_t bg = conf ? C.err : isHarmless(it) ? C.accent : C.raised;
     const uint16_t fg = conf || !isHarmless(it) ? (conf ? C.text : C.err) : C.dark;
-    button(right, ctlY, aw, ctlH, conf ? "SICHER?" : actionLabel(it), bg, fg, Act::ItemAction,
+    button(right, ctlY, aw, ctlH, conf ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : actionLabel(it), bg, fg, Act::ItemAction,
            static_cast<int>(it));
     right -= 16;
   }
@@ -1406,10 +1437,10 @@ void drawItemRow(SetItem it, int y) {
     // Zustandstext (z. B. "verbunden") links neben dem Schalter
     if (pend) {
       right -= 16;
-      text("schaltet …", right, cy, fText, C.accent, textdatum_t::middle_right);
+      text(TR("schaltet …", "switching …", "commutation …", "cambiando …", "commutazione …"), right, cy, fText, C.accent, textdatum_t::middle_right);
       font(fText);
-      right -= canvas.textWidth("schaltet …");
-    } else if (value != "an" && value != "aus") {
+      right -= canvas.textWidth(TR("schaltet …", "switching …", "commutation …", "cambiando …", "commutazione …"));
+    } else if (value != TR("an", "on", "marche", "encendido", "acceso") && value != TR("aus", "off", "arrêt", "apagado", "spento")) {
       font(fText);
       const String v = fit(value, 220);
       right -= 16;
@@ -1441,7 +1472,7 @@ void drawCycleRow(int y, const char* label, const char* hint, const char* value,
   RowFrame r = rowFrame(y);
   constexpr int aw = 170;
   r.right -= aw;
-  button(r.right, r.ctlCy - 30, aw, 60, "WECHSELN", C.accent, C.dark, act);
+  button(r.right, r.ctlCy - 30, aw, 60, TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), C.accent, C.dark, act);
   r.right -= 16;
   font(fBold);
   const String v = fit(value, 260);
@@ -1471,7 +1502,7 @@ struct RowBtn {
 
 /**
  * Zeile mit eigenen Buttons rechts (im Array von links nach rechts) und einem
- * optionalen Wert davor. Danger-Buttons fragen nach (confirmTap) und zeigen dann "SICHER?".
+ * optionalen Wert davor. Danger-Buttons fragen nach (confirmTap) und zeigen dann TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?").
  */
 void drawButtonRow(int y, const char* label, const char* hint, const String& value, const RowBtn* b, int n,
                    uint16_t valueCol) {
@@ -1482,7 +1513,7 @@ void drawButtonRow(int y, const char* label, const char* hint, const String& val
     const bool conf = danger && pending(b[i].act, b[i].arg);
     font(fBold);
     int w = std::max(130, (int)canvas.textWidth(b[i].label) + 40);
-    if (danger) w = std::max(w, (int)canvas.textWidth("SICHER?") + 40);  // Breite bleibt beim Nachfragen
+    if (danger) w = std::max(w, (int)canvas.textWidth(TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?")) + 40);  // Breite bleibt beim Nachfragen
     r.right -= w;
     uint16_t bg = C.raised, fg = C.text;
     if (b[i].style == Style::Accent) {
@@ -1492,7 +1523,7 @@ void drawButtonRow(int y, const char* label, const char* hint, const String& val
       bg = conf ? C.err : C.raised;
       fg = conf ? C.text : C.err;
     }
-    button(r.right, r.ctlCy - bh / 2, w, bh, conf ? "SICHER?" : b[i].label, bg, fg, b[i].act, b[i].arg);
+    button(r.right, r.ctlCy - bh / 2, w, bh, conf ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : b[i].label, bg, fg, b[i].act, b[i].arg);
     r.right -= gap;
   }
   if (value.length()) {
@@ -1532,58 +1563,58 @@ void drawProfiles(int& y) {
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i, y += rowH) {
     const SlotSummary& sl = slotList[i];
     char label[48];
-    snprintf(label, sizeof(label), "%u. %s%s", i + 1, sl.name, i == active ? "  – aktiv" : "");
+    snprintf(label, sizeof(label), "%u. %s%s", i + 1, sl.name, i == active ? TR("  – aktiv", "  – active", "  – actif", "  – activo", "  – attivo") : "");
     char hint[112] = "";
-    if (sl.isDefault) appendf(hint, sizeof(hint), "Pumpe: Standardprofil");
-    else appendf(hint, sizeof(hint), "Pumpe: %u Aufnahme(n), Qualität %.0f", sl.recordings, sl.quality);
-    if (sl.grinderCount) appendf(hint, sizeof(hint), "  ·  %u Mühle(n)", sl.grinderCount);
-    if (sl.noiseCount) appendf(hint, sizeof(hint), "  ·  %u Störgeräusch(e)", sl.noiseCount);
+    if (sl.isDefault) appendf(hint, sizeof(hint), TR("Pumpe: Standardprofil", "Pump: default profile", "Pompe : profil par défaut", "Bomba: perfil estándar", "Pompa: profilo standard"));
+    else appendf(hint, sizeof(hint), TR("Pumpe: %u Aufnahme(n), Qualität %.0f", "Pump: %u recording(s), quality %.0f", "Pompe : %u enregistrement(s), qualité %.0f", "Bomba: %u grabación(es), calidad %.0f", "Pompa: %u registrazione/i, qualità %.0f"), sl.recordings, sl.quality);
+    if (sl.grinderCount) appendf(hint, sizeof(hint), TR("  ·  %u Mühle(n)", "  ·  %u grinder(s)", "  ·  %u moulin(s)", "  ·  %u molino(s)", "  ·  %u macinino/i"), sl.grinderCount);
+    if (sl.noiseCount) appendf(hint, sizeof(hint), TR("  ·  %u Störgeräusch(e)", "  ·  %u noise(s)", "  ·  %u bruit(s)", "  ·  %u ruido(s)", "  ·  %u rumore/i"), sl.noiseCount);
     RowBtn b[4];
     int n = 0;
-    if (i != active) b[n++] = {"WÄHLEN", Act::SlotSelect, i, Style::Accent};
-    b[n++] = {"NAME", Act::SlotRename, i, Style::Plain};
-    b[n++] = {"TEXT", Act::SlotText, i, Style::Plain};
-    if (sl.stored) b[n++] = {"LÖSCHEN", Act::SlotDelete, i, Style::Danger};
+    if (i != active) b[n++] = {TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::SlotSelect, i, Style::Accent};
+    b[n++] = {TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::SlotRename, i, Style::Plain};
+    b[n++] = {TR("TEXT", "TEXT", "TEXTE", "TEXTO", "TESTO"), Act::SlotText, i, Style::Plain};
+    if (sl.stored) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::SlotDelete, i, Style::Danger};
     drawButtonRow(y, label, hint, "", b, n, C.accent);
   }
-  drawInfoRow(y, "Sichern und übertragen", "Profil-Dateien exportieren und importieren geht nur über die Webseite",
-              "Webseite", C.muted);
+  drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("Profil-Dateien exportieren und importieren geht nur über die Webseite", "exporting and importing profile files only works via the web page", "l’export et l’import des profils se font uniquement via la page web", "exportar e importar perfiles solo es posible desde la web", "esportare e importare i profili è possibile solo dalla pagina web"),
+              TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
   y += rowH;
 }
 
 /// Reiter "Gelernt": Mühlen und Störgeräusche einzeln, KI, Profil zurücksetzen.
 void drawLearned(int& y) {
   for (uint8_t i = 0; i < snap.grinderCount; ++i, y += rowH) {
-    const RowBtn b[] = {{"NAME", Act::GrinderRename, i, Style::Plain},
-                        {"LÖSCHEN", Act::GrinderDelete, i, Style::Danger}};
-    drawButtonRow(y, snap.grinderNames[i], "Mühle – löst die Mühlen-Tara aus", "", b, 2, C.accent);
+    const RowBtn b[] = {{TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::GrinderRename, i, Style::Plain},
+                        {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GrinderDelete, i, Style::Danger}};
+    drawButtonRow(y, snap.grinderNames[i], TR("Mühle – löst die Mühlen-Tara aus", "grinder – triggers the grinder tare", "moulin – déclenche la tare du moulin", "molino – activa la tara del molino", "macinino – attiva la tara macinino"), "", b, 2, C.accent);
   }
   for (uint8_t i = 0; i < snap.noiseCount; ++i, y += rowH) {
     char label[32];
-    snprintf(label, sizeof(label), "Störgeräusch %u", i + 1);
-    const RowBtn b[] = {{"LÖSCHEN", Act::NoiseDelete, i, Style::Danger}};
-    drawButtonRow(y, label, "wird ignoriert", "", b, 1, C.accent);
+    snprintf(label, sizeof(label), TR("Störgeräusch %u", "Noise %u", "Bruit %u", "Ruido %u", "Rumore %u"), i + 1);
+    const RowBtn b[] = {{TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::NoiseDelete, i, Style::Danger}};
+    drawButtonRow(y, label, TR("wird ignoriert", "is ignored", "est ignoré", "se ignora", "viene ignorato"), "", b, 1, C.accent);
   }
   if (snap.noiseCount > 1) {
-    const RowBtn b[] = {{"ALLE LÖSCHEN", Act::NoiseClear, 0, Style::Danger}};
-    drawButtonRow(y, "Alle Störgeräusche", "löscht auch ihre KI-Trainingsdaten", "", b, 1, C.accent);
+    const RowBtn b[] = {{TR("ALLE LÖSCHEN", "DELETE ALL", "TOUT SUPPRIMER", "BORRAR TODO", "ELIMINA TUTTI"), Act::NoiseClear, 0, Style::Danger}};
+    drawButtonRow(y, TR("Alle Störgeräusche", "All noises", "Tous les bruits", "Todos los ruidos", "Tutti i rumori"), TR("löscht auch ihre KI-Trainingsdaten", "also deletes their AI training data", "supprime aussi leurs données d’entraînement IA", "también borra sus datos de entrenamiento de IA", "elimina anche i dati di addestramento IA"), "", b, 1, C.accent);
     y += rowH;
   }
   if (!snap.grinderCount && !snap.noiseCount) {
-    drawInfoRow(y, "Keine Mühlen oder Störgeräusche", "TEACH auf der Hauptseite: Mühle oder Störgeräusch einlernen",
+    drawInfoRow(y, TR("Keine Mühlen oder Störgeräusche", "No grinders or noises", "Aucun moulin ni bruit", "Sin molinos ni ruidos", "Nessun macinino o rumore"), TR("TEACH auf der Hauptseite: Mühle oder Störgeräusch einlernen", "TEACH on the main page: learn a grinder or noise", "TEACH sur la page principale : apprendre un moulin ou un bruit", "TEACH en la página principal: aprender un molino o ruido", "TEACH nella pagina principale: impara un macinino o un rumore"),
                 "", C.muted);
     y += rowH;
   }
   char hint[112], value[40];
   if (snap.clsReady) {
-    snprintf(value, sizeof(value), "%.0f %% richtig", snap.clsAccuracy * 100.0f);
-    snprintf(hint, sizeof(hint), "%u Klassen, %lu Klangbilder%s", snap.clsClasses, (unsigned long)snap.clsFrames,
-             snap.clsPumpKnown ? "" : " – Pumpe noch nicht eingelernt");
+    snprintf(value, sizeof(value), TR("%.0f %% richtig", "%.0f %% correct", "%.0f %% correct", "%.0f %% acierto", "%.0f %% corretto"), snap.clsAccuracy * 100.0f);
+    snprintf(hint, sizeof(hint), TR("%u Klassen, %lu Klangbilder%s", "%u classes, %lu sound frames%s", "%u classes, %lu empreintes%s", "%u clases, %lu muestras%s", "%u classi, %lu campioni%s"), snap.clsClasses, (unsigned long)snap.clsFrames,
+             snap.clsPumpKnown ? "" : TR(" – Pumpe noch nicht eingelernt", " – pump not learned yet", " – pompe pas encore apprise", " – bomba aún no aprendida", " – pompa non ancora appresa"));
   } else {
-    snprintf(value, sizeof(value), "nicht trainiert");
-    snprintf(hint, sizeof(hint), "jede Teach-Aufnahme trainiert die KI");
+    snprintf(value, sizeof(value), TR("nicht trainiert", "not trained", "non entraînée", "sin entrenar", "non addestrata"));
+    snprintf(hint, sizeof(hint), TR("jede Teach-Aufnahme trainiert die KI", "every teach recording trains the AI", "chaque apprentissage entraîne l’IA", "cada grabación entrena la IA", "ogni registrazione addestra l’IA"));
   }
-  drawInfoRow(y, "KI-Erkennung", hint, value, snap.clsReady ? C.ok : C.warn);
+  drawInfoRow(y, TR("KI-Erkennung", "AI detection", "Détection IA", "Detección IA", "Rilevamento IA"), hint, value, snap.clsReady ? C.ok : C.warn);
   y += rowH;
   drawModelItems(y, SetGroup::Learned, true);
 }
@@ -1594,9 +1625,9 @@ void drawScaleTab(int& y) {
   if (snap.scaleConnected) {
     char hint[96] = "";
     appendf(hint, sizeof(hint), "%s", scale::model());
-    if (snap.scaleBattery >= 0) appendf(hint, sizeof(hint), "  ·  Akku %d %%", snap.scaleBattery);
+    if (snap.scaleBattery >= 0) appendf(hint, sizeof(hint), TR("  ·  Akku %d %%", "  ·  battery %d %%", "  ·  batterie %d %%", "  ·  batería %d %%", "  ·  batteria %d %%"), snap.scaleBattery);
     appendf(hint, sizeof(hint), "  ·  %s", scale::deviceAddress().c_str());
-    drawInfoRow(y, scale::deviceName().c_str(), hint, "verbunden", C.ok);
+    drawInfoRow(y, scale::deviceName().c_str(), hint, TR("verbunden", "connected", "connecté", "conectado", "collegato"), C.ok);
     y += rowH;
   }
 }
@@ -1607,22 +1638,22 @@ void drawMachineTab(int& y) {
   const machine::Status& m = snap.machine;
   if (snap.machineConnected) {
     char hint[128] = "";
-    appendf(hint, sizeof(hint), "Wasser %s", m.waterOk < 0 ? "–" : m.waterOk ? "ok" : "LEER");
-    if (!isnan(m.lastShotS)) appendf(hint, sizeof(hint), "  ·  letzter Bezug %.1f s", m.lastShotS);
+    appendf(hint, sizeof(hint), TR("Wasser %s", "Water %s", "Eau %s", "Agua %s", "Acqua %s"), m.waterOk < 0 ? "–" : m.waterOk ? TR("ok", "ok", "ok", "ok", "ok") : TR("LEER", "EMPTY", "VIDE", "VACÍO", "VUOTO"));
+    if (!isnan(m.lastShotS)) appendf(hint, sizeof(hint), TR("  ·  letzter Bezug %.1f s", "  ·  last shot %.1f s", "  ·  dernière extraction %.1f s", "  ·  última extracción %.1f s", "  ·  ultima erogazione %.1f s"), m.lastShotS);
     const String result = machine::lastResult();
-    if (result.length()) appendf(hint, sizeof(hint), "  ·  zuletzt: %s", result.c_str());
-    const char* now = m.brewing ? (m.backflush ? "Rückspülen" : "Bezug") : machine::modeText(m.mode);
-    drawInfoRow(y, m.name[0] ? m.name : "Maschine", hint, now, m.waterOk == 0 ? C.err : C.accent);
+    if (result.length()) appendf(hint, sizeof(hint), TR("  ·  zuletzt: %s", "  ·  last: %s", "  ·  dernier : %s", "  ·  último: %s", "  ·  ultimo: %s"), result.c_str());
+    const char* now = m.brewing ? (m.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Bezug", "Shot", "Extraction", "Extracción", "Erogazione")) : machine::modeText(m.mode);
+    drawInfoRow(y, m.name[0] ? m.name : TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"), hint, now, m.waterOk == 0 ? C.err : C.accent);
     y += rowH;
   }
   const machine::Config c = machine::config();
-  const char* hint = machine::cloudLoginRejected() ? "Passwort abgelehnt – bitte neu eingeben"
-                     : machine::fetchingCloudToken() ? "Token wird aus der Cloud geholt …"
+  const char* hint = machine::cloudLoginRejected() ? TR("abgelehnt – nur E-Mail + Passwort, keine Google-/Apple-Anmeldung", "rejected – email + password only, no Google/Apple sign-in", "refusé – e-mail + mot de passe uniquement, pas de connexion Google/Apple", "rechazado – solo correo + contraseña, sin inicio con Google/Apple", "rifiutato – solo e-mail + password, niente accesso Google/Apple")
+                     : machine::fetchingCloudToken() ? TR("Token wird aus der Cloud geholt …", "fetching token from the cloud …", "récupération du jeton dans le cloud …", "obteniendo el token de la nube …", "recupero del token dal cloud …")
                      : c.cloudUser[0] && c.cloudPass[0]
-                         ? "holt den Bluetooth-Token aus der Cloud, auch automatisch (WLAN nötig)"
-                         : "E-Mail und Passwort der La-Marzocco-App – für den Bluetooth-Token";
-  const RowBtn b[] = {{"ÄNDERN", Act::AccountEdit, 0, Style::Accent}};
-  drawButtonRow(y, "La-Marzocco-Konto", hint, c.cloudUser[0] ? String(c.cloudUser) : String("nicht hinterlegt"), b,
+                         ? TR("holt den Bluetooth-Token aus der Cloud, auch automatisch (WLAN nötig)", "fetches the Bluetooth token from the cloud, also automatically (Wi-Fi needed)", "récupère le jeton Bluetooth dans le cloud, aussi automatiquement (Wi-Fi requis)", "obtiene el token Bluetooth de la nube, también automáticamente (requiere Wi-Fi)", "recupera il token Bluetooth dal cloud, anche in automatico (serve il Wi-Fi)")
+                         : TR("E-Mail + Passwort der App (nicht Google/Apple) – für den Bluetooth-Token", "app email + password (not Google/Apple) – for the Bluetooth token", "e-mail + mot de passe de l’app (pas Google/Apple) – pour le jeton Bluetooth", "correo + contraseña de la app (no Google/Apple) – para el token Bluetooth", "e-mail + password dell’app (non Google/Apple) – per il token Bluetooth");
+  const RowBtn b[] = {{TR("ÄNDERN", "EDIT", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::AccountEdit, 0, Style::Accent}};
+  drawButtonRow(y, TR("La-Marzocco-Konto", "La Marzocco account", "Compte La Marzocco", "Cuenta La Marzocco", "Account La Marzocco"), hint, c.cloudUser[0] ? String(c.cloudUser) : String(TR("nicht hinterlegt", "not set", "non renseigné", "no configurada", "non impostato")), b,
                 1, machine::cloudLoginRejected() ? C.err : C.accent);
   y += rowH;
 }
@@ -1632,40 +1663,42 @@ void drawDeviceTab(int& y) {
   drawModelItems(y, SetGroup::Device);
   {
     const String name = net::networkName();
-    String hint = net::connected() ? "verbunden, IP " + net::ip()
-                  : net::apActive() ? "eigenes WLAN (Access-Point), IP " + net::ip()
-                                    : String("verbinde …");
-    const RowBtn b[] = {{"ÄNDERN", Act::WifiOpen, 0, Style::Accent}};
-    drawButtonRow(y, "WLAN", hint.c_str(), name.length() ? name : String("–"), b, 1,
+    String hint = net::connected() ? TR("verbunden, IP ", "connected, IP ", "connecté, IP ", "conectado, IP ", "collegato, IP ") + net::ip()
+                  : net::apActive() ? TR("eigenes WLAN (Access-Point), IP ", "own Wi-Fi (access point), IP ", "Wi-Fi propre (point d’accès), IP ", "Wi-Fi propio (punto de acceso), IP ", "Wi-Fi proprio (access point), IP ") + net::ip()
+                                    : String(TR("verbinde …", "connecting …", "connexion …", "conectando …", "connessione …"));
+    const RowBtn b[] = {{TR("ÄNDERN", "EDIT", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::WifiOpen, 0, Style::Accent}};
+    drawButtonRow(y, TR("WLAN", "Wi-Fi", "Wi-Fi", "Wi-Fi", "Wi-Fi"), hint.c_str(), name.length() ? name : String("–"), b, 1,
                   net::connected() ? C.ok : C.warn);
     y += rowH;
   }
   {
-    const RowBtn b[] = {{"ANZEIGEN", Act::DiagOpen, 0, Style::Plain}};
-    drawButtonRow(y, "Diagnosebericht", "Profil, Schwellen und Messwerte der letzten 10 Erkennungen", "", b, 1,
+    const RowBtn b[] = {{TR("ANZEIGEN", "SHOW", "AFFICHER", "MOSTRAR", "MOSTRA"), Act::DiagOpen, 0, Style::Plain}};
+    drawButtonRow(y, TR("Diagnosebericht", "Diagnostic report", "Rapport de diagnostic", "Informe de diagnóstico", "Rapporto diagnostico"), TR("Profil, Schwellen und Messwerte der letzten 10 Erkennungen", "profile, thresholds and readings of the last 10 detections", "profil, seuils et mesures des 10 dernières détections", "perfil, umbrales y medidas de las 10 últimas detecciones", "profilo, soglie e misure degli ultimi 10 rilevamenti"), "", b, 1,
                   C.accent);
     y += rowH;
   }
   {
     char value[40], hint[112];
     if (shotlog::available()) {
-      snprintf(value, sizeof(value), "%lu gespeichert", (unsigned long)shotlog::savedCount());
-      snprintf(hint, sizeof(hint), "jeder Bezug mit Brühkurve in /coffeetimer  ·  %lu von %lu MB belegt",
+      snprintf(value, sizeof(value), TR("%lu gespeichert", "%lu saved", "%lu enregistrées", "%lu guardadas", "%lu salvate"), (unsigned long)shotlog::savedCount());
+      snprintf(hint, sizeof(hint), TR("jeder Bezug mit Brühkurve in /coffeetimer  ·  %lu von %lu MB belegt", "every shot with brew curve in /coffeetimer  ·  %lu of %lu MB used", "chaque extraction avec courbe dans /coffeetimer  ·  %lu sur %lu Mo utilisés", "cada extracción con curva en /coffeetimer  ·  %lu de %lu MB usados", "ogni erogazione con curva in /coffeetimer  ·  %lu di %lu MB usati"),
                (unsigned long)shotlog::usedMb(), (unsigned long)shotlog::totalMb());
     } else {
-      snprintf(value, sizeof(value), "keine Karte");
-      snprintf(hint, sizeof(hint), "microSD (FAT32) einstecken: jeder Bezug wird mit Brühkurve gespeichert");
+      snprintf(value, sizeof(value), TR("keine Karte", "no card", "pas de carte", "sin tarjeta", "nessuna scheda"));
+      snprintf(hint, sizeof(hint), TR("microSD (FAT32) einstecken: jeder Bezug wird mit Brühkurve gespeichert", "insert a microSD (FAT32): every shot is saved with its brew curve", "insérer une microSD (FAT32) : chaque extraction est enregistrée avec sa courbe", "inserta una microSD (FAT32): cada extracción se guarda con su curva", "inserisci una microSD (FAT32): ogni erogazione viene salvata con la curva"));
     }
-    const RowBtn b[] = {{"PRÜFEN", Act::SdCheck, 0, Style::Plain}};
-    drawButtonRow(y, "SD-Karte", hint, value, b, 1, shotlog::available() ? C.ok : C.muted);
+    const RowBtn b[] = {{TR("BEZÜGE", "SHOTS", "EXTRACTIONS", "EXTRACCIONES", "EROGAZIONI"), Act::SdShots, 0, Style::Accent},
+                        {TR("PRÜFEN", "CHECK", "VÉRIFIER", "COMPROBAR", "VERIFICA"), Act::SdCheck, 0, Style::Plain}};
+    drawButtonRow(y, TR("SD-Karte", "SD card", "Carte SD", "Tarjeta SD", "Scheda SD"), hint, value, b, shotlog::available() ? 2 : 1,
+                  shotlog::available() ? C.ok : C.muted);
     y += rowH;
   }
-  drawCycleRow(y, "Ausrichtung", "Quer oder hochkant, jeweils auch um 180° gedreht", rotationLabel(rotation),
+  drawCycleRow(y, TR("Ausrichtung", "Orientation", "Orientation", "Orientación", "Orientamento"), TR("Quer oder hochkant, jeweils auch um 180° gedreht", "landscape or portrait, each also rotated by 180°", "paysage ou portrait, chacun aussi retourné de 180°", "horizontal o vertical, también girado 180°", "orizzontale o verticale, anche ruotato di 180°"), rotationLabel(rotation),
                Act::Rotate);
   y += rowH;
-  drawCycleRow(y, "Farbschema", "Farben der Anzeige", kThemes[theme].name, Act::Theme);
+  drawCycleRow(y, TR("Farbschema", "Colour scheme", "Thème de couleurs", "Esquema de colores", "Schema colori"), TR("Farben der Anzeige", "display colours", "couleurs de l’affichage", "colores de la pantalla", "colori del display"), themeName(theme), Act::Theme);
   y += rowH;
-  drawInfoRow(y, "Firmware", "Update: Datei über die Webseite oder PlatformIO über WLAN", cfg::kFirmwareVersion,
+  drawInfoRow(y, TR("Firmware", "Firmware", "Firmware", "Firmware", "Firmware"), TR("Update: Datei über die Webseite oder PlatformIO über WLAN", "update: file via the web page or PlatformIO over Wi-Fi", "mise à jour : fichier via la page web ou PlatformIO par Wi-Fi", "actualización: archivo desde la web o PlatformIO por Wi-Fi", "aggiornamento: file dalla pagina web o PlatformIO via Wi-Fi"), cfg::kFirmwareVersion,
               C.muted);
   y += rowH;
 }
@@ -1677,61 +1710,61 @@ int drawOverview(int y) {
   struct Line { const char* label; String value; uint16_t col; };
   Line lines[16];
   int n = 0;
-  lines[n++] = {"WLAN",
-                net::apActive() ? "Access-Point " + net::networkName()
-                                : (net::connected() ? net::networkName() : String("verbinde …")),
+  lines[n++] = {TR("WLAN", "Wi-Fi", "Wi-Fi", "Wi-Fi", "Wi-Fi"),
+                net::apActive() ? TR("Access-Point ", "Access point ", "Point d’accès ", "Punto de acceso ", "Access point ") + net::networkName()
+                                : (net::connected() ? net::networkName() : String(TR("verbinde …", "connecting …", "connexion …", "conectando …", "connessione …"))),
                 net::connected() ? C.ok : C.warn};
-  lines[n++] = {"Webseite", "http://" + net::ip() + "   ·   http://coffeetimer.local", C.text};
+  lines[n++] = {TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), "http://" + net::ip() + "   ·   http://coffeetimer.local", C.text};
   snprintf(buf, sizeof(buf), "%u: %s%s", snap.activeSlot + 1, snap.profileName,
-           snap.profileDefault ? " (Standard)" : "");
-  lines[n++] = {"Profil", buf, snap.profileDefault ? C.warn : C.ok};
+           snap.profileDefault ? TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)") : "");
+  lines[n++] = {TR("Profil", "Profile", "Profil", "Perfil", "Profilo"), buf, snap.profileDefault ? C.warn : C.ok};
   if (snap.profileDefault) {
-    lines[n++] = {"Pumpe", "Standard (ohne Teach)", C.warn};
+    lines[n++] = {TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), TR("Standard (ohne Teach)", "default (no teach)", "par défaut (sans apprentissage)", "estándar (sin aprendizaje)", "standard (senza apprendimento)"), C.warn};
   } else {
-    snprintf(buf, sizeof(buf), "%u Aufnahme(n), Qualität %.0f", snap.profileRecordings, snap.profileQuality);
-    lines[n++] = {"Pumpe", buf, C.text};
+    snprintf(buf, sizeof(buf), TR("%u Aufnahme(n), Qualität %.0f", "%u recording(s), quality %.0f", "%u enregistrement(s), qualité %.0f", "%u grabación(es), calidad %.0f", "%u registrazione/i, qualità %.0f"), snap.profileRecordings, snap.profileQuality);
+    lines[n++] = {TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), buf, C.text};
   }
   if (snap.clsReady) {
-    snprintf(buf, sizeof(buf), "%u Klassen, %.0f %% richtig erkannt", snap.clsClasses, snap.clsAccuracy * 100.0f);
-    lines[n++] = {"KI", buf, C.ok};
+    snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig erkannt", "%u classes, %.0f %% recognised correctly", "%u classes, %.0f %% bien reconnus", "%u clases, %.0f %% reconocido correctamente", "%u classi, %.0f %% riconosciuti correttamente"), snap.clsClasses, snap.clsAccuracy * 100.0f);
+    lines[n++] = {TR("KI", "AI", "IA", "IA", "IA"), buf, C.ok};
   } else {
-    lines[n++] = {"KI", "noch nicht trainiert", C.warn};
+    lines[n++] = {TR("KI", "AI", "IA", "IA", "IA"), TR("noch nicht trainiert", "not trained yet", "pas encore entraînée", "aún sin entrenar", "non ancora addestrata"), C.warn};
   }
-  snprintf(buf, sizeof(buf), "%u Mühle(n), %u Störgeräusch(e)", snap.grinderCount, snap.noiseCount);
-  lines[n++] = {"Gelernt", buf, C.text};
-  snprintf(buf, sizeof(buf), "Verstärkung %ux%s", snap.micGain, snap.clipRatio > 0.001f ? "  –  ÜBERSTEUERT!" : "");
-  lines[n++] = {"Mikrofon", buf, snap.clipRatio > 0.001f ? C.err : C.text};
-  snprintf(buf, sizeof(buf), "Pegel-Schwelle %.0f %%   ·   Ein %u ms   ·   Aus %u ms",
+  snprintf(buf, sizeof(buf), TR("%u Mühle(n), %u Störgeräusch(e)", "%u grinder(s), %u noise(s)", "%u moulin(s), %u bruit(s)", "%u molino(s), %u ruido(s)", "%u macinino/i, %u rumore/i"), snap.grinderCount, snap.noiseCount);
+  lines[n++] = {TR("Gelernt", "Learned", "Appris", "Aprendido", "Appreso"), buf, C.text};
+  snprintf(buf, sizeof(buf), TR("Verstärkung %ux%s", "Gain %ux%s", "Gain %ux%s", "Ganancia %ux%s", "Guadagno %ux%s"), snap.micGain, snap.clipRatio > 0.001f ? TR("  –  ÜBERSTEUERT!", "  –  CLIPPING!", "  –  SATURÉ !", "  –  ¡SATURADO!", "  –  SATURATO!") : "");
+  lines[n++] = {TR("Mikrofon", "Microphone", "Micro", "Micrófono", "Microfono"), buf, snap.clipRatio > 0.001f ? C.err : C.text};
+  snprintf(buf, sizeof(buf), TR("Pegel-Schwelle %.0f %%   ·   Ein %u ms   ·   Aus %u ms", "Level threshold %.0f %%   ·   on %u ms   ·   off %u ms", "Seuil %.0f %%   ·   marche %u ms   ·   arrêt %u ms", "Umbral %.0f %%   ·   enc. %u ms   ·   apag. %u ms", "Soglia %.0f %%   ·   acc. %u ms   ·   spegn. %u ms"),
            snap.settings.levelThreshold * 100.0f, snap.settings.onDelayMs, snap.settings.offDelayMs);
-  lines[n++] = {"Erkennung", buf, C.text};
-  lines[n++] = {"Vibration", snap.vibAvailable ? "Sensor bereit" : "kein Sensor", C.text};
+  lines[n++] = {TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento"), buf, C.text};
+  lines[n++] = {TR("Vibration", "Vibration", "Vibration", "Vibración", "Vibrazione"), snap.vibAvailable ? TR("Sensor bereit", "sensor ready", "capteur prêt", "sensor listo", "sensore pronto") : TR("kein Sensor", "no sensor", "pas de capteur", "sin sensor", "nessun sensore"), C.text};
   if (snap.scaleEnabled) {
     if (snap.scaleConnected) {
       snprintf(buf, sizeof(buf), "%s (%s)", scale::deviceName().c_str(), scale::model());
-      if (snap.scaleBattery >= 0) appendf(buf, sizeof(buf), "  ·  Akku %d %%", snap.scaleBattery);
+      if (snap.scaleBattery >= 0) appendf(buf, sizeof(buf), TR("  ·  Akku %d %%", "  ·  battery %d %%", "  ·  batterie %d %%", "  ·  batería %d %%", "  ·  batteria %d %%"), snap.scaleBattery);
     } else {
       snprintf(buf, sizeof(buf), "%s", snap.scaleState);
     }
-    lines[n++] = {"Waage", buf, snap.scaleConnected ? C.ok : C.muted};
+    lines[n++] = {TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), buf, snap.scaleConnected ? C.ok : C.muted};
   }
   if (snap.machineEnabled) {
     const machine::Status& m = snap.machine;
     if (snap.machineConnected) {
       snprintf(buf, sizeof(buf), "%s  ·  %s", m.model[0] ? m.model : m.name, machine::modeText(m.mode));
-      if (m.waterOk == 0) appendf(buf, sizeof(buf), "  ·  WASSER LEER");
-      if (!isnan(m.lastShotS)) appendf(buf, sizeof(buf), "  ·  letzter Bezug %.1f s", m.lastShotS);
+      if (m.waterOk == 0) appendf(buf, sizeof(buf), TR("  ·  WASSER LEER", "  ·  WATER EMPTY", "  ·  EAU VIDE", "  ·  SIN AGUA", "  ·  ACQUA VUOTA"));
+      if (!isnan(m.lastShotS)) appendf(buf, sizeof(buf), TR("  ·  letzter Bezug %.1f s", "  ·  last shot %.1f s", "  ·  dernière extraction %.1f s", "  ·  última extracción %.1f s", "  ·  ultima erogazione %.1f s"), m.lastShotS);
     } else {
       snprintf(buf, sizeof(buf), "%s", machine::stateText());
     }
-    lines[n++] = {"Maschine", buf, snap.machineConnected ? (m.waterOk == 0 ? C.err : C.ok) : C.muted};
+    lines[n++] = {TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"), buf, snap.machineConnected ? (m.waterOk == 0 ? C.err : C.ok) : C.muted};
   }
   if (shotlog::available()) {
-    snprintf(buf, sizeof(buf), "bereit  ·  %lu Bezüge gespeichert", (unsigned long)shotlog::savedCount());
-    lines[n++] = {"SD-Karte", buf, C.ok};
+    snprintf(buf, sizeof(buf), TR("bereit  ·  %lu Bezüge gespeichert", "ready  ·  %lu shots saved", "prête  ·  %lu extractions enregistrées", "lista  ·  %lu extracciones guardadas", "pronta  ·  %lu erogazioni salvate"), (unsigned long)shotlog::savedCount());
+    lines[n++] = {TR("SD-Karte", "SD card", "Carte SD", "Tarjeta SD", "Scheda SD"), buf, C.ok};
   } else {
-    lines[n++] = {"SD-Karte", "keine Karte – Bezüge werden nicht gespeichert", C.muted};
+    lines[n++] = {TR("SD-Karte", "SD card", "Carte SD", "Tarjeta SD", "Scheda SD"), TR("keine Karte – Bezüge werden nicht gespeichert", "no card – shots are not saved", "pas de carte – extractions non enregistrées", "sin tarjeta – no se guardan extracciones", "nessuna scheda – erogazioni non salvate"), C.muted};
   }
-  lines[n++] = {"Firmware", cfg::kFirmwareVersion, C.muted};
+  lines[n++] = {TR("Firmware", "Firmware", "Firmware", "Firmware", "Firmware"), cfg::kFirmwareVersion, C.muted};
 
   constexpr int lineH = 52;
   const int valueX = portrait ? 170 : 230;
@@ -1883,7 +1916,7 @@ void kbType(int arg) {
   if (!k.lo) return;
   const char* s = kb.shift ? k.up : k.lo;
   if (kb.text.length() + strlen(s) > kb.maxLen) {
-    toast("Maximale Länge erreicht");
+    toast(TR("Maximale Länge erreicht", "Maximum length reached", "Longueur maximale atteinte", "Longitud máxima alcanzada", "Lunghezza massima raggiunta"));
     return;
   }
   kb.text += s;
@@ -1906,9 +1939,9 @@ void saveWifiAndRestart(const String& ssid, const String& password) {
   settings::saveWifi(w);
   app().flushSettings();
   beginFrame();
-  text(w.ssid.isEmpty() ? "WLAN gelöscht" : "WLAN gespeichert", scrW / 2, scrH / 2 - 30, fTitle, C.accent,
+  text(w.ssid.isEmpty() ? TR("WLAN gelöscht", "Wi-Fi deleted", "Wi-Fi supprimé", "Wi-Fi borrado", "Wi-Fi eliminato") : TR("WLAN gespeichert", "Wi-Fi saved", "Wi-Fi enregistré", "Wi-Fi guardado", "Wi-Fi salvato"), scrW / 2, scrH / 2 - 30, fTitle, C.accent,
        textdatum_t::middle_center);
-  text(w.ssid.isEmpty() ? "Neustart im Access-Point-Modus …" : "Neustart …", scrW / 2, scrH / 2 + 30, fText,
+  text(w.ssid.isEmpty() ? TR("Neustart im Access-Point-Modus …", "Restarting in access point mode …", "Redémarrage en mode point d’accès …", "Reiniciando en modo punto de acceso …", "Riavvio in modalità access point …") : TR("Neustart …", "Restarting …", "Redémarrage …", "Reiniciando …", "Riavvio …"), scrW / 2, scrH / 2 + 30, fText,
        C.muted, textdatum_t::middle_center);
   pushFrame();
   Serial.printf("[ui] WLAN '%s' gespeichert, Neustart\n", w.ssid.c_str());
@@ -1924,12 +1957,12 @@ void kbSubmit() {
     case KbPurpose::GrinderName: {
       t.trim();
       if (t.isEmpty()) {
-        toast("Bitte einen Namen eingeben");
+        toast(TR("Bitte einen Namen eingeben", "Please enter a name", "Veuillez saisir un nom", "Introduce un nombre", "Inserisci un nome"));
         return;
       }
       const bool ok = kb.purpose == KbPurpose::SlotName ? app().cmdRenameSlot(kb.arg, t)
                                                          : app().cmdRenameGrinder(kb.arg, t);
-      toast(ok ? "Umbenannt" : "Umbenennen fehlgeschlagen");
+      toast(ok ? TR("Umbenannt", "Renamed", "Renommé", "Renombrado", "Rinominato") : TR("Umbenennen fehlgeschlagen", "Renaming failed", "Échec du renommage", "Error al renombrar", "Rinomina non riuscita"));
       screen = kb.back;
       return;
     }
@@ -1941,14 +1974,15 @@ void kbSubmit() {
         n.cloudUser[0] = '\0';
         n.cloudPass[0] = '\0';
         machine::setConfig(n);
-        toast("Konto entfernt");
+        toast(TR("Konto entfernt", "Account removed", "Compte supprimé", "Cuenta eliminada", "Account rimosso"));
         screen = kb.back;
         return;
       }
       kbPendingUser = t;
       const bool known = t == c.cloudUser && c.cloudPass[0];
-      openKeyboard(KbPurpose::CloudPass, 0, "Passwort des La-Marzocco-Kontos",
-                   known ? "leer lassen = bisheriges Passwort behalten" : "Passwort der La-Marzocco-App", "",
+      openKeyboard(KbPurpose::CloudPass, 0, TR("Passwort des La-Marzocco-Kontos", "La Marzocco account password", "Mot de passe du compte La Marzocco", "Contraseña de la cuenta La Marzocco", "Password account La Marzocco"),
+                   known ? TR("leer lassen = bisheriges Passwort behalten", "leave empty = keep current password", "laisser vide = garder le mot de passe actuel", "dejar vacío = mantener la contraseña actual", "lascia vuoto = mantieni la password attuale")
+                         : TR("App-Passwort – Google-/Apple-Anmeldung geht nicht", "app password – Google/Apple sign-in does not work", "mot de passe de l’app – connexion Google/Apple impossible", "contraseña de la app – Google/Apple no funciona", "password dell’app – l’accesso Google/Apple non funziona"), "",
                    machine::kCloudLen - 1, true);
       return;
     }
@@ -1956,27 +1990,27 @@ void kbSubmit() {
       machine::Config c = machine::config();
       const bool sameUser = kbPendingUser == c.cloudUser;
       if (t.isEmpty() && !(sameUser && c.cloudPass[0])) {
-        toast("Bitte das Passwort eingeben");
+        toast(TR("Bitte das Passwort eingeben", "Please enter the password", "Veuillez saisir le mot de passe", "Introduce la contraseña", "Inserisci la password"));
         return;
       }
       strlcpy(c.cloudUser, kbPendingUser.c_str(), sizeof(c.cloudUser));
       if (!t.isEmpty()) strlcpy(c.cloudPass, t.c_str(), sizeof(c.cloudPass));
-      c.enabled = true;  // wie "Token aus der Cloud holen" auf der Webseite
+      c.enabled = true;  // wie TR("Token aus der Cloud holen", "Fetch token from the cloud", "Récupérer le jeton dans le cloud", "Obtener el token de la nube", "Ottieni il token dal cloud") auf der Webseite
       machine::setConfig(c);
       machine::fetchCloudToken();
-      toast(net::connected() ? "Gespeichert – Token wird aus der Cloud geholt …"
-                             : "Gespeichert – für den Token wird WLAN gebraucht");
+      toast(net::connected() ? TR("Gespeichert – Token wird aus der Cloud geholt …", "Saved – fetching token from the cloud …", "Enregistré – récupération du jeton …", "Guardado – obteniendo el token de la nube …", "Salvato – recupero del token dal cloud …")
+                             : TR("Gespeichert – für den Token wird WLAN gebraucht", "Saved – Wi-Fi is needed for the token", "Enregistré – le Wi-Fi est requis pour le jeton", "Guardado – se necesita Wi-Fi para el token", "Salvato – per il token serve il Wi-Fi"));
       screen = kb.back;
       return;
     }
     case KbPurpose::WifiSsid:
       t.trim();
       if (t.isEmpty()) {
-        toast("Bitte den WLAN-Namen eingeben");
+        toast(TR("Bitte den WLAN-Namen eingeben", "Please enter the Wi-Fi name", "Veuillez saisir le nom du Wi-Fi", "Introduce el nombre de la Wi-Fi", "Inserisci il nome del Wi-Fi"));
         return;
       }
       kbPendingSsid = t;
-      openKeyboard(KbPurpose::WifiPass, 0, "Passwort für „" + t + "“", "leer lassen bei offenem WLAN", "", 63,
+      openKeyboard(KbPurpose::WifiPass, 0, TR("Passwort für „", "Password for “", "Mot de passe pour « ", "Contraseña para “", "Password per “") + t + "“", TR("leer lassen bei offenem WLAN", "leave empty for an open Wi-Fi", "laisser vide pour un Wi-Fi ouvert", "dejar vacío si la Wi-Fi es abierta", "lascia vuoto per Wi-Fi aperto"), "", 63,
                    true);
       return;
     case KbPurpose::WifiPass:
@@ -2006,8 +2040,8 @@ void drawKeyboard() {
   // ABBRECHEN / OK oben rechts – unten brauchen die Tasten den Platz
   const bool next = kb.purpose == KbPurpose::CloudUser || kb.purpose == KbPurpose::WifiSsid;
   constexpr int bw = 200, bh = 60;
-  button(x + w - bw, kContentTop - 4, bw, bh, next ? "WEITER" : "OK", C.accent, C.dark, Act::KbOk, 0, &fTitle);
-  button(x + w - 2 * bw - 16, kContentTop - 4, bw, bh, "ABBRECHEN", C.raised, C.text, Act::KbCancel);
+  button(x + w - bw, kContentTop - 4, bw, bh, next ? TR("WEITER", "NEXT", "SUIVANT", "SIGUIENTE", "AVANTI") : "OK", C.accent, C.dark, Act::KbOk, 0, &fTitle);
+  button(x + w - 2 * bw - 16, kContentTop - 4, bw, bh, TR("ABBRECHEN", "CANCEL", "ANNULER", "CANCELAR", "ANNULLA"), C.raised, C.text, Act::KbCancel);
   font(fTitle);
   text(fit(kb.title, w - 2 * bw - 40), x, kContentTop + 26, fTitle, C.accent, textdatum_t::middle_left);
 
@@ -2017,7 +2051,7 @@ void drawKeyboard() {
   int fieldRight = x + w - 20;
   if (kb.secret) {
     constexpr int bw = 190;
-    button(x + w - bw - 10, fy + 8, bw, fh - 16, kb.reveal ? "VERBERGEN" : "ZEIGEN", C.card, C.text, Act::KbShowPw);
+    button(x + w - bw - 10, fy + 8, bw, fh - 16, kb.reveal ? TR("VERBERGEN", "HIDE", "MASQUER", "OCULTAR", "NASCONDI") : TR("ZEIGEN", "SHOW", "AFFICHER", "MOSTRAR", "MOSTRA"), C.card, C.text, Act::KbShowPw);
     fieldRight = x + w - bw - 30;
   }
   String shown = kb.text;
@@ -2081,7 +2115,7 @@ void drawKeyboard() {
       } else if (k.lo == kKeySym) {
         text(kb.symbols ? "ABC" : "?123", cx, cy, fBold, C.text, textdatum_t::middle_center);
       } else if (k.lo[0] == ' ') {
-        text("Leerzeichen", cx, cy, fSmall, C.muted, textdatum_t::middle_center);
+        text(TR("Leerzeichen", "Space", "Espace", "Espacio", "Spazio"), cx, cy, fSmall, C.muted, textdatum_t::middle_center);
       } else {
         text(kb.shift ? k.up : k.lo, cx, cy, fTitle, C.text, textdatum_t::middle_center);
       }
@@ -2097,10 +2131,10 @@ std::vector<net::ScanResult> wifiList;  ///< wie im letzten Bild angezeigt (für
 
 void drawWifi() {
   const int x = kMargin, w = scrW - 2 * kMargin;
-  text("WLAN einrichten", x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
-  const String cur = net::connected() ? "Verbunden mit " + net::networkName() + "  ·  IP " + net::ip()
-                     : net::apActive() ? "Eigenes WLAN " + net::networkName() + "  ·  IP " + net::ip()
-                                       : String("Verbinde …");
+  text(TR("WLAN einrichten", "Set up Wi-Fi", "Configurer le Wi-Fi", "Configurar Wi-Fi", "Configura Wi-Fi"), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  const String cur = net::connected() ? TR("Verbunden mit ", "Connected to ", "Connecté à ", "Conectado a ", "Collegato a ") + net::networkName() + "  ·  IP " + net::ip()
+                     : net::apActive() ? TR("Eigenes WLAN ", "Own Wi-Fi ", "Wi-Fi propre ", "Wi-Fi propio ", "Wi-Fi proprio ") + net::networkName() + "  ·  IP " + net::ip()
+                                       : String(TR("Verbinde …", "Connecting …", "Connexion …", "Conectando …", "Connessione …"));
   font(fText);
   text(fit(cur, w), x, kContentTop + 70, fText, net::connected() ? C.ok : C.warn, textdatum_t::middle_left);
 
@@ -2113,7 +2147,7 @@ void drawWifi() {
   const int nets = std::min<int>(wifiList.size(), std::max(0, rowsFit - 2));  // Platz für die zwei Zeilen unten
   if (wifiList.empty()) {
     card(x, y, w, rh);
-    text(busy ? "Suche läuft …" : "Keine WLANs gefunden – NEU SUCHEN oder Namen eingeben", x + 24, y + rh / 2,
+    text(busy ? TR("Suche läuft …", "Searching …", "Recherche …", "Buscando …", "Ricerca …") : TR("Keine WLANs gefunden – NEU SUCHEN oder Namen eingeben", "No Wi-Fi found – SEARCH AGAIN or enter a name", "Aucun Wi-Fi trouvé – RECHERCHER ou saisir un nom", "No se encontró Wi-Fi – BUSCAR DE NUEVO o introducir nombre", "Nessun Wi-Fi trovato – CERCA ANCORA o inserisci il nome"), x + 24, y + rh / 2,
          fText, C.muted, textdatum_t::middle_left);
     y += rh + gap;
   }
@@ -2124,7 +2158,7 @@ void drawWifi() {
     const int level = r.rssi > -60 ? 3 : r.rssi > -72 ? 2 : 1;
     iconWifi(x + 24, y + rh / 2 + 14, level, C.text);
     const bool isCur = r.ssid == connected;
-    const char* right = isCur ? "verbunden" : r.open ? "offen" : "mit Passwort";
+    const char* right = isCur ? TR("verbunden", "connected", "connecté", "conectado", "collegato") : r.open ? TR("offen", "open", "ouvert", "abierta", "aperta") : TR("mit Passwort", "with password", "avec mot de passe", "con contraseña", "con password");
     font(fText);
     const int rightW = canvas.textWidth(right);
     text(right, x + w - 24, y + rh / 2, fText, isCur ? C.ok : C.muted, textdatum_t::middle_right);
@@ -2134,19 +2168,19 @@ void drawWifi() {
   }
   // Name selbst eingeben (verstecktes WLAN) und Access-Point-Modus
   card(x, y, w, rh);
-  text("Anderes WLAN – Namen eingeben", x + 24, y + rh / 2, fBold, C.accent, textdatum_t::middle_left);
+  text(TR("Anderes WLAN – Namen eingeben", "Other Wi-Fi – enter name", "Autre Wi-Fi – saisir le nom", "Otra Wi-Fi – introducir nombre", "Altro Wi-Fi – inserisci il nome"), x + 24, y + rh / 2, fBold, C.accent, textdatum_t::middle_left);
   addZone(x, y, w, rh, Act::WifiOther);
   y += rh + gap;
   const bool conf = pending(Act::WifiAp, 0);
   card(x, y, w, rh, conf ? C.err : C.card);
   font(fBold);
-  text(fit(conf ? "SICHER? WLAN-Daten löschen und neu starten" : "Kein WLAN – eigenes WLAN (Access-Point) öffnen",
+  text(fit(conf ? TR("SICHER? WLAN-Daten löschen und neu starten", "SURE? Delete Wi-Fi data and restart", "SÛR ? Effacer le Wi-Fi et redémarrer", "¿SEGURO? Borrar Wi-Fi y reiniciar", "SICURO? Elimina Wi-Fi e riavvia") : TR("Kein WLAN – eigenes WLAN (Access-Point) öffnen", "No Wi-Fi – open own Wi-Fi (access point)", "Pas de Wi-Fi – ouvrir un Wi-Fi propre (point d’accès)", "Sin Wi-Fi – abrir Wi-Fi propio (punto de acceso)", "Nessun Wi-Fi – apri Wi-Fi proprio (access point)"),
            w - 48),
        x + 24, y + rh / 2, fBold, conf ? C.text : C.muted, textdatum_t::middle_left);
   addZone(x, y, w, rh, Act::WifiAp);
 
-  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back},
-                         {busy ? "SUCHT …" : "NEU SUCHEN", C.accent, C.dark, Act::WifiScan}};
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back},
+                         {busy ? TR("SUCHT …", "SEARCHING …", "RECHERCHE …", "BUSCANDO …", "RICERCA …") : TR("NEU SUCHEN", "SEARCH AGAIN", "RECHERCHER", "BUSCAR DE NUEVO", "CERCA ANCORA"), C.accent, C.dark, Act::WifiScan}};
   buttonBar(b, 2);
 }
 
@@ -2166,11 +2200,11 @@ constexpr int kTvLineH = 30;
 void loadText() {
   tvRaw = "";
   if (tvSrc == TextSrc::Diag) {
-    tvTitle = "Diagnosebericht";
+    tvTitle = TR("Diagnosebericht", "Diagnostic report", "Rapport de diagnostic", "Informe de diagnóstico", "Rapporto diagnostico");
     app().diagnosticsText(tvRaw);
   } else {
-    tvTitle = "Profil " + String(tvArg + 1) + " – Klartext";
-    if (!app().slotText(tvArg, tvRaw)) tvRaw = "Ungültiger Profil-Platz";
+    tvTitle = TR("Profil ", "Profile ", "Profil ", "Perfil ", "Profilo ") + String(tvArg + 1) + TR(" – Klartext", " – plain text", " – texte", " – texto", " – testo");
+    if (!app().slotText(tvArg, tvRaw)) tvRaw = TR("Ungültiger Profil-Platz", "Invalid profile slot", "Emplacement de profil invalide", "Espacio de perfil no válido", "Slot profilo non valido");
   }
   tvWrapW = 0;
 }
@@ -2260,9 +2294,188 @@ void drawTextView() {
     const int thumbY = viewTop + 10 + (trackH - thumbH) * tvScroll / std::max(1, contentH - viewH);
     canvas.fillSmoothRoundRect(x + w - 16, thumbY, 6, thumbH, 3, C.faint);
   }
-  const BarButton b[] = {{"ZURÜCK", C.raised, C.text, Act::Back},
-                         {"NEU LADEN", C.accent, C.dark, Act::TextReload}};
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back},
+                         {TR("NEU LADEN", "RELOAD", "RECHARGER", "RECARGAR", "RICARICA"), C.accent, C.dark, Act::TextReload}};
   buttonBar(b, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Bezüge auf der SD-Karte: Liste und Einzelansicht mit Brühkurve
+// ---------------------------------------------------------------------------
+constexpr size_t kSdPage = 30;          ///< so viele Einträge auf einmal lesen
+constexpr int kSdRowH = 84;
+std::vector<shotlog::Entry> sdList;     ///< gelesene Einträge, der neueste zuerst
+size_t sdTotal = 0;
+int sdScroll = 0, sdContentH = 0;
+int sdTop = 0, sdBottom = 0;            ///< verschiebbarer Bereich (für das Wischen)
+int sdSel = -1;                         ///< geöffneter Eintrag
+Screen sdFrom = Screen::Main;           ///< dahin führt ZURÜCK aus der Liste
+CurvePoint sdCurve[kCurveMax];
+size_t sdCurveN = 0;
+
+void sdLoadMore() {
+  if (sdList.size() >= sdTotal) return;
+  const size_t first = sdList.size();
+  sdList.resize(first + kSdPage);
+  const size_t n = shotlog::list(first, sdList.data() + first, kSdPage);
+  sdList.resize(first + n);
+  if (n == 0) sdTotal = first;  // nicht lesbar: nicht endlos versuchen
+}
+
+void sdReload() {
+  sdList.clear();
+  sdTotal = shotlog::check() ? shotlog::count() : 0;
+  sdLoadMore();
+}
+
+void openShotList(Screen from) {
+  sdFrom = from;
+  sdScroll = 0;
+  sdReload();
+  screen = Screen::ShotList;
+}
+
+void openShot(int i) {
+  if (i < 0 || i >= static_cast<int>(sdList.size())) return;
+  sdSel = i;
+  sdCurveN = shotlog::readCurve(sdList[i].curve, sdCurve, kCurveMax);
+  screen = Screen::ShotDetail;
+}
+
+/// "JJJJ-MM-TT hh:mm:ss" -> "TT.MM.JJJJ  hh:mm"
+String sdDate(const char* stamp) {
+  int Y, M, D, h, m;
+  if (sscanf(stamp, "%d-%d-%d %d:%d", &Y, &M, &D, &h, &m) != 5) {
+    return TR("ohne Uhrzeit", "no time", "sans heure", "sin hora", "senza orario");
+  }
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%02d.%02d.%04d  %02d:%02d", D, M, Y, h, m);
+  return buf;
+}
+
+/// "18.0 g → 36.2 g  ·  1:2.01" (was bekannt ist)
+String sdDoseYield(const shotlog::Entry& e) {
+  char buf[48] = "";
+  if (!isnan(e.doseG) && !isnan(e.yieldG) && e.doseG > 0.1f) {
+    snprintf(buf, sizeof(buf), "%.1f g → %.1f g  ·  1:%.2f", e.doseG, e.yieldG, e.yieldG / e.doseG);
+  } else if (!isnan(e.yieldG)) {
+    snprintf(buf, sizeof(buf), "%.1f g", e.yieldG);
+  } else if (!isnan(e.doseG)) {
+    snprintf(buf, sizeof(buf), TR("Dosis %.1f g", "Dose %.1f g", "Dose %.1f g", "Dosis %.1f g", "Dose %.1f g"), e.doseG);
+  }
+  return buf;
+}
+
+void drawShotList() {
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  char title[64];
+  snprintf(title, sizeof(title), TR("Bezüge auf der SD-Karte  ·  %u", "Shots on the SD card  ·  %u", "Extractions sur la carte SD  ·  %u", "Extracciones en la tarjeta SD  ·  %u", "Erogazioni sulla scheda SD  ·  %u"), (unsigned)sdTotal);
+  text(title, x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  sdTop = kContentTop + 60;
+  sdBottom = barY - 16;
+  card(x, sdTop, w, sdBottom - sdTop);
+  const int viewTop = sdTop + 8, viewH = sdBottom - sdTop - 16;
+  if (!shotlog::available()) {
+    text(TR("Keine SD-Karte", "No SD card", "Pas de carte SD", "Sin tarjeta SD", "Nessuna scheda SD"), x + 32, viewTop + 40, fText, C.faint, textdatum_t::middle_left);
+  } else if (sdList.empty()) {
+    text(TR("Noch keine Bezüge gespeichert", "No shots saved yet", "Aucune extraction enregistrée", "Aún no hay extracciones guardadas", "Ancora nessuna erogazione salvata"), x + 32, viewTop + 40, fText, C.faint, textdatum_t::middle_left);
+  }
+  // Beim Verschieben nach unten weitere Einträge nachladen
+  sdContentH = static_cast<int>(sdList.size()) * kSdRowH;
+  if (sdList.size() < sdTotal && sdScroll + viewH > sdContentH - 2 * kSdRowH) {
+    sdLoadMore();
+    sdContentH = static_cast<int>(sdList.size()) * kSdRowH;
+  }
+  sdScroll = constrain(sdScroll, 0, std::max(0, sdContentH - viewH));
+  canvas.setClipRect(x, viewTop, w, viewH);
+  clipTop = viewTop;
+  clipBottom = viewTop + viewH;
+  for (size_t i = sdScroll / kSdRowH; i < sdList.size(); ++i) {
+    const int ry = viewTop + static_cast<int>(i) * kSdRowH - sdScroll;
+    if (ry > viewTop + viewH) break;
+    const shotlog::Entry& e = sdList[i];
+    if (i) canvas.drawFastHLine(x + 24, ry, w - 48, C.line);
+    const int cy = ry + kSdRowH / 2;
+    text(sdDate(e.stamp), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
+    font(fSmall);
+    text(fit(e.profile, 360), x + 32, cy + 18, fSmall, C.muted, textdatum_t::middle_left);
+    text(sdDoseYield(e), x + w - 260, cy, fText, C.muted, textdatum_t::middle_right);
+    char secs[16];
+    snprintf(secs, sizeof(secs), isnan(e.durationS) ? "– s" : "%.1f s", e.durationS);
+    text(secs, x + w - 32, cy, fTitle, C.text, textdatum_t::middle_right);
+    addZone(x, ry, w, kSdRowH, Act::SdShotOpen, static_cast<int>(i));
+    if ((i & 7) == 0) pollTouch();
+  }
+  canvas.clearClipRect();
+  clipTop = 0;
+  clipBottom = scrH;
+  if (sdContentH > viewH) {
+    const int trackH = viewH - 20;
+    const int thumbH = std::max(40, trackH * viewH / sdContentH);
+    const int thumbY = viewTop + 10 + (trackH - thumbH) * sdScroll / std::max(1, sdContentH - viewH);
+    canvas.fillSmoothRoundRect(x + w - 16, thumbY, 6, thumbH, 3, C.faint);
+  }
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back},
+                         {TR("NEU LADEN", "RELOAD", "RECHARGER", "RECARGAR", "RICARICA"), C.accent, C.dark, Act::SdReload}};
+  buttonBar(b, 2);
+}
+
+void drawShotDetail() {
+  if (sdSel < 0 || sdSel >= static_cast<int>(sdList.size())) {
+    screen = Screen::ShotList;
+    return;
+  }
+  const shotlog::Entry& e = sdList[sdSel];
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  text(sdDate(e.stamp), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  char buf[64];
+  snprintf(buf, sizeof(buf), "%u / %u", (unsigned)(sdSel + 1), (unsigned)sdTotal);
+  text(buf, x + w, kContentTop + 24, fText, C.muted, textdatum_t::middle_right);
+
+  // Angaben als Kacheln: Wert groß, Bezeichnung klein
+  struct Fact { const char* label; String value; };
+  std::vector<Fact> facts;
+  auto num = [](float v, const char* fmt) {
+    char b[24];
+    snprintf(b, sizeof(b), fmt, v);
+    return String(b);
+  };
+  facts.push_back({TR("Bezugszeit", "Shot time", "Durée", "Tiempo", "Tempo"), isnan(e.durationS) ? String("–") : num(e.durationS, "%.1f s")});
+  if (!isnan(e.doseG)) facts.push_back({TR("Dosis", "Dose", "Dose", "Dosis", "Dose"), num(e.doseG, "%.1f g")});
+  if (!isnan(e.yieldG)) facts.push_back({TR("Ertrag", "Yield", "Rendement", "Rendimiento", "Resa"), num(e.yieldG, "%.1f g")});
+  if (!isnan(e.doseG) && !isnan(e.yieldG) && e.doseG > 0.1f) facts.push_back({TR("Verhältnis", "Ratio", "Ratio", "Proporción", "Rapporto"), num(e.yieldG / e.doseG, "1:%.2f")});
+  if (!isnan(e.coffeeTemp)) facts.push_back({TR("Kaffeekessel", "Coffee boiler", "Chaudière café", "Caldera café", "Caldaia caffè"), num(e.coffeeTemp, "%.1f °C")});
+  const int fy = kContentTop + 60, fh = 96, gap = 16;
+  const int fw = (w - gap * (static_cast<int>(facts.size()) - 1)) / static_cast<int>(facts.size());
+  for (size_t i = 0; i < facts.size(); ++i) {
+    const int fx = x + static_cast<int>(i) * (fw + gap);
+    card(fx, fy, fw, fh);
+    text(facts[i].label, fx + 20, fy + 26, fSmall, C.muted, textdatum_t::middle_left);
+    font(fTitle);
+    text(fit(facts[i].value, fw - 40), fx + 20, fy + 64, fTitle, C.text, textdatum_t::middle_left);
+  }
+  // Profil, Maschine, Zeitquelle
+  String line = TR("Profil: ", "Profile: ", "Profil : ", "Perfil: ", "Profilo: ") + String(e.profile);
+  if (e.machine[0]) line += TR("   ·   Maschine: ", "   ·   Machine: ", "   ·   Machine : ", "   ·   Máquina: ", "   ·   Macchina: ") + String(e.machine);
+  line += e.fromMachine ? TR("   ·   Zeit von der Maschine", "   ·   time from the machine", "   ·   temps de la machine", "   ·   tiempo de la máquina", "   ·   tempo dalla macchina")
+                        : TR("   ·   Zeit von der Erkennung", "   ·   time from detection", "   ·   temps de la détection", "   ·   tiempo de la detección", "   ·   tempo dal rilevamento");
+  font(fText);
+  text(fit(line, w), x, fy + fh + 30, fText, C.muted, textdatum_t::middle_left);
+
+  const int cy = fy + fh + 60;
+  if (sdCurveN >= 2) {
+    drawCurve(x, cy, w, barY - 16 - cy, sdCurve, sdCurveN);
+  } else {
+    card(x, cy, w, barY - 16 - cy);
+    text(TR("Keine Brühkurve (ohne Waage)", "No brew curve (no scale)", "Pas de courbe (sans balance)", "Sin curva (sin báscula)", "Nessuna curva (senza bilancia)"), x + w / 2, cy + (barY - 16 - cy) / 2, fText, C.faint, textdatum_t::middle_center);
+  }
+  // Neuer = weiter oben in der Liste (kleinerer Index), älter = weiter unten
+  const bool newer = sdSel > 0;
+  const bool older = sdSel + 1 < static_cast<int>(sdList.size()) || sdList.size() < sdTotal;
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back},
+                         {TR("« NEUER", "« NEWER", "« PLUS RÉCENT", "« MÁS RECIENTE", "« PIÙ RECENTE"), newer ? C.raised : C.card, newer ? C.text : C.faint, newer ? Act::SdNewer : Act::None},
+                         {TR("ÄLTER »", "OLDER »", "PLUS ANCIEN »", "MÁS ANTIGUO »", "PIÙ VECCHIO »"), older ? C.raised : C.card, older ? C.text : C.faint, older ? Act::SdOlder : Act::None}};
+  buttonBar(b, 3);
 }
 
 /// Kurze Meldung über der Button-Leiste.
@@ -2300,9 +2513,23 @@ void handleAct(const Zone& z) {
     case Act::Back:
       if (screen == Screen::Menu) app().flushSettings();  // Änderungen beim Verlassen sofort sichern
       // WLAN und Textansicht werden aus dem Menü geöffnet
-      screen = (screen == Screen::Wifi || screen == Screen::TextView) ? Screen::Menu : Screen::Main;
+      if (screen == Screen::ShotDetail) screen = Screen::ShotList;
+      else if (screen == Screen::ShotList) screen = sdFrom;
+      else screen = (screen == Screen::Wifi || screen == Screen::TextView) ? Screen::Menu : Screen::Main;
       pendingAct = Act::None;
       break;
+    case Act::PortafilterTare: {
+      float g = NAN;
+      if (!app().cmdTarePortafilter(&g)) break;
+      if (isnan(g)) {
+        toast(TR("Tariert – jetzt mahlen", "Tared – grind now", "Taré – moudre maintenant", "Tarado – ahora a moler", "Tarato – ora macina"));
+      } else {
+        char buf[64];
+        snprintf(buf, sizeof(buf), TR("Siebträger %.1f g gespeichert – jetzt mahlen", "Portafilter %.1f g saved – grind now", "Porte-filtre %.1f g enregistré – moudre", "Portafiltro %.1f g guardado – a moler", "Portafiltro %.1f g salvato – macina"), g);
+        toast(buf);
+      }
+      break;
+    }
     case Act::BigToggle: bigView = bigShowsWeight ? BigView::Timer : BigView::Weight; break;
     case Act::LearnPump:    app().cmdStartTeach(TeachMode::Pump);    screen = Screen::Teach; break;
     case Act::LearnGrinder: app().cmdStartTeach(TeachMode::Grinder); screen = Screen::Teach; break;
@@ -2356,11 +2583,11 @@ void handleAct(const Zone& z) {
     // --- Profile ---
     case Act::SlotSelect:
       app().cmdSelectSlot(z.arg);
-      toast("Profil gewechselt");
+      toast(TR("Profil gewechselt", "Profile changed", "Profil changé", "Perfil cambiado", "Profilo cambiato"));
       break;
     case Act::SlotRename: {
-      const String title = "Profil " + String(z.arg + 1) + " umbenennen";
-      openKeyboard(KbPurpose::SlotName, z.arg, title, "Name des Profils, z. B. Maschine oder Ort",
+      const String title = TR("Profil ", "Profile ", "Profil ", "Perfil ", "Profilo ") + String(z.arg + 1) + TR(" umbenennen", " – rename", " – renommer", " – renombrar", " – rinomina");
+      openKeyboard(KbPurpose::SlotName, z.arg, title, TR("Name des Profils, z. B. Maschine oder Ort", "profile name, e.g. machine or place", "nom du profil, p. ex. machine ou lieu", "nombre del perfil, p. ej. máquina o lugar", "nome del profilo, es. macchina o luogo"),
                    z.arg < (int)cfg::kProfileSlots ? String(slotList[z.arg].name) : String(),
                    ProfileSlot::kNameLen - 1, false);
       break;
@@ -2368,36 +2595,36 @@ void handleAct(const Zone& z) {
     case Act::SlotText: openText(TextSrc::Slot, z.arg); break;
     case Act::SlotDelete:
       if (confirmTap(z.act, z.arg)) {
-        toast(app().cmdDeleteSlot(z.arg) ? "Profil gelöscht – Standardprofil aktiv" : "Löschen fehlgeschlagen");
+        toast(app().cmdDeleteSlot(z.arg) ? TR("Profil gelöscht – Standardprofil aktiv", "Profile deleted – default profile active", "Profil supprimé – profil par défaut actif", "Perfil borrado – perfil estándar activo", "Profilo eliminato – profilo standard attivo") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
       }
       break;
 
     // --- Gelerntes ---
     case Act::GrinderRename:
       if (z.arg < snap.grinderCount) {
-        openKeyboard(KbPurpose::GrinderName, z.arg, "Mühle umbenennen", "Name der Mühle",
+        openKeyboard(KbPurpose::GrinderName, z.arg, TR("Mühle umbenennen", "Rename grinder", "Renommer le moulin", "Renombrar molino", "Rinomina macinino"), TR("Name der Mühle", "grinder name", "nom du moulin", "nombre del molino", "nome del macinino"),
                      snap.grinderNames[z.arg], GrinderProfile::kNameLen - 1, false);
       }
       break;
     case Act::GrinderDelete:
-      if (confirmTap(z.act, z.arg)) toast(app().cmdDeleteGrinder(z.arg) ? "Mühle gelöscht" : "Löschen fehlgeschlagen");
+      if (confirmTap(z.act, z.arg)) toast(app().cmdDeleteGrinder(z.arg) ? TR("Mühle gelöscht", "Grinder deleted", "Moulin supprimé", "Molino borrado", "Macinino eliminato") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
       break;
     case Act::NoiseDelete:
       if (confirmTap(z.act, z.arg)) {
-        toast(app().cmdDeleteNoise(z.arg) ? "Störgeräusch gelöscht" : "Löschen fehlgeschlagen");
+        toast(app().cmdDeleteNoise(z.arg) ? TR("Störgeräusch gelöscht", "Noise deleted", "Bruit supprimé", "Ruido borrado", "Rumore eliminato") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
       }
       break;
     case Act::NoiseClear:
       if (confirmTap(z.act, z.arg)) {
         app().cmdClearNoise();
-        toast("Störgeräusche gelöscht");
+        toast(TR("Störgeräusche gelöscht", "Noises deleted", "Bruits supprimés", "Ruidos borrados", "Rumori eliminati"));
       }
       break;
 
     // --- Konto, WLAN, Diagnose ---
     case Act::AccountEdit:
-      openKeyboard(KbPurpose::CloudUser, 0, "La-Marzocco-Konto: E-Mail",
-                   "E-Mail der La-Marzocco-App – leer lassen = Konto entfernen", machine::config().cloudUser,
+      openKeyboard(KbPurpose::CloudUser, 0, TR("La-Marzocco-Konto: E-Mail", "La Marzocco account: email", "Compte La Marzocco : e-mail", "Cuenta La Marzocco: correo", "Account La Marzocco: e-mail"),
+                   TR("E-Mail der La-Marzocco-App – leer lassen = Konto entfernen", "email of the La Marzocco app – leave empty = remove account", "e-mail de l’app La Marzocco – laisser vide = supprimer le compte", "correo de la app La Marzocco – vacío = eliminar cuenta", "e-mail dell’app La Marzocco – vuoto = rimuovi account"), machine::config().cloudUser,
                    machine::kCloudLen - 1, false);
       break;
     case Act::WifiOpen:
@@ -2408,23 +2635,37 @@ void handleAct(const Zone& z) {
     case Act::WifiPick:
       if (z.arg < (int)wifiList.size()) {
         kbPendingSsid = wifiList[z.arg].ssid;
-        openKeyboard(KbPurpose::WifiPass, 0, "Passwort für „" + kbPendingSsid + "“",
-                     wifiList[z.arg].open ? "offenes WLAN – leer lassen" : "WLAN-Passwort", "", 63, true);
+        openKeyboard(KbPurpose::WifiPass, 0, TR("Passwort für „", "Password for “", "Mot de passe pour « ", "Contraseña para “", "Password per “") + kbPendingSsid + "“",
+                     wifiList[z.arg].open ? TR("offenes WLAN – leer lassen", "open Wi-Fi – leave empty", "Wi-Fi ouvert – laisser vide", "Wi-Fi abierta – dejar vacío", "Wi-Fi aperto – lascia vuoto") : TR("WLAN-Passwort", "Wi-Fi password", "Mot de passe Wi-Fi", "Contraseña Wi-Fi", "Password Wi-Fi"), "", 63, true);
       }
       break;
     case Act::WifiOther:
-      openKeyboard(KbPurpose::WifiSsid, 0, "Anderes WLAN", "Name (SSID) des WLANs", "", 32, false);
+      openKeyboard(KbPurpose::WifiSsid, 0, TR("Anderes WLAN", "Other Wi-Fi", "Autre Wi-Fi", "Otra Wi-Fi", "Altro Wi-Fi"), TR("Name (SSID) des WLANs", "Wi-Fi name (SSID)", "nom du Wi-Fi (SSID)", "nombre de la Wi-Fi (SSID)", "nome del Wi-Fi (SSID)"), "", 32, false);
       break;
     case Act::WifiAp:
       if (confirmTap(z.act, 0)) saveWifiAndRestart("", "");
       break;
     case Act::DiagOpen: openText(TextSrc::Diag, 0); break;
     case Act::SdCheck:
-      toast(shotlog::check() ? "SD-Karte bereit" : "Keine SD-Karte gefunden (FAT32?)");
+      toast(shotlog::check() ? TR("SD-Karte bereit", "SD card ready", "Carte SD prête", "Tarjeta SD lista", "Scheda SD pronta") : TR("Keine SD-Karte gefunden (FAT32?)", "No SD card found (FAT32?)", "Aucune carte SD trouvée (FAT32 ?)", "No se encontró tarjeta SD (¿FAT32?)", "Nessuna scheda SD trovata (FAT32?)"));
+      break;
+    case Act::SdShots:
+      if (shotlog::check()) openShotList(screen);
+      else toast(TR("Keine SD-Karte gefunden (FAT32?)", "No SD card found (FAT32?)", "Aucune carte SD trouvée (FAT32 ?)", "No se encontró tarjeta SD (¿FAT32?)", "Nessuna scheda SD trovata (FAT32?)"));
+      break;
+    case Act::SdShotOpen: openShot(z.arg); break;
+    case Act::SdNewer: openShot(sdSel - 1); break;
+    case Act::SdOlder:
+      if (sdSel + 1 >= static_cast<int>(sdList.size())) sdLoadMore();
+      openShot(sdSel + 1);
+      break;
+    case Act::SdReload:
+      sdReload();
+      toast(TR("Neu geladen", "Reloaded", "Rechargé", "Recargado", "Ricaricato"));
       break;
     case Act::TextReload:
       loadText();
-      toast("Neu geladen");
+      toast(TR("Neu geladen", "Reloaded", "Rechargé", "Recargado", "Ricaricato"));
       break;
 
     // --- Tastatur ---
@@ -2485,6 +2726,11 @@ void handleTouch() {
   }
   if (screen == Screen::TextView && ev.dragDy != 0 && ev.dragY >= tvTop && ev.dragY < tvBottom) {
     tvScroll -= ev.dragDy;
+    lastDrawMs = 0;
+    return;
+  }
+  if (screen == Screen::ShotList && ev.dragDy != 0 && ev.dragY >= sdTop && ev.dragY < sdBottom) {
+    sdScroll -= ev.dragDy;
     lastDrawMs = 0;
     return;
   }
@@ -2593,6 +2839,8 @@ void loop() {
     case Screen::Keyboard:    drawKeyboard(); break;
     case Screen::Wifi:        drawWifi(); break;
     case Screen::TextView:    drawTextView(); break;
+    case Screen::ShotList:    drawShotList(); break;
+    case Screen::ShotDetail:  drawShotDetail(); break;
   }
   drawToast();
   highlightPress(false);
@@ -2623,7 +2871,7 @@ void showUpdateProgress(int percent, const char* title) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%d %%", percent);
     text(buf, scrW / 2, top + 170, fValue, C.text, textdatum_t::middle_center);
-    text("Bitte nicht ausschalten", scrW / 2, top + 250, fText, C.muted, textdatum_t::middle_center);
+    text(TR("Bitte nicht ausschalten", "Please do not switch off", "Ne pas éteindre", "No apagar", "Non spegnere"), scrW / 2, top + 250, fText, C.muted, textdatum_t::middle_center);
   }
   pushFrame();
 }

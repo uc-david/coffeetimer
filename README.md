@@ -210,6 +210,10 @@ können gleichzeitig verbunden sein.
      Die Verbindung geht nur an `lion.lamarzocco.io` mit geprüftem Zertifikat. Werden E-Mail/Passwort abgelehnt,
      wird erst nach einer Änderung wieder versucht. Verlangt die Cloud eine neue Datenschutzerklärung, diese einmal
      in der App bestätigen.
+     **Wichtig:** Es funktioniert nur ein Konto mit E-Mail und Passwort. Die Anmeldung über Google oder Apple
+     geht nicht, denn dabei gibt es kein Passwort. Lehnt die Cloud die Anmeldung ab („E-Mail oder Passwort
+     falsch“), in der La-Marzocco-App über *Passwort vergessen* ein Passwort setzen, sich in der App direkt mit
+     E-Mail und Passwort anmelden und dieselben Daten im Coffee Timer eintragen.
    - **Ohne Konto:** Maschine in den Pairing-Modus bringen (Micra / Mini: aus, Brühhebel nach links, einschalten,
      5 s warten, Hebel zurück nach rechts), dann am Display *EINST. → Token → HOLEN*. Bei Maschinen, die schon mit
      einem Konto verbunden waren, liefert die Maschine hier keinen Token.

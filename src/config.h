@@ -72,13 +72,17 @@ constexpr uint32_t kWarmupFrames = 30;
 constexpr size_t kProfileSlots = 5;
 
 /// Mikrofon-Verstärkung (digitaler Faktor in M5Unified): Standard und Grenzen.
-constexpr uint8_t kMicGainDefault = 16;
+constexpr uint8_t kMicGainDefault = 1;
+/// Verstärkung, auf die sich die Startpegel des Standardprofils beziehen (dort
+/// eingemessen); auch Annahme für ältere Aufnahmen ohne gespeicherte Verstärkung.
+/// Die Erkennung rechnet sie auf die aktuelle Verstärkung um.
+constexpr uint8_t kMicGainReference = 16;
 constexpr uint8_t kMicGainMin = 1;
 constexpr uint8_t kMicGainMax = 64;
 
 /// Standardprofil (ohne Teach): Erkannt wird jedes gleichmäßige Geräusch
 /// deutlich über dem automatisch gemessenen Raumpegel – ein Teach (KI) macht
-/// die Erkennung spezifisch. Startwerte (Verstärkung 16), danach automatisch:
+/// die Erkennung spezifisch. Startwerte (bei kMicGainReference), danach automatisch:
 constexpr float kDefaultBgDb = -67.0f;
 constexpr float kDefaultPumpDb = -46.0f;
 /// Abstand Pumpe – Hintergrund, auf den die Pegel-Schwelle bezogen wird
@@ -162,6 +166,11 @@ constexpr uint32_t kWeightSettleMs = 4000;
 
 /// Dosier-Tara: Ab diesem Gewicht gilt ein ruhiger Wert als Kaffeemehl-Dosis ...
 constexpr float kMinDoseG = 3.0f;
+/// Mehr Kaffeemehl gibt es nicht – größere Werte stammen aus einer noch nicht
+/// ausgeführten Tara (z. B. der Siebträger selbst) und werden nicht als Dosis genommen.
+constexpr float kMaxDoseG = 40.0f;
+/// So lange nach einer Dosier-Tara wird noch keine Dosis übernommen (Tara läuft noch).
+constexpr uint32_t kDoseSettleMs = 2000;
 /// ... und wird höchstens so lange danach dem nächsten Bezug zugeordnet.
 constexpr uint32_t kDoseValidMs = 15 * 60 * 1000;
 

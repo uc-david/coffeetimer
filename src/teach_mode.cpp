@@ -5,6 +5,7 @@
  * @brief Implementierung des Teach-Modus und der Qualitätsbewertung.
  */
 #include "teach_mode.h"
+#include "i18n.h"
 
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -104,7 +105,7 @@ void TeachController::start(uint32_t nowMs, TeachMode mode, const DetectorSettin
   bgRmsDb_ = -90.0f;
   enterPhase(TeachPhase::Background, nowMs);
   if (!bgFrames_ || !pumpFrames_) {
-    fail("Nicht genug Speicher für die Aufnahme (PSRAM).");
+    fail(TR("Nicht genug Speicher für die Aufnahme (PSRAM).", "Not enough memory for the recording (PSRAM).", "Mémoire insuffisante pour l’enregistrement (PSRAM).", "Memoria insuficiente para la grabación (PSRAM).", "Memoria insufficiente per la registrazione (PSRAM)."));
   }
 }
 
@@ -157,35 +158,34 @@ const char* TeachController::instruction() const {
     const bool grinder = mode_ == TeachMode::Grinder;
     switch (phase_) {
       case TeachPhase::Background:
-        return grinder ? "Schritt 1/3: Ruhe bitte! Mühle und Maschine AUS – Hintergrund wird aufgenommen."
-                       : "Schritt 1/3: Ruhe bitte! Gerät noch AUS – Hintergrund wird aufgenommen.";
+        return grinder ? TR("Schritt 1/3: Ruhe bitte! Mühle und Maschine AUS – Hintergrund wird aufgenommen.", "Step 1/3: Quiet please! Grinder and machine OFF – recording background.", "Étape 1/3 : silence ! Moulin et machine ÉTEINTS – enregistrement du fond.", "Paso 1/3: ¡silencio! Molino y máquina APAGADOS – grabando el fondo.", "Passo 1/3: silenzio! Macinino e macchina SPENTI – registrazione del fondo.")
+                       : TR("Schritt 1/3: Ruhe bitte! Gerät noch AUS – Hintergrund wird aufgenommen.", "Step 1/3: Quiet please! Device still OFF – recording background.", "Étape 1/3 : silence ! Appareil encore ÉTEINT – enregistrement du fond.", "Paso 1/3: ¡silencio! Aparato aún APAGADO – grabando el fondo.", "Passo 1/3: silenzio! Apparecchio ancora SPENTO – registrazione del fondo.");
       case TeachPhase::WaitPump:
-        return grinder ? "Schritt 2/3: Jetzt die MÜHLE mahlen lassen."
-                       : "Schritt 2/3: Jetzt das Störgeräusch einschalten (z. B. Milchaufschäumer).";
+        return grinder ? TR("Schritt 2/3: Jetzt die MÜHLE mahlen lassen.", "Step 2/3: Now let the GRINDER grind.", "Étape 2/3 : faites maintenant moudre le MOULIN.", "Paso 2/3: ahora deja moler el MOLINO.", "Passo 2/3: ora fai macinare il MACININO.")
+                       : TR("Schritt 2/3: Jetzt das Störgeräusch einschalten (z. B. Milchaufschäumer).", "Step 2/3: Now switch on the noise source (e.g. milk frother).", "Étape 2/3 : allumez maintenant la source de bruit (p. ex. mousseur à lait).", "Paso 2/3: enciende ahora la fuente de ruido (p. ej. espumador).", "Passo 2/3: ora accendi la fonte di rumore (es. montalatte).");
       case TeachPhase::RecordPump:
-        return grinder ? "Schritt 3/3: Aufnahme läuft – normal mahlen, danach ausschalten."
-                       : "Schritt 3/3: Aufnahme läuft – Gerät normal laufen lassen, danach ausschalten.";
+        return grinder ? TR("Schritt 3/3: Aufnahme läuft – normal mahlen, danach ausschalten.", "Step 3/3: Recording – grind as usual, then switch off.", "Étape 3/3 : enregistrement – moudre normalement, puis éteindre.", "Paso 3/3: grabando – muele con normalidad y luego apaga.", "Passo 3/3: registrazione – macina normalmente, poi spegni.")
+                       : TR("Schritt 3/3: Aufnahme läuft – Gerät normal laufen lassen, danach ausschalten.", "Step 3/3: Recording – let the device run as usual, then switch off.", "Étape 3/3 : enregistrement – laisser fonctionner l’appareil, puis éteindre.", "Paso 3/3: grabando – deja funcionar el aparato y luego apágalo.", "Passo 3/3: registrazione – lascia funzionare l’apparecchio, poi spegni.");
       case TeachPhase::Done:
-        return error ? "Aufnahme nicht verwendbar – bitte wiederholen."
-                     : grinder ? "Aufnahme fertig – als Mühle speichern oder ergänzen?"
-                               : "Aufnahme fertig – Störgeräusch speichern oder ergänzen?";
+        return error ? TR("Aufnahme nicht verwendbar – bitte wiederholen.", "Recording not usable – please repeat.", "Enregistrement inutilisable – veuillez recommencer.", "Grabación no utilizable – repítela.", "Registrazione non utilizzabile – ripeti.")
+                     : grinder ? TR("Aufnahme fertig – als Mühle speichern oder ergänzen?", "Recording done – save as grinder or add?", "Enregistrement terminé – enregistrer comme moulin ou ajouter ?", "Grabación lista – ¿guardar como molino o añadir?", "Registrazione pronta – salvare come macinino o aggiungere?")
+                               : TR("Aufnahme fertig – Störgeräusch speichern oder ergänzen?", "Recording done – save noise or add?", "Enregistrement terminé – enregistrer le bruit ou ajouter ?", "Grabación lista – ¿guardar ruido o añadir?", "Registrazione pronta – salvare il rumore o aggiungere?");
       default:
         break;
     }
   }
   switch (phase_) {
     case TeachPhase::Idle:
-      return "Teach-Modus nicht aktiv.";
+      return TR("Teach-Modus nicht aktiv.", "Teach mode not active.", "Mode apprentissage inactif.", "Modo aprendizaje no activo.", "Modalità apprendimento non attiva.");
     case TeachPhase::Background:
-      return "Schritt 1/3: Ruhe bitte! Pumpe AUS lassen – Hintergrund wird aufgenommen.";
+      return TR("Schritt 1/3: Ruhe bitte! Pumpe AUS lassen – Hintergrund wird aufgenommen.", "Step 1/3: Quiet please! Keep the pump OFF – recording background.", "Étape 1/3 : silence ! Laisser la pompe ÉTEINTE – enregistrement du fond.", "Paso 1/3: ¡silencio! Deja la bomba APAGADA – grabando el fondo.", "Passo 1/3: silenzio! Lascia la pompa SPENTA – registrazione del fondo.");
     case TeachPhase::WaitPump:
-      return "Schritt 2/3: Jetzt einen normalen BEZUG starten (am besten mit Kaffee).";
+      return TR("Schritt 2/3: Jetzt einen normalen BEZUG starten (am besten mit Kaffee).", "Step 2/3: Now start a normal SHOT (ideally with coffee).", "Étape 2/3 : lancez maintenant une EXTRACTION normale (idéalement avec café).", "Paso 2/3: inicia ahora una EXTRACCIÓN normal (mejor con café).", "Passo 2/3: avvia ora un’EROGAZIONE normale (meglio con caffè).");
     case TeachPhase::RecordPump:
-      return "Schritt 3/3: Aufnahme läuft – Bezug wie gewohnt beenden. "
-             "Endet automatisch, wenn die Pumpe aus ist.";
+      return TR("Schritt 3/3: Aufnahme läuft – Bezug wie gewohnt beenden. Endet automatisch, wenn die Pumpe aus ist.", "Step 3/3: Recording – end the shot as usual. Stops automatically when the pump is off.", "Étape 3/3 : enregistrement – terminer l’extraction comme d’habitude. S’arrête automatiquement quand la pompe s’arrête.", "Paso 3/3: grabando – termina la extracción como siempre. Se detiene sola al apagarse la bomba.", "Passo 3/3: registrazione – termina l’erogazione come sempre. Si ferma da sola quando la pompa si spegne.");
     case TeachPhase::Done:
-      return error ? "Aufnahme nicht verwendbar – bitte wiederholen."
-                   : "Aufnahme fertig – Profil ersetzen oder ergänzen.";
+      return error ? TR("Aufnahme nicht verwendbar – bitte wiederholen.", "Recording not usable – please repeat.", "Enregistrement inutilisable – veuillez recommencer.", "Grabación no utilizable – repítela.", "Registrazione non utilizzabile – ripeti.")
+                   : TR("Aufnahme fertig – Profil ersetzen oder ergänzen.", "Recording done – replace or add to the profile.", "Enregistrement terminé – remplacer ou compléter le profil.", "Grabación lista – sustituir o completar el perfil.", "Registrazione pronta – sostituisci o integra il profilo.");
   }
   return "";
 }
@@ -225,14 +225,11 @@ void TeachController::process(const AudioFrame& f) {
       }
       progress_ = constrain(static_cast<float>(elapsed) / cfg::kTeachWaitPumpTimeoutMs, 0.0f, 1.0f);
       if (elapsed >= cfg::kTeachWaitPumpTimeoutMs) {
-        fail("Nichts gehört: Der Pegel stieg in %u s nicht um mindestens %.0f dB über "
-             "den Hintergrund (%.1f dBFS).",
+        fail(TR("Nichts gehört: Der Pegel stieg in %u s nicht um mindestens %.0f dB über den Hintergrund (%.1f dBFS).", "Nothing heard: in %u s the level did not rise at least %.0f dB above the background (%.1f dBFS).", "Rien entendu : en %u s le niveau n’a pas dépassé le fond d’au moins %.0f dB (%.1f dBFS).", "No se oyó nada: en %u s el nivel no superó el fondo en al menos %.0f dB (%.1f dBFS).", "Nessun suono: in %u s il livello non ha superato il fondo di almeno %.0f dB (%.1f dBFS)."),
              (unsigned)(cfg::kTeachWaitPumpTimeoutMs / 1000), cfg::kTeachPumpTriggerDb, bgRmsDb_);
         result_.addMessage(!isNoiseMode(mode_)
-            ? "Tipp: Gerät näher an die Maschine stellen (Pumpe sitzt meist unten/hinten) und "
-              "die Pumpe während Schritt 2 einschalten."
-            : "Tipp: Das Geräusch während Schritt 2 einschalten. Ist es sehr leise, stört "
-              "es die Erkennung ohnehin nicht.");
+            ? TR("Tipp: Gerät näher an die Maschine stellen (Pumpe sitzt meist unten/hinten) und die Pumpe während Schritt 2 einschalten.", "Tip: place the device closer to the machine (the pump is usually at the bottom/back) and switch the pump on during step 2.", "Astuce : rapprocher l’appareil de la machine (la pompe est souvent en bas/derrière) et lancer la pompe pendant l’étape 2.", "Consejo: acerca el aparato a la máquina (la bomba suele estar abajo/detrás) y enciende la bomba en el paso 2.", "Suggerimento: avvicina l’apparecchio alla macchina (la pompa è di solito in basso/dietro) e accendi la pompa nel passo 2.")
+            : TR("Tipp: Das Geräusch während Schritt 2 einschalten. Ist es sehr leise, stört es die Erkennung ohnehin nicht.", "Tip: switch the noise on during step 2. If it is very quiet, it will not disturb detection anyway.", "Astuce : lancer le bruit pendant l’étape 2. S’il est très faible, il ne gêne de toute façon pas la détection.", "Consejo: enciende el ruido en el paso 2. Si es muy débil, no molesta a la detección.", "Suggerimento: accendi il rumore nel passo 2. Se è molto debole non disturba comunque il rilevamento."));
       }
       break;
     }
@@ -308,13 +305,12 @@ void TeachController::finishBackground() {
   // Bereits hier abbrechen, wenn der Hintergrund unbrauchbar ist – sonst würde
   // der Benutzer unnötig auf die Pumpe warten.
   if (bgCount_ < 10) {
-    fail("Hintergrundaufnahme fehlgeschlagen (zu wenige Audiodaten). Mikrofon prüfen.");
+    fail(TR("Hintergrundaufnahme fehlgeschlagen (zu wenige Audiodaten). Mikrofon prüfen.", "Background recording failed (too little audio data). Check the microphone.", "Échec de l’enregistrement du fond (trop peu de données audio). Vérifier le micro.", "Error al grabar el fondo (pocos datos de audio). Revisa el micrófono.", "Registrazione del fondo non riuscita (pochi dati audio). Controlla il microfono."));
     return;
   }
   const float clip = meanClip(bgFrames_, bgCount_);
   if (clip > cfg::kQualMaxClipRatio) {
-    fail("Hintergrund übersteuert (%.1f %% der Samples) – lautes Störgeräusch während "
-         "Schritt 1. Alles aus? Bitte in Ruhe wiederholen.", clip * 100.0f);
+    fail(TR("Hintergrund übersteuert (%.1f %% der Samples) – lautes Störgeräusch während Schritt 1. Alles aus? Bitte in Ruhe wiederholen.", "Background clipping (%.1f %% of samples) – loud noise during step 1. Everything off? Please repeat in silence.", "Fond saturé (%.1f %% des échantillons) – bruit fort pendant l’étape 1. Tout est éteint ? Recommencer au calme.", "Fondo saturado (%.1f %% de las muestras) – ruido fuerte en el paso 1. ¿Todo apagado? Repite en silencio.", "Fondo saturato (%.1f %% dei campioni) – rumore forte nel passo 1. Tutto spento? Ripeti in silenzio."), clip * 100.0f);
   }
 }
 
@@ -399,8 +395,7 @@ void TeachController::analyzePump() {
   r.trainFrames = static_cast<uint16_t>(std::min(active.size(), classifier::kMaxFramesPerRecord));
 
   if (active.size() * cfg::kFrameSize * 1000 / cfg::kSampleRate < cfg::kTeachPumpMinActiveMs) {
-    fail("Pumpe nur %.1f s hörbar (mind. %.0f s nötig). Bezug länger laufen lassen bzw. "
-         "Gerät näher an die Pumpe stellen.",
+    fail(TR("Pumpe nur %.1f s hörbar (mind. %.0f s nötig). Bezug länger laufen lassen bzw. Gerät näher an die Pumpe stellen.", "Pump audible for only %.1f s (at least %.0f s needed). Let the shot run longer or move the device closer to the pump.", "Pompe audible seulement %.1f s (au moins %.0f s requis). Prolonger l’extraction ou rapprocher l’appareil de la pompe.", "Bomba audible solo %.1f s (mín. %.0f s). Deja correr más la extracción o acerca el aparato a la bomba.", "Pompa udibile solo %.1f s (min. %.0f s). Prolunga l’erogazione o avvicina l’apparecchio alla pompa."),
          r.activeSeconds, cfg::kTeachPumpMinActiveMs / 1000.0f);
     return;
   }
@@ -446,37 +441,31 @@ void TeachController::analyzePump() {
   bool error = false, warning = false;
   if (r.clipRatio > cfg::kQualMaxClipRatio) {
     error = true;
-    r.addMessage("Übersteuert: %.1f %% der Samples am Anschlag. Gerät weiter von der "
-                 "Pumpe entfernt aufstellen bzw. Mikrofon-Verstärkung verringern.", r.clipRatio * 100.0f);
+    r.addMessage(TR("Übersteuert: %.1f %% der Samples am Anschlag. Gerät weiter von der Pumpe entfernt aufstellen bzw. Mikrofon-Verstärkung verringern.", "Clipping: %.1f %% of samples at full scale. Place the device further from the pump or reduce the microphone gain.", "Saturation : %.1f %% des échantillons au maximum. Éloigner l’appareil de la pompe ou réduire le gain du micro.", "Saturación: %.1f %% de las muestras al máximo. Aleja el aparato de la bomba o reduce la ganancia del micrófono.", "Saturazione: %.1f %% dei campioni al massimo. Allontana l’apparecchio dalla pompa o riduci il guadagno del microfono."), r.clipRatio * 100.0f);
   }
   if (r.snrDb < cfg::kQualMinSnrDb) {
     error = true;
-    r.addMessage("Pumpe im leisen Teil nur %.1f dB über dem Hintergrund (mind. %.0f dB). "
-                 "Näher an die Pumpe oder Störquellen (Radio, Mühle, Gespräche) abstellen.",
+    r.addMessage(TR("Pumpe im leisen Teil nur %.1f dB über dem Hintergrund (mind. %.0f dB). Näher an die Pumpe oder Störquellen (Radio, Mühle, Gespräche) abstellen.", "Pump only %.1f dB above background in its quiet part (at least %.0f dB). Move closer to the pump or switch off noise sources (radio, grinder, talking).", "Pompe seulement %.1f dB au-dessus du fond dans sa partie faible (au moins %.0f dB). Se rapprocher de la pompe ou couper les bruits (radio, moulin, conversations).", "Bomba solo %.1f dB sobre el fondo en su parte suave (mín. %.0f dB). Acércate a la bomba o apaga fuentes de ruido (radio, molino, conversaciones).", "Pompa solo %.1f dB sopra il fondo nella parte debole (min. %.0f dB). Avvicinati alla pompa o elimina i rumori (radio, macinino, conversazioni)."),
                  r.snrDb, cfg::kQualMinSnrDb);
   }
   if (!error && r.snrDb < cfg::kQualGoodSnrDb) {
     warning = true;
-    r.addMessage("Geringer Pegelabstand im leisen Teil (%.1f dB). Erkennung kann bei "
-                 "Nebengeräuschen unzuverlässig sein.", r.snrDb);
+    r.addMessage(TR("Geringer Pegelabstand im leisen Teil (%.1f dB). Erkennung kann bei Nebengeräuschen unzuverlässig sein.", "Small level margin in the quiet part (%.1f dB). Detection may be unreliable with background noise.", "Faible écart de niveau dans la partie faible (%.1f dB). La détection peut être peu fiable avec du bruit.", "Poco margen de nivel en la parte suave (%.1f dB). La detección puede fallar con ruido de fondo.", "Margine di livello ridotto nella parte debole (%.1f dB). Il rilevamento può essere inaffidabile con rumori."), r.snrDb);
   }
   if (r.bgStdDb > cfg::kQualBgStdWarnDb) {
     warning = true;
-    r.addMessage("Hintergrund war unruhig (±%.1f dB). Teach am besten in ruhiger Umgebung "
-                 "wiederholen.", r.bgStdDb);
+    r.addMessage(TR("Hintergrund war unruhig (±%.1f dB). Teach am besten in ruhiger Umgebung wiederholen.", "Background was unsteady (±%.1f dB). Best repeat the teach in a quiet place.", "Le fond était instable (±%.1f dB). Recommencer de préférence au calme.", "El fondo era inestable (±%.1f dB). Mejor repetir en un lugar tranquilo.", "Il fondo era instabile (±%.1f dB). Meglio ripetere in un ambiente tranquillo."), r.bgStdDb);
   }
   if (!error) {
-    r.addMessage("Pumpe läuft gleichmäßig (±%.1f dB) – unruhigere Geräusche über ±%.1f dB "
-                 "(Niesen, Sprechen, Klappern) werden ignoriert.", r.pumpSteadiness, p.steadyThreshold);
+    r.addMessage(TR("Pumpe läuft gleichmäßig (±%.1f dB) – unruhigere Geräusche über ±%.1f dB (Niesen, Sprechen, Klappern) werden ignoriert.", "Pump runs steadily (±%.1f dB) – less steady sounds above ±%.1f dB (sneezing, talking, clattering) are ignored.", "La pompe est régulière (±%.1f dB) – les bruits plus irréguliers au-delà de ±%.1f dB (éternuements, paroles, cliquetis) sont ignorés.", "La bomba es estable (±%.1f dB) – los ruidos más irregulares de ±%.1f dB (estornudos, voces, golpes) se ignoran.", "La pompa è costante (±%.1f dB) – i rumori più irregolari oltre ±%.1f dB (starnuti, voci, rumori) vengono ignorati."), r.pumpSteadiness, p.steadyThreshold);
     if (pumpKnown) {
-      r.addMessage("Die bisherige KI erkennt %.0f %% dieser Aufnahme als Pumpe%s", r.clsAsPump * 100.0f,
-                   r.clsAsPump < 0.8f ? " – „Ergänzen“ bringt ihr diese Variante bei." : ".");
+      r.addMessage(TR("Die bisherige KI erkennt %.0f %% dieser Aufnahme als Pumpe%s", "The current AI recognises %.0f %% of this recording as pump%s", "L’IA actuelle reconnaît %.0f %% de cet enregistrement comme pompe%s", "La IA actual reconoce el %.0f %% de esta grabación como bomba%s", "L’IA attuale riconosce il %.0f %% di questa registrazione come pompa%s"), r.clsAsPump * 100.0f,
+                   r.clsAsPump < 0.8f ? TR(" – „Ergänzen“ bringt ihr diese Variante bei.", " – “Add” teaches it this variant.", " – « Ajouter » lui apprend cette variante.", " – «Añadir» le enseña esta variante.", " – «Aggiungi» le insegna questa variante.") : ".");
     }
-    r.addMessage("%u Klangbilder aus %.1f s Pumpenlauf für die KI.", (unsigned)r.trainFrames, r.activeSeconds);
+    r.addMessage(TR("%u Klangbilder aus %.1f s Pumpenlauf für die KI.", "%u sound frames from %.1f s of pumping for the AI.", "%u empreintes issues de %.1f s de pompage pour l’IA.", "%u muestras de %.1f s de bombeo para la IA.", "%u campioni da %.1f s di pompaggio per l’IA."), (unsigned)r.trainFrames, r.activeSeconds);
   }
   if (r.suggestedOffDelayMs > settings_.offDelayMs) {
-    r.addMessage("Pause von %.1f s erkannt (Pre-Infusion?) – Ausschaltverzögerung wird auf "
-                 "%.1f s gesetzt.", r.longestPauseMs / 1000.0f, r.suggestedOffDelayMs / 1000.0f);
+    r.addMessage(TR("Pause von %.1f s erkannt (Pre-Infusion?) – Ausschaltverzögerung wird auf %.1f s gesetzt.", "Pause of %.1f s detected (pre-infusion?) – off delay is set to %.1f s.", "Pause de %.1f s détectée (pré-infusion ?) – délai d’arrêt réglé sur %.1f s.", "Pausa de %.1f s detectada (¿preinfusión?) – retardo de apagado fijado en %.1f s.", "Pausa di %.1f s rilevata (preinfusione?) – ritardo di spegnimento impostato a %.1f s."), r.longestPauseMs / 1000.0f, r.suggestedOffDelayMs / 1000.0f);
   }
 
   // --- Gesamtnote 0..100 ---
@@ -492,7 +481,7 @@ void TeachController::analyzePump() {
   if (r.quality == TeachQuality::Ok) {
     // Positive Zusammenfassung an den Anfang stellen.
     char summary[TeachResult::kMessageLen];
-    snprintf(summary, sizeof(summary), "Aufnahme gut: Pumpe %.1f dB über Hintergrund, %.1f s hörbar.", r.snrDb,
+    snprintf(summary, sizeof(summary), TR("Aufnahme gut: Pumpe %.1f dB über Hintergrund, %.1f s hörbar.", "Good recording: pump %.1f dB above background, audible for %.1f s.", "Bon enregistrement : pompe %.1f dB au-dessus du fond, audible %.1f s.", "Buena grabación: bomba %.1f dB sobre el fondo, audible %.1f s.", "Buona registrazione: pompa %.1f dB sopra il fondo, udibile %.1f s."), r.snrDb,
              r.activeSeconds);
     if (r.messageCount < TeachResult::kMaxMessages) {
       memmove(r.messages[1], r.messages[0], TeachResult::kMessageLen * r.messageCount);
@@ -501,8 +490,7 @@ void TeachController::analyzePump() {
     strncpy(r.messages[0], summary, TeachResult::kMessageLen);
   }
 
-  Serial.printf("[teach] snr=%.1f bgStd=%.1f aktiv=%.1fs pause=%lums steady(p95)=%.2f steadyTh=%.2f "
-                "kiPumpe=%.2f klangbilder=%u score=%d\n",
+  Serial.printf("[teach] snr=%.1f bgStd=%.1f aktiv=%.1fs pause=%lums steady(p95)=%.2f steadyTh=%.2f kiPumpe=%.2f klangbilder=%u score=%d\n",
                 r.snrDb, r.bgStdDb, r.activeSeconds, (unsigned long)r.longestPauseMs, r.pumpSteadiness,
                 p.steadyThreshold, r.clsAsPump, (unsigned)r.trainFrames, r.score);
 
@@ -515,7 +503,7 @@ void TeachController::analyzeNoise() {
   clearResult();
   NoiseProfile::Entry& e = r.noise;
   const bool grinder = mode_ == TeachMode::Grinder;
-  const char* what = grinder ? "Mühle" : "Störgeräusch";
+  const char* what = grinder ? TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino") : TR("Störgeräusch", "Noise", "Bruit", "Ruido", "Rumore");
 
   // Eigener Hintergrund (Schritt 1) und eigene Verstärkung des Geräuschs.
   e.micGain = gain_;
@@ -532,7 +520,7 @@ void TeachController::analyzeNoise() {
   r.clipRatio = meanClip(pumpFrames_, pumpCount_);
   r.trainFrames = static_cast<uint16_t>(std::min(active.size(), classifier::kMaxFramesPerRecord));
   if (r.activeSeconds * 1000.0f < cfg::kTeachNoiseMinActiveMs) {
-    fail("%s nur %.1f s hörbar (mind. %.0f s nötig). Länger laufen lassen.", what,
+    fail(TR("%s nur %.1f s hörbar (mind. %.0f s nötig). Länger laufen lassen.", "%s audible for only %.1f s (at least %.0f s needed). Let it run longer.", "%s audible seulement %.1f s (au moins %.0f s requis). Laisser tourner plus longtemps.", "%s audible solo %.1f s (mín. %.0f s). Déjalo funcionar más tiempo.", "%s udibile solo %.1f s (min. %.0f s). Lascialo funzionare più a lungo."), what,
          r.activeSeconds, cfg::kTeachNoiseMinActiveMs / 1000.0f);
     return;
   }
@@ -557,49 +545,47 @@ void TeachController::analyzeNoise() {
   bool error = false, warning = false;
   if (r.clipRatio > cfg::kQualMaxClipRatio) {
     error = true;
-    r.addMessage("Übersteuert (%.1f %% der Samples) – Gerät weiter entfernt aufnehmen.",
+    r.addMessage(TR("Übersteuert (%.1f %% der Samples) – Gerät weiter entfernt aufnehmen.", "Clipping (%.1f %% of samples) – record from further away.", "Saturation (%.1f %% des échantillons) – enregistrer plus loin.", "Saturación (%.1f %% de las muestras) – graba desde más lejos.", "Saturazione (%.1f %% dei campioni) – registra da più lontano."),
                  r.clipRatio * 100.0f);
   }
   if (r.bgStdDb > cfg::kQualBgStdWarnDb) {
     warning = true;
-    r.addMessage("Hintergrund war unruhig (±%.1f dB) – Schritt 1 am besten in Ruhe wiederholen.", r.bgStdDb);
+    r.addMessage(TR("Hintergrund war unruhig (±%.1f dB) – Schritt 1 am besten in Ruhe wiederholen.", "Background was unsteady (±%.1f dB) – best repeat step 1 in silence.", "Le fond était instable (±%.1f dB) – refaire l’étape 1 au calme.", "El fondo era inestable (±%.1f dB) – mejor repetir el paso 1 en silencio.", "Il fondo era instabile (±%.1f dB) – meglio ripetere il passo 1 in silenzio."), r.bgStdDb);
   }
   if (!error) {
-    r.addMessage("Bisher zu %.0f %% als Pumpe erkannt%s", r.clsAsPump * 100.0f,
-                 !pumpKnown ? " (Pumpe noch nicht eingelernt)." : ".");
+    r.addMessage(TR("Bisher zu %.0f %% als Pumpe erkannt%s", "So far recognised as pump at %.0f %%%s", "Jusqu’ici reconnu comme pompe à %.0f %%%s", "Hasta ahora reconocido como bomba al %.0f %%%s", "Finora riconosciuto come pompa al %.0f %%%s"), r.clsAsPump * 100.0f,
+                 !pumpKnown ? TR(" (Pumpe noch nicht eingelernt).", " (pump not learned yet).", " (pompe pas encore apprise).", " (bomba aún no aprendida).", " (pompa non ancora appresa).") : ".");
     if (!grinder && r.clsAsPump < 0.02f) {
-      r.addMessage("Wurde ohnehin nicht als Pumpe erkannt – Speichern schadet nicht und schärft die KI.");
+      r.addMessage(TR("Wurde ohnehin nicht als Pumpe erkannt – Speichern schadet nicht und schärft die KI.", "Was not recognised as pump anyway – saving does no harm and sharpens the AI.", "N’était de toute façon pas reconnu comme pompe – l’enregistrer ne nuit pas et affine l’IA.", "No se reconocía como bomba – guardarlo no perjudica y mejora la IA.", "Non era comunque riconosciuto come pompa – salvarlo non nuoce e affina l’IA."));
     }
   }
   // Ergänzen-Vorschlag: was die KI in der Aufnahme hört
   if (grinder && grinders_ && r.grinderMatch >= 0) {
     if (r.grinderMatchShare >= 0.2f) {
-      r.addMessage("Die KI hört zu %.0f %% „%s“ – „Ergänzen“, wenn es dieselbe Mühle ist, sonst als neue "
-                   "Mühle speichern.", r.grinderMatchShare * 100.0f, grinders_->names[r.grinderMatch]);
+      r.addMessage(TR("Die KI hört zu %.0f %% „%s“ – „Ergänzen“, wenn es dieselbe Mühle ist, sonst als neue Mühle speichern.", "The AI hears %.0f %% “%s” – “Add” if it is the same grinder, otherwise save as a new grinder.", "L’IA entend à %.0f %% « %s » – « Ajouter » s’il s’agit du même moulin, sinon enregistrer un nouveau moulin.", "La IA oye al %.0f %% «%s» – «Añadir» si es el mismo molino; si no, guardar como molino nuevo.", "L’IA sente al %.0f %% «%s» – «Aggiungi» se è lo stesso macinino, altrimenti salva come nuovo macinino."), r.grinderMatchShare * 100.0f, grinders_->names[r.grinderMatch]);
     } else {
-      r.addMessage("„Ergänzen“ fügt die Aufnahme „%s“ hinzu – bei einer anderen Mühle als neue Mühle speichern.",
+      r.addMessage(TR("„Ergänzen“ fügt die Aufnahme „%s“ hinzu – bei einer anderen Mühle als neue Mühle speichern.", "“Add” adds the recording to “%s” – for a different grinder save as a new grinder.", "« Ajouter » ajoute l’enregistrement à « %s » – pour un autre moulin, enregistrer un nouveau moulin.", "«Añadir» añade la grabación a «%s» – para otro molino, guárdalo como molino nuevo.", "«Aggiungi» aggiunge la registrazione a «%s» – per un altro macinino salvalo come nuovo."),
                    grinders_->names[r.grinderMatch]);
     }
   }
   if (!grinder && r.noiseMatch >= 0) {
     if (r.noiseMatchShare >= 0.2f) {
-      r.addMessage("Die KI hört zu %.0f %% Störgeräusch %d – „Ergänzen“, wenn es dasselbe Gerät ist.",
+      r.addMessage(TR("Die KI hört zu %.0f %% Störgeräusch %d – „Ergänzen“, wenn es dasselbe Gerät ist.", "The AI hears %.0f %% noise %d – “Add” if it is the same device.", "L’IA entend à %.0f %% le bruit %d – « Ajouter » s’il s’agit du même appareil.", "La IA oye al %.0f %% el ruido %d – «Añadir» si es el mismo aparato.", "L’IA sente al %.0f %% il rumore %d – «Aggiungi» se è lo stesso apparecchio."),
                    r.noiseMatchShare * 100.0f, r.noiseMatch + 1);
     } else {
-      r.addMessage("„Ergänzen“ fügt die Aufnahme Störgeräusch %d hinzu.", r.noiseMatch + 1);
+      r.addMessage(TR("„Ergänzen“ fügt die Aufnahme Störgeräusch %d hinzu.", "“Add” adds the recording to noise %d.", "« Ajouter » ajoute l’enregistrement au bruit %d.", "«Añadir» añade la grabación al ruido %d.", "«Aggiungi» aggiunge la registrazione al rumore %d."), r.noiseMatch + 1);
     }
   }
   // Liste voll: Beim Speichern als neuer Eintrag fällt das älteste weg – vorher sagen.
   if (!grinder && noiseCount_ >= cfg::kMaxNoises) {
     warning = true;
-    r.addMessage("Liste voll (%u Störgeräusche): Als neues Störgeräusch gespeichert, wird Störgeräusch 1 (das "
-                 "älteste) gelöscht – „Ergänzen“ vermeidet das.", (unsigned)cfg::kMaxNoises);
+    r.addMessage(TR("Liste voll (%u Störgeräusche): Als neues Störgeräusch gespeichert, wird Störgeräusch 1 (das älteste) gelöscht – „Ergänzen“ vermeidet das.", "List full (%u noises): saving as a new noise deletes noise 1 (the oldest) – “Add” avoids that.", "Liste pleine (%u bruits) : enregistrer un nouveau bruit supprime le bruit 1 (le plus ancien) – « Ajouter » l’évite.", "Lista llena (%u ruidos): guardar uno nuevo borra el ruido 1 (el más antiguo) – «Añadir» lo evita.", "Elenco pieno (%u rumori): salvarne uno nuovo elimina il rumore 1 (il più vecchio) – «Aggiungi» lo evita."), (unsigned)cfg::kMaxNoises);
   }
   if (grinder && grinders_ && grinders_->count >= cfg::kMaxGrinders) {
-    r.addMessage("Mühlen-Liste voll (%u): Die Aufnahme kann nur einer vorhandenen Mühle hinzugefügt werden.",
+    r.addMessage(TR("Mühlen-Liste voll (%u): Die Aufnahme kann nur einer vorhandenen Mühle hinzugefügt werden.", "Grinder list full (%u): the recording can only be added to an existing grinder.", "Liste des moulins pleine (%u) : l’enregistrement ne peut être ajouté qu’à un moulin existant.", "Lista de molinos llena (%u): la grabación solo puede añadirse a un molino existente.", "Elenco macinini pieno (%u): la registrazione può essere aggiunta solo a un macinino esistente."),
                  (unsigned)cfg::kMaxGrinders);
   }
-  r.addMessage("%.1f s aufgenommen (%.1f dB über dem Hintergrund), %u Klangbilder für die KI.", r.activeSeconds,
+  r.addMessage(TR("%.1f s aufgenommen (%.1f dB über dem Hintergrund), %u Klangbilder für die KI.", "%.1f s recorded (%.1f dB above background), %u sound frames for the AI.", "%.1f s enregistrées (%.1f dB au-dessus du fond), %u empreintes pour l’IA.", "%.1f s grabados (%.1f dB sobre el fondo), %u muestras para la IA.", "%.1f s registrati (%.1f dB sopra il fondo), %u campioni per l’IA."), r.activeSeconds,
                r.snrDb, (unsigned)r.trainFrames);
 
   float score = 60.0f * ramp(r.snrDb, cfg::kTeachPumpTriggerDb, 20.0f) +

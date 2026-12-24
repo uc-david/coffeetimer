@@ -207,6 +207,10 @@ class App {
    */
   void cmdResetTimer(bool withScale = true);
   void cmdClearHistory();
+  /// Leerer Siebträger liegt auf der Waage: auf 0 tarieren und die Dosier-Anzeige
+  /// starten (die Mühle tariert danach nicht noch einmal). false = keine Waage.
+  /// storedG: dabei übernommenes Siebträgergewicht (NAN = keins)
+  bool cmdTarePortafilter(float* storedG = nullptr);
   /// Übernimmt Einstellungen sofort; gespeichert wird erst, wenn sie
   /// cfg::kSettingsSaveDelayMs lang unverändert bleiben (schont den Flash).
   void cmdApplySettings(DetectorSettings s);

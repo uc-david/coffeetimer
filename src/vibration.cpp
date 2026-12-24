@@ -5,6 +5,7 @@
  * @brief Implementierung der Vibrationserkennung (BMI270, FIFO, 400 Hz).
  */
 #include "vibration.h"
+#include "i18n.h"
 
 #include <M5Unified.h>
 #include <Preferences.h>
@@ -242,9 +243,9 @@ Status status() {
 
 const char* modeName(Mode m) {
   switch (m) {
-    case Mode::Mic:  return "Mikrofon";
-    case Mode::Vib:  return "Vibration";
-    case Mode::Both: return "Mikrofon+Vibration";
+    case Mode::Mic:  return TR("Mikrofon", "Microphone", "Micro", "Micrófono", "Microfono");
+    case Mode::Vib:  return TR("Vibration", "Vibration", "Vibration", "Vibración", "Vibrazione");
+    case Mode::Both: return TR("Mikrofon+Vibration", "Microphone+vibration", "Micro+vibration", "Micrófono+vibración", "Microfono+vibrazione");
   }
   return "?";
 }

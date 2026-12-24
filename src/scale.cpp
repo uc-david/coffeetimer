@@ -5,6 +5,7 @@
  * @brief Anbindung von Bluetooth-Kaffeewaagen über NimBLE.
  */
 #include "scale.h"
+#include "i18n.h"
 
 #include <NimBLEDevice.h>
 #include <Preferences.h>
@@ -277,6 +278,12 @@ std::atomic<const Protocol*> proto{nullptr};  ///< Protokoll der verbundenen Waa
 std::atomic<uint32_t> tares{0};               ///< Anzahl angeforderter Tara-Befehle
 
 float lastWeight = NAN;   ///< Rohgewicht der Waage
+// Siebträger erkennen: Die Waage misst relativ zur letzten Tara (z. B. mit Tasse
+// darauf). Gezählt wird daher der Sprung zwischen zwei ruhigen Gewichten.
+float plateauG = NAN;       ///< letztes ruhiges Gewicht (roh)
+bool pfPlaced = false;      ///< letzter Sprung entsprach dem Siebträger
+float pfBaseG = NAN;        ///< ruhiges Gewicht vor dem Auflegen (roh)
+constexpr float kPlateauStepG = 2.0f;  ///< ab dieser Änderung gilt ein neues ruhiges Gewicht
 float doseOffset = 0.0f;  ///< Dosier-Tara: wird zum Rohgewicht addiert
 bool doseActive = false;
 uint32_t lastPacketMs = 0;
@@ -332,6 +339,24 @@ void send(const Bytes& b) {
   portEXIT_CRITICAL(&mux);
 }
 
+/// Gewicht seit ~1 s ruhig (Aufruf unter mux).
+bool stableLocked() {
+  bool ok = freshLocked() && sampleCount >= 4;
+  if (ok) {
+    const Sample& last = samples[(sampleHead + kSamples - 1) % kSamples];
+    float lo = last.g, hi = last.g;
+    uint32_t span = 0;
+    for (size_t i = 2; i <= sampleCount; ++i) {
+      const Sample& s = samples[(sampleHead + kSamples - i) % kSamples];
+      if (last.ms - s.ms > kStableWindowMs) break;
+      lo = fminf(lo, s.g);
+      hi = fmaxf(hi, s.g);
+      span = last.ms - s.ms;
+    }
+    ok = span >= kStableWindowMs * 3 / 4 && hi - lo <= kStableRangeG;
+  }
+  return ok;
+}
 /// Wertet ein Datenpaket mit dem Protokoll der verbundenen Waage aus.
 void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
   portENTER_CRITICAL(&mux);
@@ -358,6 +383,16 @@ void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
     samples[sampleHead] = {now, r.g};
     sampleHead = (sampleHead + 1) % kSamples;
     if (sampleCount < kSamples) ++sampleCount;
+    // Neues ruhiges Gewicht: Sprung gegenüber dem vorigen merken (Siebträger aufgelegt?)
+    if (stableLocked()) {
+      if (isnan(plateauG)) {
+        plateauG = r.g;
+      } else if (fabsf(r.g - plateauG) > kPlateauStepG) {
+        pfPlaced = cfg.portafilterG >= kMinPortafilterG && fabsf(r.g - plateauG - cfg.portafilterG) <= 5.0f;
+        pfBaseG = plateauG;
+        plateauG = r.g;
+      }
+    }
   }
   portEXIT_CRITICAL(&mux);
 }
@@ -650,12 +685,12 @@ void setConfig(const Config& in) {
 }
 
 const char* stateText() {
-  if (blebus::blockedAfterCrash()) return "Bluetooth-Fehler";
+  if (blebus::blockedAfterCrash()) return TR("Bluetooth-Fehler", "Bluetooth error", "Erreur Bluetooth", "Error de Bluetooth", "Errore Bluetooth");
   switch (::state.load()) {
-    case State::Off:        return "aus";
-    case State::Scanning:   return "sucht …";
-    case State::Connecting: return "verbindet …";
-    case State::Connected:  return "verbunden";
+    case State::Off:        return TR("aus", "off", "arrêt", "apagado", "spento");
+    case State::Scanning:   return TR("sucht …", "searching …", "recherche …", "buscando …", "ricerca …");
+    case State::Connecting: return TR("verbindet …", "connecting …", "connexion …", "conectando …", "connessione …");
+    case State::Connected:  return TR("verbunden", "connected", "connecté", "conectado", "collegato");
   }
   return "?";
 }
@@ -671,20 +706,7 @@ float weight() {
 
 bool stable() {
   portENTER_CRITICAL(&mux);
-  bool ok = freshLocked() && sampleCount >= 4;
-  if (ok) {
-    const Sample& last = samples[(sampleHead + kSamples - 1) % kSamples];
-    float lo = last.g, hi = last.g;
-    uint32_t span = 0;
-    for (size_t i = 2; i <= sampleCount; ++i) {
-      const Sample& s = samples[(sampleHead + kSamples - i) % kSamples];
-      if (last.ms - s.ms > kStableWindowMs) break;
-      lo = fminf(lo, s.g);
-      hi = fmaxf(hi, s.g);
-      span = last.ms - s.ms;
-    }
-    ok = span >= kStableWindowMs * 3 / 4 && hi - lo <= kStableRangeG;
-  }
+  const bool ok = stableLocked();
   portEXIT_CRITICAL(&mux);
   return ok && connected();
 }
@@ -810,6 +832,48 @@ void tareForDose() {
   portEXIT_CRITICAL(&mux);
   ++tares;
   pendingCmds |= kBitTare;
+}
+
+void tareWithPortafilter() {
+  portENTER_CRITICAL(&mux);
+  doseOffset = 0.0f;
+  doseActive = true;
+  portEXIT_CRITICAL(&mux);
+  ++tares;
+  pendingCmds |= kBitTare;
+}
+
+float storePortafilterOnScale(float tolG) {
+  if (!portafilterOnScale(tolG) || !stable()) return NAN;
+  const float pf = config().portafilterG;
+  portENTER_CRITICAL(&mux);
+  const float raw = lastWeight;  // außerhalb der Dosier-Tara = angezeigtes Gewicht
+  const float viaStep = pfPlaced ? raw - pfBaseG : NAN;
+  portEXIT_CRITICAL(&mux);
+  // Auf leerer Waage tariert: das Gewicht selbst, sonst der Sprung beim Auflegen
+  float g = fabsf(raw - pf) <= tolG ? raw : viaStep;
+  if (isnan(g) || g < kMinPortafilterG) return NAN;
+  g = roundf(g * 10.0f) / 10.0f;
+  if (fabsf(g - pf) >= 0.05f) {
+    Config c = config();
+    c.portafilterG = g;
+    setConfig(c);
+    Serial.printf("[scale] Siebträger: %.1f g (beim Tarieren übernommen)\n", g);
+  }
+  return g;
+}
+
+bool portafilterOnScale(float tolG) {
+  const float pf = config().portafilterG;  // cfg nur unter mux lesen
+  if (!connected() || doseMode() || pf < kMinPortafilterG) return false;
+  const float w = weight();
+  if (isnan(w)) return false;
+  // Auf leerer Waage tariert: das Gewicht selbst; sonst der letzte Sprung (z. B. nach
+  // dem Bezug ist mit Tasse tariert, ohne Tasse steht dort -Tasse)
+  portENTER_CRITICAL(&mux);
+  const bool placed = pfPlaced;
+  portEXIT_CRITICAL(&mux);
+  return fabsf(w - pf) <= tolG || placed;
 }
 
 void clearDoseOffset() {

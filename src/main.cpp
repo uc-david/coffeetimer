@@ -38,6 +38,7 @@
 #include "ota.h"
 #include "scale.h"
 #include "settings.h"
+#include "i18n.h"
 #include "shot_log.h"
 #include "ui.h"
 #include "vibration.h"
@@ -62,6 +63,7 @@ void setup() {
 
   datetime::begin();  // Zeitzone, RTC-Zeit wurde von M5.begin() übernommen
   settings::begin();
+  i18n::begin();
   shotlog::begin();  // microSD (Tab5): Bezüge mit Brühkurve speichern
   ui::begin();
   app().begin();

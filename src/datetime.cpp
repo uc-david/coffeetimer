@@ -61,7 +61,7 @@ void format(char* buf, size_t size) {
   const time_t now = time(nullptr);
   tm local;
   localtime_r(&now, &local);
-  strftime(buf, size, "%d.%m.%Y %H:%M", &local);
+  strftime(buf, size, "%d.%m.%Y   %H:%M", &local);
 }
 
 }  // namespace datetime

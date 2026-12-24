@@ -32,6 +32,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
   .status { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: var(--line); }
   .status.on { background: var(--run); color: #2a1a0a; }
+  select.lang { width: auto; min-width: 0; margin: 0; border: 0; color: inherit; font: inherit; font-size: 14px; }
   .timer { font-size: 88px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
            line-height: 1; margin: 8px 0 4px; }
   .timer.running { color: var(--run); }
@@ -74,11 +75,18 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   .toast.show { opacity: 1; }
   .offline { color: var(--err); font-size: 13px; text-align: center; }
+  tr.click { cursor: pointer; } tr.sel td { color: var(--accent) !important; }
+  svg.curve { width: 100%; height: auto; display: block; margin: 8px 0; }
+  svg.curve text { font-size: 11px; fill: var(--muted); }
+  .sdDetail { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; }
 </style>
 </head>
 <body>
 <main>
-  <h1>☕ Coffee Timer <span><span id="status" class="status">–</span> <span id="battery" class="status">–</span></span></h1>
+  <h1>☕ Coffee Timer <span><span id="status" class="status">–</span> <span id="battery" class="status">–</span>
+    <select id="langSel" class="status lang" onchange="changeLang(this.value)" aria-label="Sprache">
+      <option value="de">DE</option><option value="en">EN</option><option value="fr">FR</option>
+      <option value="es">ES</option><option value="it">IT</option></select></span></h1>
 
   <!-- Timer ------------------------------------------------------------- -->
   <section class="card" id="timerCard">
@@ -142,6 +150,18 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <h2>Letzte Bezüge</h2>
     <table id="history"></table>
     <div class="row" style="margin-top:10px"><button onclick="post('/api/history/clear')">Historie löschen</button></div>
+  </section>
+
+  <!-- Bezüge auf der SD-Karte (Tab5) ------------------------------------------ -->
+  <section class="card hidden" id="sdCard">
+    <h2>Bezüge auf der SD-Karte</h2>
+    <small style="color:var(--muted)" id="sdInfo"></small>
+    <div id="sdDetail" class="sdDetail hidden"></div>
+    <table id="sdTable" style="margin-top:8px"></table>
+    <div class="row" style="margin-top:10px">
+      <button id="sdMore" class="hidden" onclick="loadSd(true)">Mehr laden</button>
+      <button onclick="location.href='/api/sd/file?name=bezuege.csv&amp;dl=1'">Alle als CSV</button>
+    </div>
   </section>
 
   <!-- Profile ------------------------------------------------------------- -->
@@ -252,7 +272,9 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       </div>
       <small>Die Maschine verlangt beim Verbinden einen Token. Mit dem La-Marzocco-Konto holt ihn der Coffee Timer aus
         der Cloud – und automatisch neu, sobald die Maschine ihn ablehnt (WLAN nötig). E-Mail und Passwort bleiben im
-        Gerät. E-Mail leeren = Konto entfernen. Rückspülen startet das Reinigungsprogramm der Maschine (geht nur
+        Gerät. E-Mail leeren = Konto entfernen. <b>Nur ein Konto mit E-Mail und Passwort funktioniert</b> – wer sich in
+        der App mit Google oder Apple anmeldet, hat kein Passwort: in der App über „Passwort vergessen“ eines setzen
+        und sich danach direkt mit E-Mail und Passwort anmelden. Rückspülen startet das Reinigungsprogramm der Maschine (geht nur
         über die Cloud): danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen. Maschinen ohne Konto: am Display unter EINST. → Token → HOLEN
         (Maschine im Pairing-Modus).</small>
     </div>
@@ -303,7 +325,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="field">
       <label>Verstärkung <b id="v_gain"></b></label>
       <input type="range" id="micGain" min="1" max="64" step="1">
-      <small>Standard 16. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen.
+      <small>Standard 1. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen.
         Gelernte Profile werden automatisch umgerechnet – kein neuer Teach nötig.</small>
     </div>
     <div id="clipWarn" class="hint" style="text-align:left;color:var(--err)"></div>
@@ -411,6 +433,318 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
 <script>
 const $ = id => document.getElementById(id);
+
+// --- Sprache ---------------------------------------------------------------
+// Texte stehen deutsch im HTML bzw. Skript; TX übersetzt sie (en, fr, es, it).
+// t('Text {0}', wert) ersetzt Platzhalter. Die Sprache kommt vom Gerät (/api/status).
+const LANGS = ['de', 'en', 'fr', 'es', 'it'];
+let LANG = 'de';
+const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : minuteur / poids","Tocar: temporizador / peso","Tocca: timer / peso"],
+"Tara":["Tare","Tare","Tara","Tara"],
+"Timer an der Waage auf 0":["Reset the scale timer","Minuteur de la balance à 0","Temporizador de la báscula a 0","Azzera il timer della bilancia"],
+"Waagen-Zeit 0":["Scale time 0","Temps balance 0","Tiempo báscula 0","Tempo bilancia 0"],
+"Pegel":["Level","Niveau","Nivel","Livello"],
+"Gleichmäßigkeit (Schwankung)":["Steadiness (fluctuation)","Régularité (variation)","Estabilidad (variación)","Costanza (oscillazione)"],
+"KI: klingt nach Pumpe":["AI: sounds like pump","IA : ressemble à la pompe","IA: suena a bomba","IA: sembra la pompa"],
+"Timer, Gewicht und Timer der Waage auf 0":["Reset timer, weight and scale timer","Minuteur, poids et minuteur de la balance à 0","Temporizador, peso y temporizador de báscula a 0","Azzera timer, peso e timer della bilancia"],
+"Reset":["Reset","Réinit.","Reiniciar","Reset"],
+"Einlernen:":["Teach:","Apprendre :","Aprender:","Apprendi:"],
+"Pumpe":["Pump","Pompe","Bomba","Pompa"],
+"Mühle":["Grinder","Moulin","Molino","Macinino"],
+"Störgeräusch":["Noise","Bruit","Ruido","Rumore"],
+"Jede Aufnahme misst zuerst 3 s Ruhe und ist unabhängig von den anderen – die Reihenfolge ist egal. Mühle: neue Mühle oder einer vorhandenen hinzufügen. Störgeräusch: z. B. Milchaufschäumer.":["Each recording first measures 3 s of silence and is independent of the others – the order does not matter. Grinder: new grinder or add to an existing one. Noise: e.g. milk frother.","Chaque enregistrement mesure d’abord 3 s de silence et est indépendant des autres – l’ordre n’a pas d’importance. Moulin : nouveau moulin ou ajout à un moulin existant. Bruit : p. ex. mousseur à lait.","Cada grabación mide primero 3 s de silencio y es independiente de las demás; el orden da igual. Molino: molino nuevo o añadir a uno existente. Ruido: p. ej. espumador de leche.","Ogni registrazione misura prima 3 s di silenzio ed è indipendente dalle altre – l’ordine non conta. Macinino: nuovo macinino o aggiunta a uno esistente. Rumore: es. montalatte."],
+"Keine Verbindung zum Gerät …":["No connection to the device …","Pas de connexion à l’appareil …","Sin conexión con el dispositivo …","Nessuna connessione al dispositivo …"],
+"Teach-Modus":["Teach mode","Mode apprentissage","Modo aprendizaje","Modalità apprendimento"],
+"Mikrofonpegel":["Microphone level","Niveau du micro","Nivel del micrófono","Livello microfono"],
+"Fertig":["Done","Terminé","Listo","Fatto"],
+"Profil speichern":["Save profile","Enregistrer le profil","Guardar perfil","Salva profilo"],
+"Profil ergänzen":["Add to profile","Compléter le profil","Completar perfil","Integra profilo"],
+"Wiederholen":["Repeat","Recommencer","Repetir","Ripeti"],
+"Abbrechen":["Cancel","Annuler","Cancelar","Annulla"],
+"Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
+"Historie löschen":["Clear history","Effacer l’historique","Borrar historial","Cancella cronologia"],
+"Profile":["Profiles","Profils","Perfiles","Profili"],
+"Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each slot stores pump (levels), grinders, noises, settings and the AI training data. Empty slots use the default profile (detects steady loud sounds – teach recommended).","Chaque emplacement enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les emplacements vides utilisent le profil par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada espacio guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los espacios vacíos usan el perfil estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni slot salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Gli slot vuoti usano il profilo standard (rileva rumori forti e costanti – apprendimento consigliato)."],
+"Profil-Datei importieren in Platz":["Import profile file into slot","Importer un fichier de profil dans l’emplacement","Importar archivo de perfil en el espacio","Importa file profilo nello slot"],
+"Pumpe + Einstellungen + Profilname":["Pump + settings + profile name","Pompe + réglages + nom du profil","Bomba + ajustes + nombre del perfil","Pompa + impostazioni + nome profilo"],
+"Mühlen":["Grinders","Moulins","Molinos","Macinini"],
+"Störgeräusche":["Noises","Bruits","Ruidos","Rumori"],
+"KI-Trainingsdaten der gewählten Teile":["AI training data of the selected parts","Données d’entraînement IA des parties choisies","Datos de entrenamiento IA de las partes elegidas","Dati di addestramento IA delle parti scelte"],
+"Nur die angehakten Teile werden im gewählten Platz ersetzt – alles andere bleibt unverändert.":["Only the ticked parts are replaced in the chosen slot – everything else stays unchanged.","Seules les parties cochées sont remplacées dans l’emplacement choisi – le reste ne change pas.","Solo se sustituyen las partes marcadas en el espacio elegido; lo demás no cambia.","Solo le parti spuntate vengono sostituite nello slot scelto – il resto non cambia."],
+"Importieren":["Import","Importer","Importar","Importa"],
+"Waage (Bluetooth)":["Scale (Bluetooth)","Balance (Bluetooth)","Báscula (Bluetooth)","Bilancia (Bluetooth)"],
+"Gekoppelte Waage":["Paired scale","Balance appairée","Báscula emparejada","Bilancia associata"],
+"Waagen suchen":["Search for scales","Chercher des balances","Buscar básculas","Cerca bilance"],
+"Diese Waage merken":["Remember this scale","Mémoriser cette balance","Recordar esta báscula","Memorizza questa bilancia"],
+"Kopplung lösen":["Unpair","Dissocier","Desvincular","Scollega"],
+"Gekoppelt verbindet sich der Coffee Timer nur noch mit dieser einen Waage (z. B. wenn mehrere in Reichweite sind). Ohne Kopplung wird die erste passende Waage genommen.":["When paired, the Coffee Timer only connects to this one scale (e.g. if several are in range). Without pairing the first matching scale is used.","Une fois appairé, le Coffee Timer ne se connecte qu’à cette balance (p. ex. si plusieurs sont à portée). Sans appairage, la première balance compatible est utilisée.","Con emparejamiento, el Coffee Timer solo se conecta a esta báscula (p. ej. si hay varias cerca). Sin él se usa la primera báscula compatible.","Se associato, il Coffee Timer si collega solo a questa bilancia (es. se ce ne sono più a portata). Senza associazione viene usata la prima bilancia compatibile."],
+"Waage verwenden (Bluetooth)":["Use scale (Bluetooth)","Utiliser la balance (Bluetooth)","Usar báscula (Bluetooth)","Usa bilancia (Bluetooth)"],
+"Beim Pumpenstart automatisch tarieren":["Tare automatically when the pump starts","Tarer automatiquement au démarrage de la pompe","Tarar automáticamente al arrancar la bomba","Tara automatica all’avvio della pompa"],
+"Timer der Waage mit der Pumpe starten/stoppen":["Start/stop the scale timer with the pump","Démarrer/arrêter le minuteur de la balance avec la pompe","Iniciar/parar el temporizador de la báscula con la bomba","Avvia/ferma il timer della bilancia con la pompa"],
+"Beim Mahlen auf −Siebträger tarieren (gemahlenen Kaffee wiegen)":["Tare to −portafilter while grinding (weigh the ground coffee)","Tarer à −porte-filtre pendant la mouture (peser le café moulu)","Tarar a −portafiltro al moler (pesar el café molido)","Tara a −portafiltro durante la macinatura (pesa il macinato)"],
+"Gewicht leerer Siebträger":["Empty portafilter weight","Poids du porte-filtre vide","Peso del portafiltro vacío","Peso portafiltro vuoto"],
+"Jetzt wiegen":["Weigh now","Peser maintenant","Pesar ahora","Pesa ora"],
+"Leeren Siebträger auf die Waage legen und „Jetzt wiegen“ tippen – oder Gewicht eintragen.":["Put the empty portafilter on the scale and tap “Weigh now” – or enter the weight.","Poser le porte-filtre vide sur la balance et toucher « Peser maintenant » – ou saisir le poids.","Coloca el portafiltro vacío en la báscula y pulsa «Pesar ahora», o introduce el peso.","Metti il portafiltro vuoto sulla bilancia e tocca «Pesa ora» – o inserisci il peso."],
+"Übernehmen":["Apply","Appliquer","Aplicar","Applica"],
+"Jetzt tarieren":["Tare now","Tarer maintenant","Tarar ahora","Tara ora"],
+"Unterstützt: Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …), Bookoo Themis, Decent Scale. Waage einschalten – sie wird automatisch gefunden. Das Endgewicht (inkl. Nachtropfen) wird in der Historie gespeichert.":["Supported: Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …), Bookoo Themis, Decent Scale. Switch on the scale – it is found automatically. The final weight (incl. dripping) is stored in the history.","Compatibles : Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …), Bookoo Themis, Decent Scale. Allumer la balance – elle est trouvée automatiquement. Le poids final (gouttes comprises) est enregistré dans l’historique.","Compatibles: Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …), Bookoo Themis, Decent Scale. Enciende la báscula: se encuentra sola. El peso final (incl. goteo) se guarda en el historial.","Supportate: Felicita (Arc, Incline, Parallel), Acaia (Lunar, Pearl, Pyxis, Cinco …), Bookoo Themis, Decent Scale. Accendi la bilancia – viene trovata automaticamente. Il peso finale (gocciolamento incluso) viene salvato nella cronologia."],
+"Mühlen-Tara: jede Mühle einmal über „Einlernen → Mühle“ lernen (bis zu 3 Mühlen). Läuft eine davon, wird die leere Waage tariert und zeigt −Siebträgergewicht; mit dem gefüllten Siebträger darauf steht dort der gemahlene Kaffee. Die Dosis landet beim nächsten Bezug in der Historie.":["Grinder tare: teach each grinder once via “Teach → Grinder” (up to 3 grinders). When one runs, the empty scale is tared and shows −portafilter weight; with the filled portafilter on it, it shows the ground coffee. The dose goes into the history with the next shot.","Tare moulin : apprendre chaque moulin une fois via « Apprendre → Moulin » (jusqu’à 3). Quand l’un tourne, la balance vide est tarée et affiche −poids du porte-filtre ; avec le porte-filtre rempli, elle affiche le café moulu. La dose est enregistrée avec l’extraction suivante.","Tara de molino: aprende cada molino una vez con «Aprender → Molino» (hasta 3). Cuando uno funciona, la báscula vacía se tara y muestra −peso del portafiltro; con el portafiltro lleno muestra el café molido. La dosis pasa al historial con la siguiente extracción.","Tara macinino: impara ogni macinino una volta con «Apprendi → Macinino» (fino a 3). Quando uno è in funzione, la bilancia vuota viene tarata e mostra −peso portafiltro; con il portafiltro pieno mostra il macinato. La dose finisce nella cronologia con l’erogazione successiva."],
+"Kaffeemaschine (La Marzocco, Bluetooth)":["Coffee machine (La Marzocco, Bluetooth)","Machine à café (La Marzocco, Bluetooth)","Cafetera (La Marzocco, Bluetooth)","Macchina da caffè (La Marzocco, Bluetooth)"],
+"Einschalten":["Switch on","Allumer","Encender","Accendi"],
+"Dampf an":["Steam on","Vapeur marche","Vapor encendido","Vapore acceso"],
+"Dampf aus":["Steam off","Vapeur arrêt","Vapor apagado","Vapore spento"],
+"Kaffee-Temperatur":["Coffee temperature","Température café","Temperatura del café","Temperatura caffè"],
+"Setzen":["Set","Régler","Ajustar","Imposta"],
+"Dampfstufe (Micra / Mini R)":["Steam level (Micra / Mini R)","Niveau vapeur (Micra / Mini R)","Nivel de vapor (Micra / Mini R)","Livello vapore (Micra / Mini R)"],
+"Smart-Standby nach":["Smart standby after","Veille auto après","Reposo inteligente tras","Standby smart dopo"],
+"min ab":["min from","min depuis","min desde","min da"],
+"letztem Bezug":["last shot","dernière extraction","última extracción","ultima erogazione"],
+"Maschine verwenden (Bluetooth)":["Use machine (Bluetooth)","Utiliser la machine (Bluetooth)","Usar máquina (Bluetooth)","Usa macchina (Bluetooth)"],
+"Bezugszeit von der Maschine (statt Mikrofon/Vibration)":["Shot time from the machine (instead of microphone/vibration)","Durée d’extraction depuis la machine (au lieu du micro/vibration)","Tiempo de extracción de la máquina (en vez de micrófono/vibración)","Tempo di erogazione dalla macchina (invece di microfono/vibrazione)"],
+"Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie. Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.":["The timer starts and stops exactly with the brew valve. Flushing and backflushing are not stored in the history. If the machine is not connected, detection via microphone/vibration applies again automatically.","Le minuteur démarre et s’arrête exactement avec la valve d’infusion. Rinçages et rétrolavages ne vont pas dans l’historique. Si la machine n’est pas connectée, la détection par micro/vibration reprend automatiquement.","El temporizador arranca y para exactamente con la válvula de extracción. Purgas y retrolavados no van al historial. Si la máquina no está conectada, vuelve a usarse la detección por micrófono/vibración.","Il timer parte e si ferma esattamente con la valvola di erogazione. Flussaggi e controlavaggi non finiscono nella cronologia. Se la macchina non è collegata torna automaticamente il rilevamento tramite microfono/vibrazione."],
+"La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
+"E-Mail der La-Marzocco-App":["Email of the La Marzocco app","E-mail de l’app La Marzocco","Correo de la app La Marzocco","E-mail dell’app La Marzocco"],
+"Passwort – nur zum Ändern eintragen":["Password – only enter to change it","Mot de passe – seulement pour le modifier","Contraseña – solo para cambiarla","Password – solo per modificarla"],
+"Token aus der Cloud holen":["Fetch token from the cloud","Récupérer le jeton dans le cloud","Obtener token de la nube","Ottieni token dal cloud"],
+"Rückspülen starten":["Start backflush","Lancer le rétrolavage","Iniciar retrolavado","Avvia controlavaggio"],
+"Die Maschine verlangt beim Verbinden einen Token. Mit dem La-Marzocco-Konto holt ihn der Coffee Timer aus der Cloud – und automatisch neu, sobald die Maschine ihn ablehnt (WLAN nötig). E-Mail und Passwort bleiben im Gerät. E-Mail leeren = Konto entfernen.":["The machine requires a token to connect. With the La Marzocco account the Coffee Timer fetches it from the cloud – and automatically again as soon as the machine rejects it (Wi-Fi needed). Email and password stay on the device. Empty email = remove account.","La machine exige un jeton pour se connecter. Avec le compte La Marzocco, le Coffee Timer le récupère dans le cloud – et de nouveau automatiquement dès que la machine le refuse (Wi-Fi requis). E-mail et mot de passe restent dans l’appareil. E-mail vide = supprimer le compte.","La máquina pide un token al conectar. Con la cuenta La Marzocco, el Coffee Timer lo obtiene de la nube, y de nuevo automáticamente cuando la máquina lo rechaza (requiere Wi-Fi). Correo y contraseña quedan en el dispositivo. Correo vacío = eliminar cuenta.","La macchina richiede un token per collegarsi. Con l’account La Marzocco il Coffee Timer lo recupera dal cloud – e di nuovo in automatico quando la macchina lo rifiuta (serve il Wi-Fi). E-mail e password restano nel dispositivo. E-mail vuota = rimuovi account."],
+"Nur ein Konto mit E-Mail und Passwort funktioniert":["Only an account with email and password works","Seul un compte avec e-mail et mot de passe fonctionne","Solo funciona una cuenta con correo y contraseña","Funziona solo un account con e-mail e password"],
+"– wer sich in der App mit Google oder Apple anmeldet, hat kein Passwort: in der App über „Passwort vergessen“ eines setzen und sich danach direkt mit E-Mail und Passwort anmelden. Rückspülen startet das Reinigungsprogramm der Maschine (geht nur über die Cloud): danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen. Maschinen ohne Konto: am Display unter EINST. → Token → HOLEN (Maschine im Pairing-Modus).":["– if you sign in to the app with Google or Apple, you have no password: set one in the app via “Forgot password” and then sign in directly with email and password. Backflush starts the machine’s cleaning program (cloud only): then insert the blind basket with cleaner and operate the lever. Machines without an account: on the display under SETUP → Token → FETCH (machine in pairing mode).","– si vous vous connectez à l’app avec Google ou Apple, vous n’avez pas de mot de passe : en définir un via « Mot de passe oublié », puis se connecter directement avec e-mail et mot de passe. Le rétrolavage lance le programme de nettoyage (via le cloud uniquement) : insérer ensuite le filtre aveugle avec nettoyant et actionner le levier. Machines sans compte : à l’écran sous RÉGL. → Jeton → OBTENIR (machine en mode appairage).","– si inicias sesión en la app con Google o Apple, no tienes contraseña: crea una con «Olvidé mi contraseña» y luego inicia sesión directamente con correo y contraseña. El retrolavado inicia el programa de limpieza (solo por la nube): después coloca el filtro ciego con limpiador y acciona la palanca. Máquinas sin cuenta: en la pantalla en AJUST. → Token → OBTENER (máquina en modo emparejamiento).","– chi accede all’app con Google o Apple non ha una password: impostane una con «Password dimenticata» e poi accedi direttamente con e-mail e password. Il controlavaggio avvia il programma di pulizia (solo via cloud): poi inserisci il filtro cieco con detergente e aziona la leva. Macchine senza account: sul display in IMPOST. → Token → OTTIENI (macchina in modalità abbinamento)."],
+"Gekoppelte Maschine":["Paired machine","Machine appairée","Máquina emparejada","Macchina associata"],
+"Maschinen suchen":["Search for machines","Chercher des machines","Buscar máquinas","Cerca macchine"],
+"Direkt per Bluetooth – die Cloud wird höchstens für den Token gebraucht. Getestet wurde das Protokoll der Linea Micra; Linea Mini (R) und GS3 mit Bluetooth sollten ebenso funktionieren.":["Directly via Bluetooth – the cloud is only needed for the token. Tested with the Linea Micra protocol; Linea Mini (R) and GS3 with Bluetooth should work too.","Directement en Bluetooth – le cloud ne sert qu’au jeton. Testé avec le protocole de la Linea Micra ; Linea Mini (R) et GS3 avec Bluetooth devraient aussi fonctionner.","Directamente por Bluetooth: la nube solo se usa para el token. Probado con el protocolo de la Linea Micra; Linea Mini (R) y GS3 con Bluetooth deberían funcionar igual.","Direttamente via Bluetooth – il cloud serve al massimo per il token. Testato con il protocollo della Linea Micra; Linea Mini (R) e GS3 con Bluetooth dovrebbero funzionare allo stesso modo."],
+"Erkennung über Vibration":["Detection via vibration","Détection par vibration","Detección por vibración","Rilevamento tramite vibrazione"],
+"Vibration über Ruhepegel":["Vibration above idle level","Vibration au-dessus du repos","Vibración sobre el reposo","Vibrazione sopra il riposo"],
+"Pumpe erkennen über":["Detect the pump via","Détecter la pompe par","Detectar la bomba por","Rileva la pompa tramite"],
+"Mikrofon (Geräusch)":["Microphone (sound)","Micro (son)","Micrófono (sonido)","Microfono (suono)"],
+"Vibration (Gerät steht auf der Maschine)":["Vibration (device sits on the machine)","Vibration (appareil posé sur la machine)","Vibración (dispositivo sobre la máquina)","Vibrazione (dispositivo sulla macchina)"],
+"Mikrofon + Vibration (Start: beides, danach genügt eines)":["Microphone + vibration (start: both, then one is enough)","Micro + vibration (démarrage : les deux, ensuite un seul suffit)","Micrófono + vibración (inicio: ambos, luego basta uno)","Microfono + vibrazione (avvio: entrambi, poi ne basta uno)"],
+"Vibrations-Schwelle":["Vibration threshold","Seuil de vibration","Umbral de vibración","Soglia di vibrazione"],
+"So viel muss die Vibration über dem automatisch gemessenen Ruhepegel liegen. Pumpe laufen lassen und den Balken beobachten: Schwelle etwa in die Mitte zwischen Ruhe und laufender Pumpe legen.":["The vibration must be this far above the automatically measured idle level. Run the pump and watch the bar: set the threshold roughly halfway between idle and running pump.","La vibration doit dépasser d’autant le niveau de repos mesuré automatiquement. Faire tourner la pompe et observer la barre : placer le seuil à mi-chemin entre repos et pompe en marche.","La vibración debe superar en esto el reposo medido automáticamente. Haz funcionar la bomba y mira la barra: pon el umbral a medio camino entre reposo y bomba en marcha.","La vibrazione deve superare di tanto il livello di riposo misurato automaticamente. Fai funzionare la pompa e osserva la barra: metti la soglia a metà tra riposo e pompa in funzione."],
+"Das Gerät misst mit seinem Beschleunigungssensor das Zittern der Maschine. Dazu muss es fest auf der Maschine stehen (z. B. Tassenablage). Unabhängig von Raumgeräuschen und der Mühle; „Mikrofon + Vibration“ ist am zuverlässigsten. Hinweis: Auch eine Nachfüllpumpe (Zweikreiser) vibriert.":["The device measures the machine’s trembling with its accelerometer. It must stand firmly on the machine (e.g. cup tray). Independent of room noise and the grinder; “Microphone + vibration” is the most reliable. Note: a refill pump (heat exchanger) vibrates too.","L’appareil mesure les tremblements de la machine avec son accéléromètre. Il doit être bien posé sur la machine (p. ex. chauffe-tasses). Indépendant des bruits ambiants et du moulin ; « Micro + vibration » est le plus fiable. Remarque : une pompe de remplissage (échangeur) vibre aussi.","El dispositivo mide la vibración de la máquina con su acelerómetro. Debe estar firme sobre la máquina (p. ej. bandeja de tazas). Independiente del ruido ambiente y del molino; «Micrófono + vibración» es lo más fiable. Nota: una bomba de llenado (intercambiador) también vibra.","Il dispositivo misura le vibrazioni della macchina con l’accelerometro. Deve stare ben fermo sulla macchina (es. scaldatazze). Indipendente dai rumori ambientali e dal macinino; «Microfono + vibrazione» è il più affidabile. Nota: anche una pompa di riempimento (scambiatore) vibra."],
+"Mikrofon":["Microphone","Micro","Micrófono","Microfono"],
+"Verstärkung":["Gain","Gain","Ganancia","Guadagno"],
+"Standard 1. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen. Gelernte Profile werden automatisch umgerechnet – kein neuer Teach nötig.":["Default 1. Reduce if clipping (very loud pump / device close), increase for a quiet pump. Learned profiles are converted automatically – no new teach needed.","Par défaut 1. Réduire en cas de saturation (pompe très forte / appareil proche), augmenter pour une pompe silencieuse. Les profils appris sont convertis automatiquement – pas de nouvel apprentissage.","Estándar 1. Redúcela si satura (bomba muy fuerte / dispositivo cerca), auméntala si la bomba es silenciosa. Los perfiles aprendidos se convierten solos; no hace falta volver a aprender.","Standard 1. Riducilo in caso di saturazione (pompa molto forte / dispositivo vicino), aumentalo con una pompa silenziosa. I profili appresi vengono convertiti in automatico – nessun nuovo apprendimento."],
+"Verstärkung übernehmen":["Apply gain","Appliquer le gain","Aplicar ganancia","Applica guadagno"],
+"Display":["Display","Écran","Pantalla","Display"],
+"Energiesparen: Display dimmen nach":["Power saving: dim display after","Économie d’énergie : assombrir l’écran après","Ahorro de energía: atenuar pantalla tras","Risparmio energetico: oscura display dopo"],
+"nie":["never","jamais","nunca","mai"],
+"Ohne Aktivität wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth laufen weiter. Berühren, ein Bezug, die Mühle oder eine Gewichtsänderung an der Waage wecken es.":["Without activity the display is dimmed and switched off 30 s later. Detection, Wi-Fi and Bluetooth keep running. Touching, a shot, the grinder or a weight change on the scale wake it.","Sans activité, l’écran s’assombrit puis s’éteint 30 s plus tard. Détection, Wi-Fi et Bluetooth continuent. Un toucher, une extraction, le moulin ou un changement de poids le réveillent.","Sin actividad la pantalla se atenúa y se apaga 30 s después. Detección, Wi-Fi y Bluetooth siguen funcionando. Tocar, una extracción, el molino o un cambio de peso la despiertan.","Senza attività il display si oscura e si spegne 30 s dopo. Rilevamento, Wi-Fi e Bluetooth restano attivi. Un tocco, un’erogazione, il macinino o una variazione di peso lo riattivano."],
+"Erkennung":["Detection","Détection","Detección","Rilevamento"],
+"KI-Erkennung":["AI detection","Détection IA","Detección IA","Rilevamento IA"],
+"Lernt aus allen Teach-Aufnahmen dieses Profils, worin sich Pumpe, Mühlen, Störgeräusche und Ruhe unterscheiden, und entscheidet damit, was gerade zu hören ist. Pegel, Gleichmäßigkeit und Vibration kommen dazu. Je Geräusch werden die letzten 5 Aufnahmen behalten; je mehr Geräusche eingelernt sind, desto besser.":["Learns from all teach recordings of this profile how pump, grinders, noises and silence differ, and uses that to decide what is audible right now. Level, steadiness and vibration are added. The last 5 recordings per sound are kept; the more sounds are taught, the better.","Apprend de tous les enregistrements de ce profil ce qui distingue pompe, moulins, bruits et silence, et décide ainsi de ce qui s’entend. Niveau, régularité et vibration s’y ajoutent. Les 5 derniers enregistrements par son sont conservés ; plus il y a de sons appris, mieux c’est.","Aprende de todas las grabaciones de este perfil en qué se diferencian bomba, molinos, ruidos y silencio, y decide qué se oye en cada momento. Se suman nivel, estabilidad y vibración. Se guardan las 5 últimas grabaciones por sonido; cuantos más sonidos, mejor.","Impara da tutte le registrazioni di questo profilo in cosa differiscono pompa, macinini, rumori e silenzio, e decide così cosa si sente. Si aggiungono livello, costanza e vibrazione. Si tengono le ultime 5 registrazioni per suono; più suoni appresi, meglio è."],
+"Mühlen lösen die Mühlen-Tara aus, Störgeräusche werden ignoriert. Löschen entfernt auch ihre KI-Trainingsdaten.":["Grinders trigger the grinder tare, noises are ignored. Deleting also removes their AI training data.","Les moulins déclenchent la tare moulin, les bruits sont ignorés. Supprimer efface aussi leurs données d’entraînement IA.","Los molinos activan la tara de molino; los ruidos se ignoran. Borrar elimina también sus datos de entrenamiento IA.","I macinini attivano la tara macinino, i rumori vengono ignorati. Eliminare rimuove anche i dati di addestramento IA."],
+"Alle Störgeräusche löschen":["Delete all noises","Supprimer tous les bruits","Borrar todos los ruidos","Elimina tutti i rumori"],
+"Pegel-Schwelle":["Level threshold","Seuil de niveau","Umbral de nivel","Soglia di livello"],
+"Anteil des Abstands Hintergrund → leiser Teil der Pumpe. Niedriger = empfindlicher.":["Share of the gap background → quiet part of the pump. Lower = more sensitive.","Part de l’écart fond → partie faible de la pompe. Plus bas = plus sensible.","Parte de la distancia fondo → parte suave de la bomba. Más bajo = más sensible.","Quota della distanza fondo → parte debole della pompa. Più basso = più sensibile."],
+"Einschaltverzögerung":["Switch-on delay","Délai de démarrage","Retardo de encendido","Ritardo di accensione"],
+"Wird automatisch vom Timer abgezogen (Start rückdatiert).":["Subtracted from the timer automatically (start backdated).","Déduit automatiquement du minuteur (départ antidaté).","Se resta automáticamente del temporizador (inicio retroactivo).","Sottratto automaticamente dal timer (avvio retrodatato)."],
+"Ausschaltverzögerung":["Switch-off delay","Délai d’arrêt","Retardo de apagado","Ritardo di spegnimento"],
+"Überbrückt kurze Aussetzer, z. B. bei Pre-Infusion mit Pause.":["Bridges short gaps, e.g. pre-infusion with a pause.","Ignore les courtes interruptions, p. ex. pré-infusion avec pause.","Salva interrupciones cortas, p. ej. preinfusión con pausa.","Ignora brevi interruzioni, es. preinfusione con pausa."],
+"Mindestdauer für Historie":["Minimum duration for history","Durée minimale pour l’historique","Duración mínima para el historial","Durata minima per la cronologia"],
+"Kürzeres Pumpen (Spülen) wird nicht gespeichert.":["Shorter pumping (flushing) is not stored.","Un pompage plus court (rinçage) n’est pas enregistré.","El bombeo más corto (purga) no se guarda.","Pompaggi più brevi (flussaggio) non vengono salvati."],
+"Einstellungen speichern":["Save settings","Enregistrer les réglages","Guardar ajustes","Salva impostazioni"],
+"WLAN":["Wi-Fi","Wi-Fi","Wi-Fi","Wi-Fi"],
+"WLAN konfigurieren":["Configure Wi-Fi","Configurer le Wi-Fi","Configurar Wi-Fi","Configura Wi-Fi"],
+"WLAN-Name (SSID)":["Wi-Fi name (SSID)","Nom du Wi-Fi (SSID)","Nombre de Wi-Fi (SSID)","Nome Wi-Fi (SSID)"],
+"Passwort":["Password","Mot de passe","Contraseña","Password"],
+"Speichern & neu starten":["Save & restart","Enregistrer et redémarrer","Guardar y reiniciar","Salva e riavvia"],
+"Leere SSID = eigenes WLAN „CoffeeTimer-…“ (Access-Point).":["Empty SSID = own Wi-Fi “CoffeeTimer-…” (access point).","SSID vide = Wi-Fi propre « CoffeeTimer-… » (point d’accès).","SSID vacío = Wi-Fi propio «CoffeeTimer-…» (punto de acceso).","SSID vuoto = Wi-Fi proprio «CoffeeTimer-…» (access point)."],
+"Diagnose":["Diagnostics","Diagnostic","Diagnóstico","Diagnostica"],
+"Profil, Schwellen und Messwerte der letzten 10 Erkennungen. Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.":["Profile, thresholds and readings of the last 10 detections. On a false detection (e.g. grinder): run the grinder, then “Load report” and copy.","Profil, seuils et mesures des 10 dernières détections. En cas de fausse détection (p. ex. moulin) : faire tourner le moulin, puis « Charger le rapport » et copier.","Perfil, umbrales y medidas de las 10 últimas detecciones. Si hay una detección errónea (p. ej. molino): hazlo funcionar, luego «Cargar informe» y copiar.","Profilo, soglie e misure degli ultimi 10 rilevamenti. In caso di rilevamento errato (es. macinino): fallo funzionare, poi «Carica rapporto» e copia."],
+"Bericht laden":["Load report","Charger le rapport","Cargar informe","Carica rapporto"],
+"Kopieren":["Copy","Copier","Copiar","Copia"],
+"Firmware-Update":["Firmware update","Mise à jour du firmware","Actualización de firmware","Aggiornamento firmware"],
+"Installiert:":["Installed:","Installé :","Instalado:","Installato:"],
+"Firmware hochladen":["Upload firmware","Envoyer le firmware","Subir firmware","Carica firmware"],
+"Datei:":["File:","Fichier :","Archivo:","File:"],
+"(nach „Build“ in PlatformIO). Bei Fehlern startet weiter die bisherige Firmware.":["(after “Build” in PlatformIO). On errors the previous firmware keeps running.","(après « Build » dans PlatformIO). En cas d’erreur, l’ancien firmware continue de fonctionner.","(tras «Build» en PlatformIO). Si hay errores, sigue funcionando el firmware anterior.","(dopo «Build» in PlatformIO). In caso di errore resta attivo il firmware precedente."],
+"Fehler":["Error","Erreur","Error","Errore"],
+"Bereit":["Ready","Prêt","Listo","Pronto"],
+"Kein Profil":["No profile","Aucun profil","Sin perfil","Nessun profilo"],
+"Pumpe läuft":["Pump running","Pompe en marche","Bomba en marcha","Pompa in funzione"],
+"{0} läuft":["{0} running","{0} en marche","{0} en marcha","{0} in funzione"],
+"Kaffee gemahlen":["Coffee ground","Café moulu","Café molido","Caffè macinato"],
+"⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!":["⚠ Saving failed – profile will be lost on restart!","⚠ Échec de l’enregistrement – le profil sera perdu au redémarrage !","⚠ Error al guardar: ¡el perfil se perderá al reiniciar!","⚠ Salvataggio non riuscito – il profilo andrà perso al riavvio!"],
+"Bezug läuft …":["Shot running …","Extraction en cours …","Extracción en curso …","Erogazione in corso …"],
+"Profil {0}: {1}":["Profile {0}: {1}","Profil {0} : {1}","Perfil {0}: {1}","Profilo {0}: {1}"],
+"(Standardprofil – Teach empfohlen)":[" (default profile – teach recommended)"," (profil par défaut – apprentissage recommandé)"," (perfil estándar – se recomienda aprender)"," (profilo standard – apprendimento consigliato)"],
+"Waage":["Scale","Balance","Báscula","Bilancia"],
+"Bezug":["Shot","Extraction","Extracción","Erogazione"],
+"Dosis {0} g":["Dose {0} g","Dose {0} g","Dosis {0} g","Dose {0} g"],
+"Status":["Status","État","Estado","Stato"],
+"Gerät":["Device","Appareil","Dispositivo","Dispositivo"],
+"Akku":["Battery","Batterie","Batería","Batteria"],
+"Siebträger":["Portafilter","Porte-filtre","Portafiltro","Portafiltro"],
+"nicht verwendet":["not used","non utilisé","no usado","non usato"],
+"Vibration erkannt":["vibration detected","vibration détectée","vibración detectada","vibrazione rilevata"],
+"Ruhe":["Silence","Silence","Silencio","Silenzio"],
+"Ruhepegel":["Idle level","Niveau de repos","Nivel de reposo","Livello di riposo"],
+"Schwankung":["Fluctuation","Variation","Variación","Oscillazione"],
+"Übersteuerung: {0} % der Samples am Anschlag – Verstärkung verringern.":["Clipping: {0} % of samples at full scale – reduce the gain.","Saturation : {0} % des échantillons au maximum – réduire le gain.","Saturación: {0} % de las muestras al máximo; reduce la ganancia.","Saturazione: {0} % dei campioni al massimo – riduci il guadagno."],
+"jetzt: {0} ({1} %)":["now: {0} ({1} %)","maintenant : {0} ({1} %)","ahora: {0} ({1} %)","ora: {0} ({1} %)"],
+"Standardprofil":["default profile","profil par défaut","perfil estándar","profilo standard"],
+"Teach empfohlen":["teach recommended","apprentissage recommandé","se recomienda aprender","apprendimento consigliato"],
+"{0} Aufnahme(n)":["{0} recording(s)","{0} enregistrement(s)","{0} grabación(es)","{0} registrazione/i"],
+"Qualität":["Quality","Qualité","Calidad","Qualità"],
+"Hintergrund":["Background","Fond","Fondo","Fondo"],
+"Pumpe (leise)":["Pump (quiet)","Pompe (faible)","Bomba (suave)","Pompa (debole)"],
+"Max. Schwankung":["Max. fluctuation","Variation max.","Variación máx.","Oscillazione max."],
+"noch nicht trainiert":["not trained yet","pas encore entraînée","aún sin entrenar","non ancora addestrata"],
+"trainiert · Trefferquote {0} %":["trained · accuracy {0} %","entraînée · précision {0} %","entrenada · acierto {0} %","addestrata · precisione {0} %"],
+"Klassen":["Classes","Classes","Clases","Classi"],
+"Klangbilder":["Sound frames","Empreintes","Muestras","Campioni"],
+"Jetzt":["Now","Maintenant","Ahora","Ora"],
+"Pumpe noch nicht eingelernt":["Pump not learned yet","Pompe pas encore apprise","Bomba aún no aprendida","Pompa non ancora appresa"],
+"Pumpe (und Mühlen/Störgeräusche) einlernen – jede Aufnahme trainiert die KI.":["Teach the pump (and grinders/noises) – every recording trains the AI.","Apprendre la pompe (et moulins/bruits) – chaque enregistrement entraîne l’IA.","Aprende la bomba (y molinos/ruidos): cada grabación entrena la IA.","Insegna la pompa (e macinini/rumori) – ogni registrazione addestra l’IA."],
+"Modus":["Mode","Mode","Modo","Modalità"],
+"Access-Point":["Access point","Point d’accès","Punto de acceso","Access point"],
+"Netz":["Network","Réseau","Red","Rete"],
+"IP":["IP","IP","IP","IP"],
+"✔ Aufnahme OK":["✔ Recording OK","✔ Enregistrement OK","✔ Grabación correcta","✔ Registrazione OK"],
+"⚠ Aufnahme mit Einschränkungen":["⚠ Recording with limitations","⚠ Enregistrement avec réserves","⚠ Grabación con limitaciones","⚠ Registrazione con limitazioni"],
+"✖ Aufnahme nicht verwendbar":["✖ Recording not usable","✖ Enregistrement inutilisable","✖ Grabación no utilizable","✖ Registrazione non utilizzabile"],
+"Hörbar":["Audible","Audible","Audible","Udibile"],
+"Abstand (leise)":["Margin (quiet)","Écart (faible)","Margen (suave)","Margine (debole)"],
+"Schwankung Hintergr.":["Background fluct.","Variation fond","Variación fondo","Oscill. fondo"],
+"Übersteuerung":["Clipping","Saturation","Saturación","Saturazione"],
+"Klangbilder für die KI":["Sound frames for the AI","Empreintes pour l’IA","Muestras para la IA","Campioni per l’IA"],
+"Bisher als Pumpe erkannt":["Recognised as pump so far","Reconnu comme pompe jusqu’ici","Reconocido como bomba hasta ahora","Riconosciuto come pompa finora"],
+"Messwerte":["Readings","Mesures","Medidas","Misure"],
+"Längste Pause":["Longest pause","Pause la plus longue","Pausa más larga","Pausa più lunga"],
+"Schwankung Pumpe":["Pump fluctuation","Variation pompe","Variación bomba","Oscillazione pompa"],
+"Grenze":["limit","limite","límite","limite"],
+"→ Ausschaltverz.":["→ off delay","→ délai d’arrêt","→ retardo apag.","→ ritardo spegn."],
+"Als neue Mühle speichern":["Save as new grinder","Enregistrer comme nouveau moulin","Guardar como molino nuevo","Salva come nuovo macinino"],
+"Mühle speichern":["Save grinder","Enregistrer le moulin","Guardar molino","Salva macinino"],
+"Störgeräusch speichern":["Save noise","Enregistrer le bruit","Guardar ruido","Salva rumore"],
+"Profil ersetzen":["Replace profile","Remplacer le profil","Sustituir perfil","Sostituisci profilo"],
+"Zu „{0}“ hinzufügen":["Add to “{0}”","Ajouter à « {0} »","Añadir a «{0}»","Aggiungi a «{0}»"],
+"Zu Störgeräusch {0} hinzufügen":["Add to noise {0}","Ajouter au bruit {0}","Añadir al ruido {0}","Aggiungi al rumore {0}"],
+"Ergänzen: z. B. Leerbezug, Rückspülen und normaler Bezug – die KI lernt alle Varianten (je 5 Aufnahmen). Ersetzen: verwirft die bisherigen Pumpen-Aufnahmen.":["Add: e.g. empty shot, backflush and normal shot – the AI learns all variants (5 recordings each). Replace: discards the previous pump recordings.","Compléter : p. ex. extraction à vide, rétrolavage et extraction normale – l’IA apprend toutes les variantes (5 enregistrements chacune). Remplacer : supprime les enregistrements de pompe précédents.","Completar: p. ej. extracción en vacío, retrolavado y extracción normal; la IA aprende todas las variantes (5 grabaciones cada una). Sustituir: descarta las grabaciones de bomba anteriores.","Integra: es. erogazione a vuoto, controlavaggio ed erogazione normale – l’IA impara tutte le varianti (5 registrazioni ciascuna). Sostituisci: scarta le registrazioni della pompa precedenti."],
+"Dieselbe Mühle (z. B. anderer Mahlgrad, leer gelaufen)? Dann hinzufügen – sonst als neue Mühle speichern.":["Same grinder (e.g. other grind size, ran empty)? Then add – otherwise save as a new grinder.","Même moulin (p. ex. autre mouture, tourné à vide) ? Alors ajouter – sinon enregistrer un nouveau moulin.","¿Mismo molino (p. ej. otra molienda, en vacío)? Entonces añadir; si no, guardarlo como nuevo.","Stesso macinino (es. altra macinatura, a vuoto)? Allora aggiungi – altrimenti salva come nuovo macinino."],
+"Verwerfen":["Discard","Rejeter","Descartar","Scarta"],
+"Noch keine Bezüge":["No shots yet","Pas encore d’extraction","Aún no hay extracciones","Ancora nessuna erogazione"],
+"Einstellungen gespeichert":["Settings saved","Réglages enregistrés","Ajustes guardados","Impostazioni salvate"],
+"Umbenennen":["Rename","Renommer","Renombrar","Rinomina"],
+"„{0}“ löschen?":["Delete “{0}”?","Supprimer « {0} » ?","¿Borrar «{0}»?","Eliminare «{0}»?"],
+"Name der Mühle:":["Grinder name:","Nom du moulin :","Nombre del molino:","Nome del macinino:"],
+"Störgeräusch {0} löschen?":["Delete noise {0}?","Supprimer le bruit {0} ?","¿Borrar el ruido {0}?","Eliminare il rumore {0}?"],
+"Alle gelernten Störgeräusche löschen?":["Delete all learned noises?","Supprimer tous les bruits appris ?","¿Borrar todos los ruidos aprendidos?","Eliminare tutti i rumori appresi?"],
+"Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100":["Pump: {0} teach recording(s) · quality {1}/100","Pompe : {0} enregistrement(s) · qualité {1}/100","Bomba: {0} grabación(es) · calidad {1}/100","Pompa: {0} registrazione/i · qualità {1}/100"],
+"{0} Störgeräusch(e)":["{0} noise(s)","{0} bruit(s)","{0} ruido(s)","{0} rumore/i"],
+"{0} Mühle(n)":["{0} grinder(s)","{0} moulin(s)","{0} molino(s)","{0} macinino/i"],
+"Aktivieren":["Activate","Activer","Activar","Attiva"],
+"Als Klartext ansehen":["View as plain text","Afficher en texte","Ver como texto","Visualizza come testo"],
+"Klartext":["Text","Texte","Texto","Testo"],
+"Exportieren (Datei)":["Export (file)","Exporter (fichier)","Exportar (archivo)","Esporta (file)"],
+"Neuer Name für Profil {0}:":["New name for profile {0}:","Nouveau nom du profil {0} :","Nuevo nombre del perfil {0}:","Nuovo nome del profilo {0}:"],
+"Profil {0} löschen? Der Platz nutzt danach das Standardprofil.":["Delete profile {0}? The slot will then use the default profile.","Supprimer le profil {0} ? L’emplacement utilisera ensuite le profil par défaut.","¿Borrar el perfil {0}? El espacio usará después el perfil estándar.","Eliminare il profilo {0}? Lo slot userà poi il profilo standard."],
+"„{0}“ (Firmware {1}) – was soll übernommen werden?":["“{0}” (firmware {1}) – what should be imported?","« {0} » (firmware {1}) – que faut-il reprendre ?","«{0}» (firmware {1}) – ¿qué se debe importar?","«{0}» (firmware {1}) – cosa importare?"],
+"Keine gültige Profil-Datei":["Not a valid profile file","Fichier de profil invalide","Archivo de perfil no válido","File profilo non valido"],
+"Bitte eine Profil-Datei (.json) wählen":["Please choose a profile file (.json)","Veuillez choisir un fichier de profil (.json)","Elige un archivo de perfil (.json)","Scegli un file profilo (.json)"],
+"Nichts ausgewählt":["Nothing selected","Rien de sélectionné","Nada seleccionado","Niente selezionato"],
+"In Platz {0} ersetzen: {1}?":["Replace in slot {0}: {1}?","Remplacer dans l’emplacement {0} : {1} ?","¿Sustituir en el espacio {0}: {1}?","Sostituire nello slot {0}: {1}?"],
+"Alles andere bleibt unverändert.":["Everything else stays unchanged.","Le reste ne change pas.","Lo demás no cambia.","Il resto non cambia."],
+"keine – erste passende Waage":["none – first matching scale","aucune – première balance compatible","ninguna – primera báscula compatible","nessuna – prima bilancia compatibile"],
+"Suche läuft …":["Searching …","Recherche …","Buscando …","Ricerca …"],
+"verbunden":["connected","connecté","conectado","collegato"],
+"gekoppelt":["paired","appairé","emparejado","associato"],
+"Koppeln":["Pair","Appairer","Emparejar","Associa"],
+"Maschine":["Machine","Machine","Máquina","Macchina"],
+"Kaffee":["Coffee","Café","Café","Caffè"],
+"Dampf":["Steam","Vapeur","Vapor","Vapore"],
+"aus":["off","arrêt","apagado","spento"],
+"Wasser leer!":["Water empty!","Plus d’eau !","¡Sin agua!","Acqua finita!"],
+"Timer folgt der Maschine":["Timer follows the machine","Le minuteur suit la machine","El temporizador sigue a la máquina","Il timer segue la macchina"],
+"Betrieb":["Mode","Fonctionnement","Funcionamiento","Funzionamento"],
+"Kaffeekessel":["Coffee boiler","Chaudière café","Caldera de café","Caldaia caffè"],
+"Dampfkessel":["Steam boiler","Chaudière vapeur","Caldera de vapor","Caldaia vapore"],
+"Wasser":["Water","Eau","Agua","Acqua"],
+"leer":["empty","vide","vacío","vuoto"],
+"Rückspülen":["Backflush","Rétrolavage","Retrolavado","Controlavaggio"],
+"Letzter Bezug":["Last shot","Dernière extraction","Última extracción","Ultima erogazione"],
+"Zuletzt":["Last","Dernier","Último","Ultimo"],
+"Standby":["Standby","Veille","Reposo","Standby"],
+"Token":["Token","Jeton","Token","Token"],
+"gespeichert":["saved","enregistré","guardado","salvato"],
+"fehlt":["missing","manquant","falta","mancante"],
+"Konto":["account","compte","cuenta","account"],
+"nicht hinterlegt":["not set","non renseigné","no configurada","non impostato"],
+"Passwort abgelehnt":["password rejected","mot de passe refusé","contraseña rechazada","password rifiutata"],
+"hinterlegt":["set","renseigné","configurada","impostato"],
+"Token wird geholt …":["Fetching token …","Récupération du jeton …","Obteniendo token …","Recupero token …"],
+"Rückspülen startet …":["Backflush starting …","Rétrolavage en cours de lancement …","Iniciando retrolavado …","Avvio controlavaggio …"],
+"keine – erste passende Maschine":["none – first matching machine","aucune – première machine compatible","ninguna – primera máquina compatible","nessuna – prima macchina compatibile"],
+"Zuerst die E-Mail des La-Marzocco-Kontos eintragen":["Enter the La Marzocco account email first","Saisir d’abord l’e-mail du compte La Marzocco","Introduce primero el correo de la cuenta La Marzocco","Inserisci prima l’e-mail dell’account La Marzocco"],
+"Zuerst das Passwort eintragen":["Enter the password first","Saisir d’abord le mot de passe","Introduce primero la contraseña","Inserisci prima la password"],
+"Rückspülen starten? Danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen.":["Start backflush? Then insert the blind basket with cleaner and operate the lever.","Lancer le rétrolavage ? Ensuite insérer le filtre aveugle avec nettoyant et actionner le levier.","¿Iniciar retrolavado? Después coloca el filtro ciego con limpiador y acciona la palanca.","Avviare il controlavaggio? Poi inserisci il filtro cieco con detergente e aziona la leva."],
+"Maschine in den Standby schalten?":["Put the machine into standby?","Mettre la machine en veille ?","¿Poner la máquina en reposo?","Mettere la macchina in standby?"],
+"Bericht kopiert":["Report copied","Rapport copié","Informe copiado","Rapporto copiato"],
+"Bitte zuerst firmware.bin auswählen":["Please choose firmware.bin first","Veuillez d’abord choisir firmware.bin","Elige primero firmware.bin","Scegli prima firmware.bin"],
+"Nur .bin-Dateien":["Only .bin files","Fichiers .bin uniquement","Solo archivos .bin","Solo file .bin"],
+"Firmware „{0}“ ({1} kB) installieren?":["Install firmware “{0}” ({1} kB)?","Installer le firmware « {0} » ({1} ko) ?","¿Instalar el firmware «{0}» ({1} kB)?","Installare il firmware «{0}» ({1} kB)?"],
+"Upload fehlgeschlagen":["Upload failed","Échec de l’envoi","Error al subir","Caricamento non riuscito"],
+"WLAN-Daten speichern und Gerät neu starten?":["Save Wi-Fi data and restart the device?","Enregistrer le Wi-Fi et redémarrer l’appareil ?","¿Guardar el Wi-Fi y reiniciar el dispositivo?","Salvare il Wi-Fi e riavviare il dispositivo?"],
+"Sprache":["Language","Langue","Idioma","Lingua"],
+"Bezüge auf der SD-Karte":["Shots on the SD card", "Extractions sur la carte SD", "Extracciones en la tarjeta SD", "Erogazioni sulla scheda SD"],
+"Mehr laden":["Load more", "Charger plus", "Cargar más", "Carica altre"],
+"Alle als CSV":["All as CSV", "Tout en CSV", "Todo como CSV", "Tutte in CSV"],
+"{0} Bezüge gespeichert – antippen für die Brühkurve":["{0} shots saved – tap for the brew curve", "{0} extractions enregistrées – toucher pour la courbe", "{0} extracciones guardadas – toca para ver la curva", "{0} erogazioni salvate – tocca per la curva"],
+"Bezugszeit":["Shot time", "Durée d’extraction", "Tiempo de extracción", "Tempo di erogazione"],
+"Dosis":["Dose", "Dose", "Dosis", "Dose"],
+"Ertrag":["Yield", "Rendement", "Rendimiento", "Resa"],
+"Verhältnis":["Ratio", "Ratio", "Proporción", "Rapporto"],
+"Profil":["Profile", "Profil", "Perfil", "Profilo"],
+"Zeit von":["Time from", "Temps de", "Tiempo de", "Tempo da"],
+"Keine Brühkurve (ohne Waage)":["No brew curve (no scale)", "Pas de courbe (sans balance)", "Sin curva (sin báscula)", "Nessuna curva (senza bilancia)"],
+"Kurve als CSV":["Curve as CSV", "Courbe en CSV", "Curva como CSV", "Curva in CSV"],
+"Schließen":["Close", "Fermer", "Cerrar", "Chiudi"]}/*TX*/;
+const norm = s => s.replace(/\s+/g, ' ').trim();
+function t(de, ...args) {
+  const i = LANGS.indexOf(LANG) - 1;
+  const row = i >= 0 ? TX[norm(de)] : null;
+  let out = row && row[i] ? row[i] : de;
+  args.forEach((a, k) => { out = out.split('{' + k + '}').join(a); });
+  return out;
+}
+const kvs = (label, value) => `<span>${t(label)}: <b>${value}</b></span>`;
+/** Feste Texte des HTML (Textknoten, placeholder, title) in die aktuelle Sprache. */
+function translateStatic() {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (n.parentNode.closest('script,style,#history,#sdTable,#sdDetail,#sdInfo,#slotTable,#partsList,#scFound,#maFound')) continue;
+    if (n._de === undefined) {
+      const k = norm(n.nodeValue);
+      if (!k || !TX[k]) continue;
+      n._de = n.nodeValue;
+    }
+    const lead = n._de.match(/^\s*/)[0], tail = n._de.match(/\s*$/)[0];
+    n.nodeValue = lead + t(norm(n._de)) + tail;
+  }
+  document.querySelectorAll('[placeholder],[title]').forEach(el => {
+    for (const a of ['placeholder', 'title']) {
+      if (!el.hasAttribute(a)) continue;
+      const key = '_de_' + a;
+      if (el[key] === undefined) el[key] = el.getAttribute(a);
+      el.setAttribute(a, t(el[key]));
+    }
+  });
+}
+function setPageLang(l) {
+  LANG = LANGS.includes(l) ? l : 'de';
+  document.documentElement.lang = LANG;
+  $('langSel').value = LANG;
+  translateStatic();
+  partsKey = foundKey = maFoundKey = '';  // Listen neu aufbauen
+  loadProfiles();
+  renderSd();
+  if (sdSelFile) showSdShot(sdShots.findIndex(e => e.file === sdSelFile));
+}
+function changeLang(l) {
+  post('/api/lang', { lang: l });
+  setPageLang(l);
+}
 let settingsLoaded = false;
 let profileValid = false;
 let teachMode = 'pump';
@@ -446,7 +780,7 @@ async function post(url, body) {
     if (j.message) toast(j.message);
     poll();
     return j;
-  } catch (e) { toast('Fehler: ' + e); }
+  } catch (e) { toast(t('Fehler') + ': ' + e); }
 }
 const fmtSec = ms => (ms / 1000).toFixed(1);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -469,12 +803,13 @@ function render(s) {
   maxGrinders = s.profile.maxGrinders || maxGrinders;
   // Status-Pille
   const st = $('status');
-  let txt = 'Bereit', on = false;
+  if (s.lang && s.lang !== LANG) setPageLang(s.lang);
+  let txt = t('Bereit'), on = false;
   if (s.teach.phase !== 'idle') txt = 'Teach';
-  else if (!s.profile.valid) txt = 'Kein Profil';
-  else if (s.pumpOn) { txt = 'Pumpe läuft'; on = true; }
-  else if (s.live.grinderOn) txt = (s.live.grinderName || 'Mühle') + ' läuft';
-  else if (s.live.rejected) txt = 'Störgeräusch – ignoriert';
+  else if (!s.profile.valid) txt = t('Kein Profil');
+  else if (s.pumpOn) { txt = t('Pumpe läuft'); on = true; }
+  else if (s.live.grinderOn) txt = t('{0} läuft', s.live.grinderName || t('Mühle'));
+  // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
   st.textContent = txt; st.classList.toggle('on', on);
 
   // Akku (Farbe wie am Display: grün > 50 %, gelb > 20 %, sonst rot)
@@ -486,7 +821,7 @@ function render(s) {
   // Timer
   // Große Anzeige wie am Display: automatisch beim Mahlen der gemahlene Kaffee, sonst
   // der Timer; Klick schaltet um, Beginn/Ende von Mahlen oder Bezug -> wieder Automatik.
-  const t = $('timer');
+  const tEl = $('timer');
   if (s.scale.doseMode !== bigLastDose || s.running !== bigLastRunning) {
     bigView = 'auto';
     bigLastDose = s.scale.doseMode;
@@ -495,32 +830,32 @@ function render(s) {
   weightKnown = s.scale.enabled && s.scale.weight !== undefined;
   const autoWeight = s.scale.doseMode && !s.running;
   bigShowsWeight = weightKnown && (bigView === 'weight' || (bigView === 'auto' && autoWeight));
-  t.innerHTML = bigShowsWeight
-    ? s.scale.weight.toFixed(1) + `<small>g${s.scale.doseMode ? ' Kaffee gemahlen' : ''}</small>`
+  tEl.innerHTML = bigShowsWeight
+    ? s.scale.weight.toFixed(1) + `<small>g${s.scale.doseMode ? ' ' + t('Kaffee gemahlen') : ''}</small>`
     : fmtSec(s.timerMs) + '<small>s</small>';
-  t.classList.toggle('running', s.running);
-  t.classList.toggle('dose', bigShowsWeight);
-  t.style.cursor = weightKnown ? 'pointer' : '';
-  $('hint').textContent = !s.profile.saveOk ? '⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!'
-                        : s.running ? 'Bezug läuft …' : '';
-  $('profileLine').textContent = `Profil ${s.profile.slot + 1}: ${s.profile.name}` +
-    (s.profile.isDefault ? ' (Standardprofil – Teach empfohlen)' : '');
+  tEl.classList.toggle('running', s.running);
+  tEl.classList.toggle('dose', bigShowsWeight);
+  tEl.style.cursor = weightKnown ? 'pointer' : '';
+  $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!')
+                        : s.running ? t('Bezug läuft …') : '';
+  $('profileLine').textContent = t('Profil {0}: {1}', s.profile.slot + 1, s.profile.name) +
+    (s.profile.isDefault ? t(' (Standardprofil – Teach empfohlen)') : '');
   if (s.profile.slot !== lastSlot) { lastSlot = s.profile.slot; settingsLoaded = false; loadProfiles(); }
 
   // Waage
   const sc = s.scale;
   $('weightLine').classList.toggle('hidden', !sc.enabled);
   // Steht das Gewicht groß oben, zeigt diese Zeile stattdessen die Zeit.
-  $('weight').textContent = sc.weight === undefined ? 'Waage ' + sc.state
-    : bigShowsWeight ? (sc.doseMode && !s.running ? 'Kaffee gemahlen · Bezug ' : '') + fmtSec(s.timerMs) + ' s'
-    : (sc.doseMode ? 'Kaffee gemahlen ' : '') + sc.weight.toFixed(1) + ' g';
+  $('weight').textContent = sc.weight === undefined ? t('Waage') + ' ' + sc.state
+    : bigShowsWeight ? (sc.doseMode && !s.running ? t('Kaffee gemahlen') + ' · ' + t('Bezug') + ' ' : '') + fmtSec(s.timerMs) + ' s'
+    : (sc.doseMode ? t('Kaffee gemahlen') + ' ' : '') + sc.weight.toFixed(1) + ' g';
   $('flow').textContent = sc.weight !== undefined && s.running ? sc.flow.toFixed(1) + ' g/s'
-    : sc.dose !== undefined ? `Dosis ${sc.dose.toFixed(1)} g` : '';
+    : sc.dose !== undefined ? t('Dosis {0} g', sc.dose.toFixed(1)) : '';
   renderScaleBinding(sc);
-  $('scaleInfo').innerHTML = `<span>Status: <b>${esc(sc.state)}</b></span>` +
-    (sc.connected ? `<span>Gerät: <b>${esc(sc.name)}</b> (${esc(sc.model)})</span>` +
-                    `<span>Akku: <b>${sc.battery >= 0 ? sc.battery + ' %' : '–'}</b></span>` : '') +
-    `<span>Siebträger: <b>${sc.portafilterG.toFixed(1)} g</b></span>`;
+  $('scaleInfo').innerHTML = kvs('Status', esc(sc.state)) +
+    (sc.connected ? kvs('Gerät', `${esc(sc.name)}</b> (${esc(sc.model)})<b>`) +
+                    kvs('Akku', sc.battery >= 0 ? sc.battery + ' %' : '–') : '') +
+    kvs('Siebträger', sc.portafilterG.toFixed(1) + ' g');
   if (!scaleLoaded) {
     $('scEnabled').checked = sc.enabled; $('scAutoTare').checked = sc.autoTare; $('scSyncTimer').checked = sc.syncTimer;
     $('scGrindTare').checked = sc.grindTare; $('scPortafilter').value = sc.portafilterG.toFixed(1);
@@ -536,9 +871,9 @@ function render(s) {
     const over = v.levelDb - v.baselineDb;
     setBar('vibBar', over / (2 * v.thresholdDb), 0.5, v.active);
     $('vibTxt').textContent = (over >= 0 ? '+' : '') + over.toFixed(1) + ' dB';
-    $('vibInfo').innerHTML = `<span>Status: <b>${v.mode === 0 ? 'nicht verwendet' : v.active ? 'Vibration erkannt' : 'Ruhe'}</b></span>` +
-      `<span>Pegel: <b>${v.levelDb.toFixed(1)} dB</b></span><span>Ruhepegel: <b>${v.baselineDb.toFixed(1)} dB</b></span>` +
-      `<span>Schwankung: <b>${v.steadiness >= 20 ? '–' : '±' + v.steadiness.toFixed(1) + ' dB'}</b></span>`;
+    $('vibInfo').innerHTML = kvs('Status', t(v.mode === 0 ? 'nicht verwendet' : v.active ? 'Vibration erkannt' : 'Ruhe')) +
+      kvs('Pegel', v.levelDb.toFixed(1) + ' dB') + kvs('Ruhepegel', v.baselineDb.toFixed(1) + ' dB') +
+      kvs('Schwankung', v.steadiness >= 20 ? '–' : '±' + v.steadiness.toFixed(1) + ' dB');
     if (!vibLoaded) { $('vibMode').value = v.mode; $('vibTh').value = v.thresholdDb; updateVibLabel(); vibLoaded = true; }
   }
 
@@ -546,7 +881,7 @@ function render(s) {
   if (!micLoaded) { $('micGain').value = s.mic.gain; updateGainLabel(); micLoaded = true; }
   if (!displayLoaded && s.display) { $('screenOff').value = s.display.offMin; displayLoaded = true; }
   $('clipWarn').textContent = s.mic.clip > 0.001
-    ? `Übersteuerung: ${(s.mic.clip * 100).toFixed(1)} % der Samples am Anschlag – Verstärkung verringern.` : '';
+    ? t('Übersteuerung: {0} % der Samples am Anschlag – Verstärkung verringern.', (s.mic.clip * 100).toFixed(1)) : '';
 
   // Live-Messwerte (Schwellen aus den Einstellungen)
   const lv = s.live, set = s.settings;
@@ -561,7 +896,7 @@ function render(s) {
   $('clsMeter').classList.toggle('hidden', !(c.ready && c.pumpKnown));
   if (c.kind) {
     setBar('clsBar', c.pump, c.minProb, c.pump >= c.minProb);
-    $('clsTxt').textContent = `${Math.round(c.pump * 100)} %  ·  jetzt: ${clsName(c)} (${Math.round(c.prob * 100)} %)`;
+    $('clsTxt').textContent = `${Math.round(c.pump * 100)} %  ·  ` + t('jetzt: {0} ({1} %)', clsName(c), Math.round(c.prob * 100));
   }
   document.querySelectorAll('.teachStart').forEach(b => {
     const m = b.dataset.mode;
@@ -570,100 +905,104 @@ function render(s) {
 
   renderTeach(s.teach);
   renderHistory(s.history);
+  if (s.sd) {
+    $('sdCard').classList.toggle('hidden', !s.sd.available);
+    const key = s.sd.available + ':' + s.sd.saved;  // Karte gesteckt oder neuer Bezug -> neu laden
+    if (s.sd.available && key !== sdKey) { sdKey = key; loadSd(false); }
+  }
 
   // Profil / Netzwerk
   const p = s.profile;
   $('profileInfo').innerHTML = p.isDefault
-    ? '<span>Pumpe: <b>Standardprofil</b> – Teach empfohlen</span>'
-    : `<span>Pumpe: <b>${p.recordings} Aufnahme(n)</b></span>` +
-      `<span>Qualität: <b>${p.quality.toFixed(0)}/100</b></span>` +
-      `<span>Hintergrund: <b>${p.bgDb.toFixed(1)} dB</b></span><span>Pumpe (leise): <b>${p.pumpDb.toFixed(1)} dB</b></span>` +
-      `<span>Max. Schwankung: <b>±${p.steadyThreshold.toFixed(1)} dB</b></span>` +
-      `<span>Störgeräusche: <b>${p.noiseCount}</b></span>`;
+    ? kvs('Pumpe', t('Standardprofil')) + '<span>' + t('Teach empfohlen') + '</span>'
+    : kvs('Pumpe', t('{0} Aufnahme(n)', p.recordings)) +
+      kvs('Qualität', p.quality.toFixed(0) + '/100') +
+      kvs('Hintergrund', p.bgDb.toFixed(1) + ' dB') + kvs('Pumpe (leise)', p.pumpDb.toFixed(1) + ' dB') +
+      kvs('Max. Schwankung', '±' + p.steadyThreshold.toFixed(1) + ' dB') +
+      kvs('Störgeräusche', p.noiseCount);
   $('noiseClearBtn').disabled = !p.noiseCount;
   renderParts(p);
   // KI-Erkennung
-  $('clsState').textContent = !c.ready ? 'noch nicht trainiert' : `trainiert · Trefferquote ${(c.accuracy * 100).toFixed(0)} %`;
+  $('clsState').textContent = !c.ready ? t('noch nicht trainiert') : t('trainiert · Trefferquote {0} %', (c.accuracy * 100).toFixed(0));
   $('clsInfo').innerHTML = c.ready
-    ? `<span>Klassen: <b>${c.classes}</b></span><span>Klangbilder: <b>${c.frames}</b></span>` +
-      (c.kind ? `<span>Jetzt: <b>${esc(clsName(c))} (${(c.prob * 100).toFixed(0)} %)</b></span>` : '') +
-      (c.pumpKnown ? '' : '<span>Pumpe noch nicht eingelernt</span>')
-    : '<span>Pumpe (und Mühlen/Störgeräusche) einlernen – jede Aufnahme trainiert die KI.</span>';
-  $('netInfo').innerHTML = `<span>Modus: <b>${s.net.ap ? 'Access-Point' : 'WLAN'}</b></span>` +
-    `<span>Netz: <b>${esc(s.net.name)}</b></span><span>IP: <b>${esc(s.net.ip)}</b></span>`;
+    ? kvs('Klassen', c.classes) + kvs('Klangbilder', c.frames) +
+      (c.kind ? kvs('Jetzt', `${esc(clsName(c))} (${(c.prob * 100).toFixed(0)} %)`) : '') +
+      (c.pumpKnown ? '' : '<span>' + t('Pumpe noch nicht eingelernt') + '</span>')
+    : '<span>' + t('Pumpe (und Mühlen/Störgeräusche) einlernen – jede Aufnahme trainiert die KI.') + '</span>';
+  $('netInfo').innerHTML = kvs('Modus', t(s.net.ap ? 'Access-Point' : 'WLAN')) +
+    kvs('Netz', esc(s.net.name)) + kvs('IP', esc(s.net.ip));
 
   $('fwVersion').textContent = s.firmware || '–';
   if (!settingsLoaded) { loadSettings(set); settingsLoaded = true; }
 }
 
-function renderTeach(t) {
+function renderTeach(tm) {
   const card = $('teachCard');
-  card.classList.toggle('hidden', t.phase === 'idle');
-  if (t.phase === 'idle') return;
-  teachMode = t.mode;
-  const noise = t.mode === 'noise' || t.mode === 'grinder';
-  $('teachTitle').textContent = 'Teach-Modus: ' + { pump: 'Pumpe', noise: 'Störgeräusch', grinder: 'Mühle' }[t.mode];
+  card.classList.toggle('hidden', tm.phase === 'idle');
+  if (tm.phase === 'idle') return;
+  teachMode = tm.mode;
+  const noise = tm.mode === 'noise' || tm.mode === 'grinder';
+  $('teachTitle').textContent = t('Teach-Modus') + ': ' + t({ pump: 'Pumpe', noise: 'Störgeräusch', grinder: 'Mühle' }[tm.mode]);
 
-  $('teachInstr').textContent = t.instruction +
-    (t.phase === 'recordPump' ? `  (${(t.recordedMs / 1000).toFixed(1)} s)` : '');
-  $('teachProg').style.width = (t.progress * 100) + '%';
+  $('teachInstr').textContent = tm.instruction +
+    (tm.phase === 'recordPump' ? `  (${(tm.recordedMs / 1000).toFixed(1)} s)` : '');
+  $('teachProg').style.width = (tm.progress * 100) + '%';
 
   // Pegelanzeige -90..0 dBFS, Markierung = Hintergrund + 6 dB (Auslöseschwelle)
   const norm = db => (db + 90) / 90;
-  const showBg = t.phase === 'waitPump' || t.phase === 'recordPump';
-  setBar('teachLvl', norm(t.liveDb), showBg ? norm(t.bgDb + 6) : null, showBg && t.liveDb > t.bgDb + 6);
-  $('teachLvlTxt').textContent = t.liveDb.toFixed(1) + ' dBFS' + (showBg ? ` (Hintergrund ${t.bgDb.toFixed(1)})` : '');
+  const showBg = tm.phase === 'waitPump' || tm.phase === 'recordPump';
+  setBar('teachLvl', norm(tm.liveDb), showBg ? norm(tm.bgDb + 6) : null, showBg && tm.liveDb > tm.bgDb + 6);
+  $('teachLvlTxt').textContent = tm.liveDb.toFixed(1) + ' dBFS' + (showBg ? ' (' + t('Hintergrund') + ' ' + tm.bgDb.toFixed(1) + ')' : '');
 
-  const done = t.phase === 'done';
+  const done = tm.phase === 'done';
   const res = $('teachResult');
-  if (done && t.result) {
-    const r = t.result;
-    const title = { ok: '✔ Aufnahme OK', warning: '⚠ Aufnahme mit Einschränkungen', error: '✖ Aufnahme nicht verwendbar' }[r.quality];
+  if (done && tm.result) {
+    const r = tm.result;
+    const title = t({ ok: '✔ Aufnahme OK', warning: '⚠ Aufnahme mit Einschränkungen', error: '✖ Aufnahme nicht verwendbar' }[r.quality]);
     const head = `<div class="result ${r.quality}"><h3>${title} – ${r.score}/100</h3>` +
       `<ul>${r.messages.map(m => '<li>' + esc(m) + '</li>').join('')}</ul>`;
-    const kv = (label, value) => `<span>${label}: <b>${value}</b></span>`;
+    const kv = kvs;
     const common = kv('Hörbar', r.activeSeconds.toFixed(1) + ' s') + kv('Abstand (leise)', r.snrDb.toFixed(1) + ' dB') +
       kv('Schwankung Hintergr.', '±' + r.bgStdDb.toFixed(1) + ' dB') + kv('Übersteuerung', (r.clip * 100).toFixed(2) + ' %') +
       kv('Klangbilder für die KI', r.trainFrames) +
       (r.clsReady ? kv('Bisher als Pumpe erkannt', (r.clsAsPump * 100).toFixed(0) + ' %') : '');
-    res.innerHTML = head + `<details style="margin-top:8px"><summary>Messwerte</summary><div class="kv" style="margin-top:6px">` +
+    res.innerHTML = head + `<details style="margin-top:8px"><summary>${t('Messwerte')}</summary><div class="kv" style="margin-top:6px">` +
       common + (noise ? '' :
         kv('Längste Pause', (r.longestPauseMs / 1000).toFixed(1) + ' s') +
-        kv('Schwankung Pumpe', '±' + r.pumpSteadiness.toFixed(1) + ' dB (Grenze ' + r.steadyThreshold.toFixed(1) + ')') +
+        kv('Schwankung Pumpe', '±' + r.pumpSteadiness.toFixed(1) + ' dB (' + t('Grenze') + ' ' + r.steadyThreshold.toFixed(1) + ')') +
         kv('→ Ausschaltverz.', r.suggestedOffDelayMs + ' ms')) +
       `</div></details></div>`;
   } else {
     res.innerHTML = '';
   }
-  const usable = done && t.result && t.result.quality !== 'error';
-  $('finishBtn').classList.toggle('hidden', t.phase !== 'recordPump');
-  const grinderMode = t.mode === 'grinder';
+  const usable = done && tm.result && tm.result.quality !== 'error';
+  $('finishBtn').classList.toggle('hidden', tm.phase !== 'recordPump');
+  const grinderMode = tm.mode === 'grinder';
   const grindersFull = grinderNames.length >= maxGrinders;
   $('saveBtn').classList.toggle('hidden', !usable || (grinderMode && grindersFull));
-  $('saveBtn').textContent = grinderMode ? (grinderNames.length ? 'Als neue Mühle speichern' : 'Mühle speichern')
-    : noise ? 'Störgeräusch speichern' : (profileValid ? 'Profil ersetzen' : 'Profil speichern');
-  const pumpAdd = usable && profileValid && !profileDefault && t.mode === 'pump';
-  const match = t.result && t.result.grinderMatch >= 0 ? grinderNames[t.result.grinderMatch] : null;
+  $('saveBtn').textContent = t(grinderMode ? (grinderNames.length ? 'Als neue Mühle speichern' : 'Mühle speichern')
+    : noise ? 'Störgeräusch speichern' : (profileValid ? 'Profil ersetzen' : 'Profil speichern'));
+  const pumpAdd = usable && profileValid && !profileDefault && tm.mode === 'pump';
+  const match = tm.result && tm.result.grinderMatch >= 0 ? grinderNames[tm.result.grinderMatch] : null;
   const grinderAdd = usable && grinderMode && !!match;
-  const noiseIdx = t.result && t.result.noiseMatch >= 0 ? t.result.noiseMatch : -1;
-  const noiseAdd = usable && t.mode === 'noise' && noiseIdx >= 0;
+  const noiseIdx = tm.result && tm.result.noiseMatch >= 0 ? tm.result.noiseMatch : -1;
+  const noiseAdd = usable && tm.mode === 'noise' && noiseIdx >= 0;
   $('addBtn').classList.toggle('hidden', !(pumpAdd || grinderAdd || noiseAdd));
-  $('addBtn').textContent = grinderMode ? `Zu „${match}“ hinzufügen`
-    : noiseAdd ? `Zu Störgeräusch ${noiseIdx + 1} hinzufügen` : 'Profil ergänzen';
+  $('addBtn').textContent = grinderMode ? t('Zu „{0}“ hinzufügen', match)
+    : noiseAdd ? t('Zu Störgeräusch {0} hinzufügen', noiseIdx + 1) : t('Profil ergänzen');
   $('teachHint').textContent = pumpAdd
-    ? 'Ergänzen: z. B. Leerbezug, Rückspülen und normaler Bezug – die KI lernt alle Varianten (je 5 Aufnahmen). ' +
-      'Ersetzen: verwirft die bisherigen Pumpen-Aufnahmen.'
-    : grinderAdd ? 'Dieselbe Mühle (z. B. anderer Mahlgrad, leer gelaufen)? Dann hinzufügen – sonst als neue Mühle speichern.'
+    ? t('Ergänzen: z. B. Leerbezug, Rückspülen und normaler Bezug – die KI lernt alle Varianten (je 5 Aufnahmen). Ersetzen: verwirft die bisherigen Pumpen-Aufnahmen.')
+    : grinderAdd ? t('Dieselbe Mühle (z. B. anderer Mahlgrad, leer gelaufen)? Dann hinzufügen – sonst als neue Mühle speichern.')
     : '';
   $('retryBtn').classList.toggle('hidden', !done);
-  $('cancelBtn').textContent = done ? 'Verwerfen' : 'Abbrechen';
+  $('cancelBtn').textContent = t(done ? 'Verwerfen' : 'Abbrechen');
 }
 
 function renderHistory(h) {
   const tb = $('history');
-  if (!h.length) { tb.innerHTML = '<tr><td style="color:var(--muted)">Noch keine Bezüge</td><td></td></tr>'; return; }
+  if (!h.length) { tb.innerHTML = `<tr><td style="color:var(--muted)">${t('Noch keine Bezüge')}</td><td></td></tr>`; return; }
   tb.innerHTML = h.map((e, i) => {
-    const when = e.epoch ? new Date(e.epoch * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    const when = e.epoch ? new Date(e.epoch * 1000).toLocaleTimeString(LANG, { hour: '2-digit', minute: '2-digit' })
                          : '#' + (h.length - i);
     let g = e.g !== undefined ? `${e.g.toFixed(1)} g` : '';
     if (e.dose !== undefined) {
@@ -671,6 +1010,91 @@ function renderHistory(h) {
     }
     return `<tr><td>${when}</td><td style="color:var(--muted)">${g}</td><td><b>${fmtSec(e.ms)} s</b></td></tr>`;
   }).join('');
+}
+
+// --- Bezüge auf der SD-Karte ------------------------------------------------
+let sdShots = [], sdTotal = 0, sdKey = '', sdSelFile = '';
+async function loadSd(more) {
+  const first = more ? sdShots.length : 0;
+  try {
+    const r = await fetch(`/api/sd/shots?first=${first}&count=30`, { cache: 'no-store' });
+    const j = await r.json();
+    sdTotal = j.total || 0;
+    sdShots = more ? sdShots.concat(j.shots || []) : (j.shots || []);
+    renderSd();
+  } catch (e) { /* nächster Versuch beim nächsten Bezug */ }
+}
+/** "JJJJ-MM-TT hh:mm:ss" -> lokales Datum mit Uhrzeit */
+function fmtStamp(s) {
+  if (!s) return '–';
+  const d = new Date(s.replace(' ', 'T'));
+  return isNaN(d) ? s : d.toLocaleString(LANG, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+function doseYield(e) {
+  let g = e.g !== undefined ? `${e.g.toFixed(1)} g` : '';
+  if (e.dose !== undefined) g = `${e.dose.toFixed(1)} g → ${g || '?'}` + (e.g !== undefined ? ` (1:${(e.g / e.dose).toFixed(1)})` : '');
+  return g;
+}
+function renderSd() {
+  $('sdInfo').textContent = t('{0} Bezüge gespeichert – antippen für die Brühkurve', sdTotal);
+  $('sdMore').classList.toggle('hidden', sdShots.length >= sdTotal);
+  const tb = $('sdTable');
+  if (!sdShots.length) { tb.innerHTML = `<tr><td style="color:var(--muted)">${t('Noch keine Bezüge')}</td><td></td></tr>`; return; }
+  tb.innerHTML = sdShots.map((e, i) =>
+    `<tr class="click${e.file === sdSelFile ? ' sel' : ''}" onclick="showSdShot(${i})"><td>${fmtStamp(e.time)}</td>` +
+    `<td style="color:var(--muted)">${doseYield(e)}</td><td><b>${e.s !== undefined ? e.s.toFixed(1) : '?'} s</b></td></tr>`).join('');
+}
+function closeSdShot() { sdSelFile = ''; $('sdDetail').classList.add('hidden'); renderSd(); }
+async function showSdShot(i) {
+  const e = sdShots[i];
+  if (!e) return closeSdShot();
+  sdSelFile = e.file;
+  renderSd();
+  const box = $('sdDetail');
+  let pts = [];
+  try {
+    const txt = await (await fetch('/api/sd/file?name=' + encodeURIComponent(e.file), { cache: 'no-store' })).text();
+    pts = txt.split('\n').filter(l => /^\d/.test(l)).map(l => l.split(',').map(Number));
+  } catch (err) { /* ohne Kurve anzeigen */ }
+  if (sdSelFile !== e.file) return;  // inzwischen anderer Bezug gewählt
+  const info = [kvs('Bezugszeit', (e.s !== undefined ? e.s.toFixed(1) : '?') + ' s')];
+  if (e.dose !== undefined) info.push(kvs('Dosis', e.dose.toFixed(1) + ' g'));
+  if (e.g !== undefined) info.push(kvs('Ertrag', e.g.toFixed(1) + ' g'));
+  if (e.dose !== undefined && e.g !== undefined) info.push(kvs('Verhältnis', '1:' + (e.g / e.dose).toFixed(2)));
+  if (e.temp !== undefined) info.push(kvs('Kaffeekessel', e.temp.toFixed(1) + ' °C'));
+  info.push(kvs('Profil', esc(e.profile || '–')));
+  if (e.machine) info.push(kvs('Maschine', esc(e.machine)));
+  info.push(kvs('Zeit von', t(e.fromMachine ? 'Maschine' : 'Erkennung')));
+  box.innerHTML = `<b>${fmtStamp(e.time)}</b><div class="kv" style="margin-top:8px">${info.join('')}</div>` +
+    (pts.length > 1 ? curveSvg(pts) : `<p class="hint">${t('Keine Brühkurve (ohne Waage)')}</p>`) +
+    `<div class="row"><button onclick="location.href='/api/sd/file?name=${encodeURIComponent(e.file)}&dl=1'">${t('Kurve als CSV')}</button>` +
+    `<button onclick="closeSdShot()">${t('Schließen')}</button></div>`;
+  box.classList.remove('hidden');
+}
+/** Achsenmaximum auf eine runde Zahl */
+function niceMax(v, step, min) { return Math.max(min, Math.ceil(v / step) * step); }
+/** Brühkurve als SVG: Gewicht (links, Akzent) und Durchfluss (rechts, blau) über der Zeit */
+function curveSvg(pts) {
+  const W = 600, H = 260, L = 40, R = 40, T = 12, B = 28, pw = W - L - R, ph = H - T - B;
+  const tMax = niceMax(pts[pts.length - 1][0] + 1, 5, 30);
+  const gMax = niceMax(Math.max(...pts.map(p => p[1])) * 1.1, 10, 40);
+  const fMax = niceMax(Math.max(...pts.map(p => p[2] || 0)) * 1.1, 1, 4);
+  const x = v => (L + pw * v / tMax).toFixed(1);
+  const y = (v, m) => (T + ph - ph * Math.max(0, Math.min(1, v / m))).toFixed(1);
+  let g = '';
+  for (let i = 0; i <= 4; i++) {
+    const yy = T + ph - ph * i / 4;
+    g += `<line x1="${L}" x2="${L + pw}" y1="${yy}" y2="${yy}" stroke="var(--line)"/>` +
+         `<text x="${L - 6}" y="${yy + 4}" text-anchor="end" style="fill:var(--accent)">${Math.round(gMax * i / 4)}</text>` +
+         `<text x="${L + pw + 6}" y="${yy + 4}" style="fill:#6fb7e0">${(fMax * i / 4).toFixed(fMax < 8 ? 1 : 0)}</text>`;
+  }
+  const step = tMax > 40 ? 10 : 5;
+  for (let s = 0; s <= tMax; s += step) g += `<text x="${x(s)}" y="${H - 8}" text-anchor="middle">${s} s</text>`;
+  const line = (idx, m) => pts.map(p => `${x(p[0])},${y(p[idx] || 0, m)}`).join(' ');
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}">${g}` +
+    `<polyline points="${line(2, fMax)}" fill="none" stroke="#6fb7e0" stroke-width="1.5"/>` +
+    `<polyline points="${line(1, gMax)}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>` +
+    `<text x="${L}" y="${T + 10}" style="fill:var(--accent)">g</text><text x="${L + pw - 4}" y="${T + 10}" text-anchor="end" style="fill:#6fb7e0">g/s</text></svg>`;
 }
 
 // --- Einstellungen ---------------------------------------------------------
@@ -687,14 +1111,14 @@ function updateLabel(k) { const [id, f] = labels[k]; $(id).textContent = f(parse
 for (const k in labels) $(k).addEventListener('input', () => updateLabel(k));
 function saveSettings() {
   const body = {}; for (const k in labels) body[k] = parseFloat($(k).value);
-  post('/api/settings', body).then(() => toast('Einstellungen gespeichert'));
+  post('/api/settings', body).then(() => toast(t('Einstellungen gespeichert')));
 }
 function startTeach(mode) { post('/api/teach/start', { mode }); }
 /** Name der von der KI erkannten Klasse. */
 function clsName(c) {
-  if (c.kind === 'Muehle') return grinderNames[c.index] || 'Mühle ' + (c.index + 1);
-  if (c.kind === 'Stoergeraeusch') return 'Störgeräusch ' + (c.index + 1);
-  return { Pumpe: 'Pumpe', Ruhe: 'Ruhe' }[c.kind] || c.kind;
+  if (c.kind === 'Muehle') return grinderNames[c.index] || t('Mühle') + ' ' + (c.index + 1);
+  if (c.kind === 'Stoergeraeusch') return t('Störgeräusch') + ' ' + (c.index + 1);
+  return { Pumpe: t('Pumpe'), Ruhe: t('Ruhe') }[c.kind] || c.kind;
 }
 /** Liste der Mühlen und Störgeräusche mit Löschknöpfen (nur bei Änderung neu aufbauen). */
 let partsKey = '';
@@ -706,42 +1130,42 @@ function renderParts(p) {
     `<button style="min-width:0;padding:4px 10px" ${enabled ? '' : 'disabled'} onclick="${fn}(${i})">🗑</button>`;
   let rows = '';
   (p.grinders || []).forEach((name, i) => {
-    const ren = `<button style="min-width:0;padding:4px 10px" title="Umbenennen" onclick="renameGrinder(${i})">✎</button>`;
+    const ren = `<button style="min-width:0;padding:4px 10px" title="${t('Umbenennen')}" onclick="renameGrinder(${i})">✎</button>`;
     rows += `<tr><td>☕ ${esc(name)}</td><td style="white-space:nowrap">${ren} ${btn('deleteGrinder', i, true)}</td></tr>`;
   });
   for (let i = 0; i < p.noiseCount; ++i)
-    rows += `<tr><td>Störgeräusch ${i + 1}</td><td>${btn('deleteNoise', i, true)}</td></tr>`;
+    rows += `<tr><td>${t('Störgeräusch')} ${i + 1}</td><td>${btn('deleteNoise', i, true)}</td></tr>`;
   $('partsList').innerHTML = rows;
 }
 function deleteGrinder(i) {
-  if (confirm(`„${grinderNames[i]}“ löschen?`)) post('/api/grinders/delete', { index: i });
+  if (confirm(t('„{0}“ löschen?', grinderNames[i]))) post('/api/grinders/delete', { index: i });
 }
 function renameGrinder(i) {
-  const name = prompt('Name der Mühle:', grinderNames[i]);
+  const name = prompt(t('Name der Mühle:'), grinderNames[i]);
   if (name && name.trim()) post('/api/grinders/rename', { index: i, name: name.trim() });
 }
 function deleteNoise(i) {
-  if (confirm(`Störgeräusch ${i + 1} löschen?`)) post('/api/noise/delete', { index: i }).then(loadProfiles);
+  if (confirm(t('Störgeräusch {0} löschen?', i + 1))) post('/api/noise/delete', { index: i }).then(loadProfiles);
 }
 function clearNoise() {
-  if (confirm('Alle gelernten Störgeräusche löschen?')) post('/api/noise/clear');
+  if (confirm(t('Alle gelernten Störgeräusche löschen?'))) post('/api/noise/clear');
 }
 // --- Profile -------------------------------------------------------------
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
     $('slotTable').innerHTML = p.slots.map((s, i) => {
-      const info = (s.isDefault ? 'Pumpe: Standardprofil'
-        : `Pumpe: ${s.recordings} Teach-Aufnahme(n) · Qualität ${s.quality.toFixed(0)}/100`) +
-          `${s.noise ? ' · ' + s.noise + ' Störgeräusch(e)' : ''}` +
-          `${s.grinders ? ' · ' + s.grinders + ' Mühle(n)' : ''}`;
+      const info = (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
+        : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
+          `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
+          `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
       const active = i === p.active;
       return `<tr><td>${active ? '▶ ' : ''}<b>${i + 1}. ${esc(s.name)}</b><br><small style="color:var(--muted)">${info}</small></td>` +
         `<td style="white-space:nowrap">` +
-        (active ? '' : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">Aktivieren</button> `) +
+        (active ? '' : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Aktivieren')}</button> `) +
         `<button style="min-width:0;padding:6px 10px" onclick="renameSlot(${i})">✎</button> ` +
-        `<button style="min-width:0;padding:6px 10px" title="Als Klartext ansehen" onclick="window.open('/api/profiles/text?slot=${i}')">Klartext</button> ` +
-        `<button style="min-width:0;padding:6px 10px" title="Exportieren (Datei)" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
+        `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
+        `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
         `<button style="min-width:0;padding:6px 10px" onclick="deleteSlot(${i})">🗑</button></td></tr>`;
     }).join('');
     $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${i + 1}. ${esc(s.name)}</option>`).join('');
@@ -753,11 +1177,11 @@ async function slotAction(action, slot, extra) {
   loadProfiles();
 }
 function renameSlot(i) {
-  const name = prompt('Neuer Name für Profil ' + (i + 1) + ':');
+  const name = prompt(t('Neuer Name für Profil {0}:', i + 1));
   if (name) slotAction('rename', i, { name });
 }
 function deleteSlot(i) {
-  if (confirm('Profil ' + (i + 1) + ' löschen? Der Platz nutzt danach das Standardprofil.')) slotAction('delete', i);
+  if (confirm(t('Profil {0} löschen? Der Platz nutzt danach das Standardprofil.', i + 1))) slotAction('delete', i);
 }
 let pendingImport = null;  // gelesene Profil-Datei
 /** Datei lesen und anzeigen, welche Teile sie enthält. */
@@ -779,21 +1203,21 @@ function readImportFile() {
       }
       $('impTraining').checked = !!j.training;
       $('impTraining').disabled = !j.training;
-      $('importInfo').textContent = `„${j.name}“ (Firmware ${j.firmware || '?'}) – was soll übernommen werden?`;
+      $('importInfo').textContent = t('„{0}“ (Firmware {1}) – was soll übernommen werden?', j.name, j.firmware || '?');
       $('importParts').classList.remove('hidden');
-    } catch (e) { toast('Keine gültige Profil-Datei'); }
+    } catch (e) { toast(t('Keine gültige Profil-Datei')); }
   };
   reader.readAsText(f);
 }
 function importProfile() {
   const j = pendingImport;
-  if (!j) { toast('Bitte eine Profil-Datei (.json) wählen'); return; }
+  if (!j) { toast(t('Bitte eine Profil-Datei (.json) wählen')); return; }
   const slot = parseInt($('importSlot').value);
   const parts = [['impPump', 'pump'], ['impGrinders', 'grinders'], ['impNoise', 'noise']]
     .filter(([id]) => $(id).checked).map(([, key]) => key);
-  if (!parts.length) { toast('Nichts ausgewählt'); return; }
-  const names = { pump: 'Pumpe', grinders: 'Mühlen', noise: 'Störgeräusche' };
-  if (!confirm(`In Platz ${slot + 1} ersetzen: ${parts.map(p => names[p]).join(', ')}?\nAlles andere bleibt unverändert.`)) return;
+  if (!parts.length) { toast(t('Nichts ausgewählt')); return; }
+  const names = { pump: t('Pumpe'), grinders: t('Mühlen'), noise: t('Störgeräusche') };
+  if (!confirm(t('In Platz {0} ersetzen: {1}?', slot + 1, parts.map(p => names[p]).join(', ')) + '\n' + t('Alles andere bleibt unverändert.'))) return;
   slotAction('import', slot, { parts, pump: j.pump, grinders: j.grinders, noise: j.noise,
                                training: j.training, withTraining: $('impTraining').checked });
   $('importParts').classList.add('hidden');
@@ -818,20 +1242,20 @@ let lastScale = {}, foundKey = '';
 function renderScaleBinding(sc) {
   lastScale = sc;
   const bound = sc.boundAddr || '';
-  $('scBound').textContent = bound ? `${sc.boundName || 'Waage'} (${bound})` : 'keine – erste passende Waage';
+  $('scBound').textContent = bound ? `${sc.boundName || t('Waage')} (${bound})` : t('keine – erste passende Waage');
   $('scUnbind').classList.toggle('hidden', !bound);
   $('scBindCurrent').classList.toggle('hidden', !sc.connected || !!bound);
   $('scSearchBtn').disabled = !!sc.searching;
-  $('scSearchBtn').textContent = sc.searching ? 'Suche läuft …' : 'Waagen suchen';
+  $('scSearchBtn').textContent = t(sc.searching ? 'Suche läuft …' : 'Waagen suchen');
   const list = sc.found || [];
   const key = JSON.stringify(list) + bound;
   if (key === foundKey) return;
   foundKey = key;
   $('scFound').innerHTML = list.map((f, i) => {
     const isBound = bound && f.addr.toLowerCase() === bound.toLowerCase();
-    return `<tr><td><b>${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.addr)} · ${f.rssi ? f.rssi + ' dBm' : 'verbunden'}</small></td>` +
-      `<td>${isBound ? '✓ gekoppelt'
-        : `<button style="min-width:0;padding:6px 10px" onclick="bindFound(${i})">Koppeln</button>`}</td></tr>`;
+    return `<tr><td><b>${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.addr)} · ${f.rssi ? f.rssi + ' dBm' : t('verbunden')}</small></td>` +
+      `<td>${isBound ? '✓ ' + t('gekoppelt')
+        : `<button style="min-width:0;padding:6px 10px" onclick="bindFound(${i})">${t('Koppeln')}</button>`}</td></tr>`;
   }).join('');
 }
 /** Waage aus der Suchliste koppeln (Index statt Name im HTML: keine Probleme mit Sonderzeichen). */
@@ -849,45 +1273,45 @@ function renderMachine(m) {
   // Kurzzeile unter dem Timer
   const line = $('machineLine');
   line.classList.toggle('hidden', !m.enabled);
-  line.innerHTML = !m.connected ? `${esc(m.name || 'Maschine')}: ${esc(m.state)}`
-    : `${esc(m.model || m.name)}: <b>${esc(m.mode)}</b> · Kaffee ${fmtTemp(m.coffeeTemp)} · Dampf ` +
-      (m.steamOn === false ? 'aus' : fmtTemp(m.steamTemp)) +
-      (m.waterOk === false ? ' · <b style="color:var(--err)">Wasser leer!</b>' : '') +
-      (m.shotActive ? ' · Timer folgt der Maschine' : '');
+  line.innerHTML = !m.connected ? `${esc(m.name || t('Maschine'))}: ${esc(m.state)}`
+    : `${esc(m.model || m.name)}: <b>${esc(m.mode)}</b> · ${t('Kaffee')} ${fmtTemp(m.coffeeTemp)} · ${t('Dampf')} ` +
+      (m.steamOn === false ? t('aus') : fmtTemp(m.steamTemp)) +
+      (m.waterOk === false ? ` · <b style="color:var(--err)">${t('Wasser leer!')}</b>` : '') +
+      (m.shotActive ? ' · ' + t('Timer folgt der Maschine') : '');
 
-  $('maInfo').innerHTML = `<span>Status: <b>${esc(m.state)}</b></span>` +
-    (m.connected ? `<span>Gerät: <b>${esc(m.name)}</b>${m.model ? ' (' + esc(m.model) + ')' : ''}</span>` +
-      `<span>Betrieb: <b>${esc(m.mode)}</b></span>` +
-      `<span>Kaffeekessel: <b>${fmtTemp(m.coffeeTemp, m.coffeeTarget)}</b></span>` +
-      `<span>Dampfkessel: <b>${m.steamOn === false ? 'aus' : fmtTemp(m.steamTemp, m.steamTarget)}</b></span>` +
-      `<span>Wasser: <b${m.waterOk === false ? ' style="color:var(--err)"' : ''}>${m.waterOk === undefined ? '–' : m.waterOk ? 'ok' : 'leer'}</b></span>` +
-      (m.brewing ? `<span>Jetzt: <b>${m.backflush ? 'Rückspülen' : 'Bezug'}</b></span>` : '') +
-      (m.lastShotS !== undefined ? `<span>Letzter Bezug: <b>${m.lastShotS.toFixed(1)} s</b></span>` : '') : '') +
-    (m.result ? `<span>Zuletzt: <b>${esc(m.result)}</b></span>` : '');
+  $('maInfo').innerHTML = kvs('Status', esc(m.state)) +
+    (m.connected ? kvs('Gerät', esc(m.name) + (m.model ? '</b> (' + esc(m.model) + ')<b>' : '')) +
+      kvs('Betrieb', esc(m.mode)) +
+      kvs('Kaffeekessel', fmtTemp(m.coffeeTemp, m.coffeeTarget)) +
+      kvs('Dampfkessel', m.steamOn === false ? t('aus') : fmtTemp(m.steamTemp, m.steamTarget)) +
+      `<span>${t('Wasser')}: <b${m.waterOk === false ? ' style="color:var(--err)"' : ''}>${m.waterOk === undefined ? '–' : m.waterOk ? 'ok' : t('leer')}</b></span>` +
+      (m.brewing ? kvs('Jetzt', t(m.backflush ? 'Rückspülen' : 'Bezug')) : '') +
+      (m.lastShotS !== undefined ? kvs('Letzter Bezug', m.lastShotS.toFixed(1) + ' s') : '') : '') +
+    (m.result ? kvs('Zuletzt', esc(m.result)) : '');
   $('maControls').classList.toggle('hidden', !m.connected);
-  $('maPowerBtn').textContent = m.on ? 'Standby' : 'Einschalten';
-  $('maSteamBtn').textContent = m.steamOn ? 'Dampf aus' : 'Dampf an';
-  $('maTokenState').textContent = 'Token ' + (m.hasToken ? 'gespeichert' : 'fehlt') + ' · Konto ' +
-    (!m.hasCloud ? 'nicht hinterlegt' : m.cloudLoginBad ? 'Passwort abgelehnt' : 'hinterlegt');
+  $('maPowerBtn').textContent = t(m.on ? 'Standby' : 'Einschalten');
+  $('maSteamBtn').textContent = t(m.steamOn ? 'Dampf aus' : 'Dampf an');
+  $('maTokenState').textContent = t('Token') + ' ' + t(m.hasToken ? 'gespeichert' : 'fehlt') + ' · ' + t('Konto') + ' ' +
+    t(!m.hasCloud ? 'nicht hinterlegt' : m.cloudLoginBad ? 'Passwort abgelehnt' : 'hinterlegt');
   $('maCloudBtn').disabled = !!m.cloudBusy;
-  $('maCloudBtn').textContent = m.cloudBusy ? 'Token wird geholt …' : 'Token aus der Cloud holen';
+  $('maCloudBtn').textContent = t(m.cloudBusy ? 'Token wird geholt …' : 'Token aus der Cloud holen');
   $('maBackflushBtn').disabled = !!m.backflushBusy || !m.hasCloud;
-  $('maBackflushBtn').textContent = m.backflushBusy ? 'Rückspülen startet …' : 'Rückspülen starten';
+  $('maBackflushBtn').textContent = t(m.backflushBusy ? 'Rückspülen startet …' : 'Rückspülen starten');
 
   const bound = m.boundAddr || '';
-  $('maBound').textContent = bound ? `${m.boundName || 'Maschine'} (${bound})` : 'keine – erste passende Maschine';
+  $('maBound').textContent = bound ? `${m.boundName || t('Maschine')} (${bound})` : t('keine – erste passende Maschine');
   $('maUnbind').classList.toggle('hidden', !bound);
   $('maSearchBtn').disabled = !!m.searching;
-  $('maSearchBtn').textContent = m.searching ? 'Suche läuft …' : 'Maschinen suchen';
+  $('maSearchBtn').textContent = t(m.searching ? 'Suche läuft …' : 'Maschinen suchen');
   const list = m.found || [];
   const key = JSON.stringify(list) + bound;
   if (key !== maFoundKey) {
     maFoundKey = key;
     $('maFound').innerHTML = list.map((f, i) => {
       const isBound = bound && f.addr.toLowerCase() === bound.toLowerCase();
-      return `<tr><td><b>${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.addr)} · ${f.rssi ? f.rssi + ' dBm' : 'verbunden'}</small></td>` +
-        `<td>${isBound ? '✓ gekoppelt'
-          : `<button style="min-width:0;padding:6px 10px" onclick="bindMachine(${i})">Koppeln</button>`}</td></tr>`;
+      return `<tr><td><b>${esc(f.name)}</b><br><small style="color:var(--muted)">${esc(f.addr)} · ${f.rssi ? f.rssi + ' dBm' : t('verbunden')}</small></td>` +
+        `<td>${isBound ? '✓ ' + t('gekoppelt')
+          : `<button style="min-width:0;padding:6px 10px" onclick="bindMachine(${i})">${t('Koppeln')}</button>`}</td></tr>`;
     }).join('');
   }
 
@@ -917,8 +1341,8 @@ function saveMachine() {
 async function cloudMachineToken() {
   // Eingetippte Zugangsdaten zuerst speichern – „Übernehmen“ ist dafür nicht nötig.
   const user = $('maCloudUser').value.trim(), pass = $('maCloudPass').value;
-  if (!user) { toast('Zuerst die E-Mail des La-Marzocco-Kontos eintragen'); return; }
-  if (!pass && !lastMachine.hasCloud) { toast('Zuerst das Passwort eintragen'); return; }
+  if (!user) { toast(t('Zuerst die E-Mail des La-Marzocco-Kontos eintragen')); return; }
+  if (!pass && !lastMachine.hasCloud) { toast(t('Zuerst das Passwort eintragen')); return; }
   if (pass || user !== (lastMachine.cloudUser || '') || !lastMachine.enabled) {
     const body = { enabled: true, cloudUser: user };
     if (pass) body.cloudPass = pass;
@@ -930,7 +1354,7 @@ async function cloudMachineToken() {
   post('/api/machine/cloud-token');
 }
 function machineBackflush() {
-  if (confirm('Rückspülen starten? Danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen.')) post('/api/machine/backflush');
+  if (confirm(t('Rückspülen starten? Danach Blindsieb mit Reiniger einsetzen und den Hebel betätigen.'))) post('/api/machine/backflush');
 }
 function searchMachines() { post('/api/machine/search'); }
 function bindMachine(i) {
@@ -940,7 +1364,7 @@ function bindMachine(i) {
 function unbindMachine() { post('/api/machine/unbind'); }
 function machinePower() {
   const on = !lastMachine.on;
-  if (!on && !confirm('Maschine in den Standby schalten?')) return;
+  if (!on && !confirm(t('Maschine in den Standby schalten?'))) return;
   post('/api/machine/power', { on });
 }
 function machineSteam() { post('/api/machine/steam', { on: !lastMachine.steamOn }); }
@@ -967,7 +1391,7 @@ function saveTeach(mode) {
 }
 async function loadDiag() {
   try { $('diagText').value = await (await fetch('/api/diag', { cache: 'no-store' })).text(); }
-  catch (e) { toast('Fehler: ' + e); }
+  catch (e) { toast(t('Fehler') + ': ' + e); }
 }
 /** Kopieren – navigator.clipboard ist über http meist gesperrt, daher execCommand als Fallback. */
 async function copyDiag() {
@@ -975,14 +1399,14 @@ async function copyDiag() {
   if (!ta.value) await loadDiag();
   try { await navigator.clipboard.writeText(ta.value); }
   catch (e) { ta.select(); document.execCommand('copy'); }
-  toast('Bericht kopiert');
+  toast(t('Bericht kopiert'));
 }
 /** Lädt firmware.bin hoch (XHR wegen Fortschrittsanzeige). */
 function uploadFirmware() {
   const f = $('fwFile').files[0];
-  if (!f) { toast('Bitte zuerst firmware.bin auswählen'); return; }
-  if (!f.name.endsWith('.bin')) { toast('Nur .bin-Dateien'); return; }
-  if (!confirm(`Firmware "${f.name}" (${(f.size / 1024).toFixed(0)} kB) installieren?`)) return;
+  if (!f) { toast(t('Bitte zuerst firmware.bin auswählen')); return; }
+  if (!f.name.endsWith('.bin')) { toast(t('Nur .bin-Dateien')); return; }
+  if (!confirm(t('Firmware „{0}“ ({1} kB) installieren?', f.name, (f.size / 1024).toFixed(0)))) return;
   const fd = new FormData(); fd.append('firmware', f, f.name);
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/update');
@@ -990,15 +1414,15 @@ function uploadFirmware() {
   $('fwProgWrap').classList.remove('hidden'); $('fwBtn').disabled = true;
   xhr.upload.onprogress = e => { if (e.lengthComputable) $('fwProg').style.width = (e.loaded / e.total * 100) + '%'; };
   xhr.onload = () => {
-    let msg = 'Fehler'; try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+    let msg = t('Fehler'); try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
     toast(msg); $('fwBtn').disabled = false;
     if (xhr.status === 200) setTimeout(() => location.reload(), 8000);
   };
-  xhr.onerror = () => { toast('Upload fehlgeschlagen'); $('fwBtn').disabled = false; };
+  xhr.onerror = () => { toast(t('Upload fehlgeschlagen')); $('fwBtn').disabled = false; };
   xhr.send(fd);
 }
 function saveWifi() {
-  if (!confirm('WLAN-Daten speichern und Gerät neu starten?')) return;
+  if (!confirm(t('WLAN-Daten speichern und Gerät neu starten?'))) return;
   post('/api/wifi', { ssid: $('ssid').value, password: $('pass').value });
 }
 

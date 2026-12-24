@@ -15,6 +15,7 @@
 #include "app.h"
 #include "battery.h"
 #include "datetime.h"
+#include "i18n.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
@@ -97,6 +98,29 @@ Button btnSensDown{ 83, kBtnY,  75, kBtnH, "EMPF -",      kColLine,   kColText, 
 Button btnSensUp  {162, kBtnY,  75, kBtnH, "EMPF +",      kColLine,   kColText, true};
 Button btnInfoBack{241, kBtnY,  75, kBtnH, "ZURÜCK",      kColLine,   kColText, true};
 Button btnBack    {216, kBtnY, 100, kBtnH, "ZURÜCK",      kColAccent, kColDark, true};
+// Einstellungen (Seite)
+Button btnMinus  {  4, kBtnY, 75, kBtnH, "-",       kColLine,   kColText, true};
+Button btnPlus   { 83, kBtnY, 75, kBtnH, "+",       kColLine,   kColText, true};
+Button btnAction {162, kBtnY, 75, kBtnH, "LÖSCHEN", kColErr,    kColText, false};
+Button btnSetBack{241, kBtnY, 75, kBtnH, "ZURÜCK",  kColAccent, kColDark, true};
+
+/// Beschriftungen der festen Buttons in der eingestellten Sprache (vor jedem Bild).
+void updateButtonLabels() {
+  btnInfo.label = "INFO";
+  btnResetAll.label = TR("ALLES AUF 0", "RESET ALL", "TOUT À 0", "TODO A 0", "AZZERA TUTTO");
+  btnResetTimer.label = TR("BEZUGSZEIT", "SHOT TIME", "DURÉE", "TIEMPO", "TEMPO");
+  btnResetTare.label = TR("GEWICHT", "WEIGHT", "POIDS", "PESO", "PESO");
+  btnResetScale.label = TR("WAAGEN-ZEIT", "SCALE TIME", "TPS BALANCE", "T. BÁSCULA", "T. BILANCIA");
+  btnLearnPump.label = TR("PUMPE", "PUMP", "POMPE", "BOMBA", "POMPA");
+  btnLearnGrinder.label = TR("MÜHLE", "GRINDER", "MOULIN", "MOLINO", "MACININO");
+  btnLearnNoise.label = TR("STÖRGER.", "NOISE", "BRUIT", "RUIDO", "RUMORE");
+  btnFinish.label = TR("FERTIG", "DONE", "TERMINÉ", "LISTO", "FATTO");
+  btnRetry.label = TR("WIEDERHOLEN", "REPEAT", "REFAIRE", "REPETIR", "RIPETI");
+  btnProfile.label = TR("EINST.", "SETUP", "RÉGL.", "AJUST.", "IMPOST.");
+  btnSensDown.label = TR("EMPF -", "SENS -", "SENS -", "SENS -", "SENS -");
+  btnSensUp.label = TR("EMPF +", "SENS +", "SENS +", "SENS +", "SENS +");
+  btnInfoBack.label = btnBack.label = btnSetBack.label = TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO");
+}
 
 M5Canvas canvas(&M5.Display);
 Screen screen = Screen::Main;
@@ -240,7 +264,7 @@ void drawHeader() {
     netTxt = "AP " + net::ip();
     col = kColWarn;
   } else {
-    netTxt = "WLAN …";
+    netTxt = TR("WLAN …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …");
   }
   // Akku ganz rechts, Netzwerk links daneben
   const int batteryLeft = drawBattery(kW - 6, 13);
@@ -261,14 +285,14 @@ void drawMachine() {
   if (!snap.machineConnected) {
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
-    String txt = String(m.name[0] ? m.name : "Maschine") + " " + machine::stateText();
+    String txt = String(m.name[0] ? m.name : TR("Maschine", "Machine", "Machine", "Máquina", "Macchina")) + " " + machine::stateText();
     canvas.drawString(txt, kW / 2, 182);
     return;
   }
   // Zeile 1: Betriebsart und Temperaturen
-  String l1 = String(m.model[0] ? m.model : "Maschine") + " " + machine::modeText(m.mode) + "  ·  " +
+  String l1 = String(m.model[0] ? m.model : TR("Maschine", "Machine", "Machine", "Máquina", "Macchina")) + " " + machine::modeText(m.mode) + "  ·  " +
               formatTemp(m.coffeeTemp) + " °C";
-  l1 += m.steamEnabled == 0 ? String("  ·  Dampf aus") : "  ·  Dampf " + formatTemp(m.steamTemp) + " °C";
+  l1 += m.steamEnabled == 0 ? String(TR("  ·  Dampf aus", "  ·  steam off", "  ·  vapeur arrêt", "  ·  vapor apagado", "  ·  vapore spento")) : TR("  ·  Dampf ", "  ·  steam ", "  ·  vapeur ", "  ·  vapor ", "  ·  vapore ") + formatTemp(m.steamTemp) + " °C";
   canvas.setFont(kFontText);
   canvas.setTextColor(m.mode == machine::Mode::On ? kColText : kColMuted);
   canvas.drawString(l1, kW / 2, 174);
@@ -276,10 +300,10 @@ void drawMachine() {
   canvas.setFont(kFontSmall);
   if (m.waterOk == 0) {
     canvas.setTextColor(kColErr);
-    canvas.drawString("Wassertank leer!", kW / 2, 192);
+    canvas.drawString(TR("Wassertank leer!", "Water tank empty!", "Réservoir vide !", "¡Depósito vacío!", "Serbatoio vuoto!"), kW / 2, 192);
   } else {
     canvas.setTextColor(kColMuted);
-    canvas.drawString(snap.shotFromMachine ? "Timer folgt der Maschine" : "Timer: Mikrofon/Vibration", kW / 2, 192);
+    canvas.drawString(snap.shotFromMachine ? TR("Timer folgt der Maschine", "Timer follows the machine", "Minuteur suit la machine", "Temporizador sigue a la máquina", "Il timer segue la macchina") : TR("Timer: Mikrofon/Vibration", "Timer: microphone/vibration", "Minuteur : micro/vibration", "Temporizador: micro/vibración", "Timer: microfono/vibrazione"), kW / 2, 192);
   }
 }
 
@@ -288,22 +312,20 @@ void drawMain() {
   const char* statusTxt;
   uint16_t statusCol;
   if (!snap.lastSaveOk) {
-    statusTxt = "Speichern fehlgeschlagen!";
+    statusTxt = TR("Speichern fehlgeschlagen!", "Saving failed!", "Échec d’enregistrement !", "¡Error al guardar!", "Salvataggio fallito!");
     statusCol = kColErr;
   } else if (snap.pumpRunning) {
-    statusTxt = snap.shotFromMachine && snap.machine.backflush ? "Rückspülen" : "Pumpe läuft";
+    statusTxt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     statusCol = kColRun;
   } else if (snap.grinderOn) {
     static char grindTxt[GrinderProfile::kNameLen + 8];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
-    snprintf(grindTxt, sizeof(grindTxt), "%s läuft", named ? snap.grinderNames[snap.grinderActive] : "Mühle");
+    snprintf(grindTxt, sizeof(grindTxt), TR("%s läuft", "%s running", "%s en marche", "%s en marcha", "%s in funzione"), named ? snap.grinderNames[snap.grinderActive] : TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino"));
     statusTxt = grindTxt;
     statusCol = kColAccent;
-  } else if (snap.detector.rejected) {
-    statusTxt = "Störgeräusch – ignoriert";
-    statusCol = kColMuted;
+  // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
   } else {
-    statusTxt = "Bereit";
+    statusTxt = TR("Bereit", "Ready", "Prêt", "Listo", "Pronto");
     statusCol = kColOk;
   }
   canvas.fillCircle(14, 42, 5, statusCol);
@@ -317,7 +339,7 @@ void drawMain() {
     const int left = 26 + canvas.textWidth(statusTxt) + 12;
     canvas.setFont(kFontSmall);
     String prof = "P" + String(snap.activeSlot + 1) + " " + snap.profileName;
-    if (snap.profileDefault) prof += " (Std.)";
+    if (snap.profileDefault) prof += TR(" (Std.)", " (def.)", " (déf.)", " (est.)", " (std.)");
     while (prof.length() > 3 && canvas.textWidth(prof) > kW - 8 - left) {
       prof.remove(prof.length() - 1);
     }
@@ -382,11 +404,11 @@ void drawMain() {
         if (snap.timerRunning) {
           snprintf(buf, sizeof(buf), "%s s   %.1f g/s", formatSeconds(snap.timerMs).c_str(), snap.scaleFlow);
         } else {
-          snprintf(buf, sizeof(buf), "%sBezug %s s", snap.scaleDoseMode ? "Kaffee gemahlen  ·  " : "",
+          snprintf(buf, sizeof(buf), TR("%sBezug %s s", "%sShot %s s", "%sExtraction %s s", "%sExtracción %s s", "%sErogazione %s s"), snap.scaleDoseMode ? TR("Kaffee gemahlen  ·  ", "Coffee ground  ·  ", "Café moulu  ·  ", "Café molido  ·  ", "Caffè macinato  ·  ") : "",
                    formatSeconds(snap.timerMs).c_str());
         }
       } else if (snap.scaleDoseMode) {
-        snprintf(buf, sizeof(buf), "Kaffee gemahlen %.1f g", snap.scaleWeight);
+        snprintf(buf, sizeof(buf), TR("Kaffee gemahlen %.1f g", "Coffee ground %.1f g", "Café moulu %.1f g", "Café molido %.1f g", "Caffè macinato %.1f g"), snap.scaleWeight);
       } else if (snap.timerRunning) {
         snprintf(buf, sizeof(buf), "%.1f g   %.1f g/s", snap.scaleWeight, snap.scaleFlow);
       } else {
@@ -395,14 +417,14 @@ void drawMain() {
       canvas.setFont(kFontBold);
       canvas.setTextColor(kColText);
     } else {
-      snprintf(buf, sizeof(buf), "Waage %s", snap.scaleState);
+      snprintf(buf, sizeof(buf), TR("Waage %s", "Scale %s", "Balance %s", "Báscula %s", "Bilancia %s"), snap.scaleState);
       canvas.setFont(kFontSmall);
       canvas.setTextColor(kColMuted);
     }
     canvas.setTextDatum(textdatum_t::middle_center);
     canvas.drawString(buf, kW / 2, 155);
   } else if (snap.historyCount > 0) {
-    String hist = "Zuletzt:";
+    String hist = TR("Zuletzt:", "Last:", "Derniers :", "Últimos:", "Ultimi:");
     for (size_t i = 0; i < snap.historyCount && i < 4; ++i) {
       hist += (i ? " | " : " ") + formatSeconds(snap.history[i].durationMs);
     }
@@ -437,13 +459,13 @@ void drawMain() {
   const bool useMic = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Vib) || !snap.vibAvailable;
   const bool useVib = snap.vibMode != static_cast<uint8_t>(vibration::Mode::Mic) && snap.vibAvailable;
   if (useMic) {
-    meters[count++] = {"Pegel", sc.levelRatio, st.levelThreshold};
-    if (sc.clsActive && sc.clsPumpKnown) meters[count++] = {"KI Pumpe", sc.clsPump, cfg::kClsMinProb};
+    meters[count++] = {TR("Pegel", "Level", "Niveau", "Nivel", "Livello"), sc.levelRatio, st.levelThreshold};
+    if (sc.clsActive && sc.clsPumpKnown) meters[count++] = {TR("KI Pumpe", "AI pump", "IA pompe", "IA bomba", "IA pompa"), sc.clsPump, cfg::kClsMinProb};
   }
   if (useVib) {
     // Vibration über dem Ruhepegel; Marke = Schwelle (Mitte des Balkens)
     const float over = snap.vibLevelDb - snap.vibBaselineDb;
-    meters[count++] = {"Vibration", over / (2.0f * snap.vibThresholdDb), 0.5f};
+    meters[count++] = {TR("Vibration", "Vibration", "Vibration", "Vibración", "Vibrazione"), over / (2.0f * snap.vibThresholdDb), 0.5f};
   }
   const int step = count == 3 ? 12 : 15;
   int y = count == 3 ? 165 : count == 1 ? 175 : 168;
@@ -460,9 +482,9 @@ void drawMain() {
 
 const char* teachTitle(TeachMode m) {
   switch (m) {
-    case TeachMode::Pump:       return "TEACH: PUMPE";
-    case TeachMode::Noise:      return "TEACH: STÖRGERÄUSCH";
-    case TeachMode::Grinder:    return "TEACH: MÜHLE";
+    case TeachMode::Pump:       return TR("TEACH: PUMPE", "TEACH: PUMP", "APPR. : POMPE", "APREND.: BOMBA", "APPR.: POMPA");
+    case TeachMode::Noise:      return TR("TEACH: STÖRGERÄUSCH", "TEACH: NOISE", "APPR. : BRUIT", "APREND.: RUIDO", "APPR.: RUMORE");
+    case TeachMode::Grinder:    return TR("TEACH: MÜHLE", "TEACH: GRINDER", "APPR. : MOULIN", "APREND.: MOLINO", "APPR.: MACININO");
   }
   return "TEACH";
 }
@@ -493,12 +515,12 @@ void drawTeach() {
 
     char buf[64];
     if (snap.teachPhase == TeachPhase::RecordPump) {
-      snprintf(buf, sizeof(buf), "Aufnahme %.1f s  |  Pegel %.1f dB",
+      snprintf(buf, sizeof(buf), TR("Aufnahme %.1f s  |  Pegel %.1f dB", "Recording %.1f s  |  level %.1f dB", "Enreg. %.1f s  |  niveau %.1f dB", "Grabación %.1f s  |  nivel %.1f dB", "Registr. %.1f s  |  livello %.1f dB"),
                snap.teachRecordedMs / 1000.0f, snap.teachLiveDb);
     } else if (showBg) {
-      snprintf(buf, sizeof(buf), "Pegel %.1f dB  (Hintergrund %.1f dB)", snap.teachLiveDb, snap.teachBgDb);
+      snprintf(buf, sizeof(buf), TR("Pegel %.1f dB  (Hintergrund %.1f dB)", "Level %.1f dB  (background %.1f dB)", "Niveau %.1f dB  (fond %.1f dB)", "Nivel %.1f dB  (fondo %.1f dB)", "Livello %.1f dB  (fondo %.1f dB)"), snap.teachLiveDb, snap.teachBgDb);
     } else {
-      snprintf(buf, sizeof(buf), "Pegel %.1f dB", snap.teachLiveDb);
+      snprintf(buf, sizeof(buf), TR("Pegel %.1f dB", "Level %.1f dB", "Niveau %.1f dB", "Nivel %.1f dB", "Livello %.1f dB"), snap.teachLiveDb);
     }
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
@@ -510,9 +532,9 @@ void drawTeach() {
     const char* title;
     uint16_t col;
     switch (r.quality) {
-      case TeachQuality::Ok:      title = "Aufnahme OK";             col = kColOk;   break;
-      case TeachQuality::Warning: title = "OK mit Einschränkungen"; col = kColWarn; break;
-      default:                    title = "Nicht verwendbar";        col = kColErr;  break;
+      case TeachQuality::Ok:      title = TR("Aufnahme OK", "Recording OK", "Enregistrement OK", "Grabación correcta", "Registrazione OK");             col = kColOk;   break;
+      case TeachQuality::Warning: title = TR("OK mit Einschränkungen", "OK with limitations", "OK avec réserves", "Correcta con límites", "OK con limitazioni"); col = kColWarn; break;
+      default:                    title = TR("Nicht verwendbar", "Not usable", "Inutilisable", "No utilizable", "Non utilizzabile");        col = kColErr;  break;
     }
     canvas.fillRoundRect(8, 32, kW - 16, 28, 6, col);
     canvas.setFont(kFontBold);
@@ -536,7 +558,7 @@ void drawTeach() {
     if (y >= maxY - 13 && r.messageCount > 1) {
       canvas.setTextColor(kColMuted);
       canvas.setTextDatum(textdatum_t::bottom_right);
-      canvas.drawString("Details: Webseite", kW - 8, maxY);
+      canvas.drawString(TR("Details: Webseite", "Details: web page", "Détails : page web", "Detalles: web", "Dettagli: pagina web"), kW - 8, maxY);
     }
   }
 
@@ -552,15 +574,15 @@ void drawTeach() {
   // Mühle: als neue Mühle speichern (solange Platz ist) oder der ähnlichsten ergänzen
   const bool grinderMode = snap.teachMode == TeachMode::Grinder;
   if (grinderMode && snap.grinderCount >= cfg::kMaxGrinders) btnSave.visible = false;
-  btnSave.label = pumpMode && learned                     ? "ERSETZEN"
-                  : grinderMode && snap.grinderCount > 0 ? "NEUE MÜHLE"
-                                                          : "SPEICHERN";
+  btnSave.label = pumpMode && learned                     ? TR("ERSETZEN", "REPLACE", "REMPLACER", "SUSTITUIR", "SOSTITUISCI")
+                  : grinderMode && snap.grinderCount > 0 ? TR("NEUE MÜHLE", "NEW GRIND.", "NV MOULIN", "NUEVO MOL.", "NUOVO MAC.")
+                                                          : TR("SPEICHERN", "SAVE", "ENREGISTR.", "GUARDAR", "SALVA");
   btnAdd.visible = usable && (pumpMode      ? learned
                               : grinderMode ? snap.grinderCount > 0
                                             : snap.noiseCount > 0);  // Störgeräusch ergänzen
-  btnAdd.label = "ERGÄNZEN";
+  btnAdd.label = TR("ERGÄNZEN", "ADD", "AJOUTER", "AÑADIR", "AGGIUNGI");
   btnRetry.visible = done && !btnAdd.visible;
-  btnCancel.label = done ? "VERWERFEN" : "ABBRECHEN";
+  btnCancel.label = done ? TR("VERWERFEN", "DISCARD", "REJETER", "DESCARTAR", "SCARTA") : TR("ABBRECHEN", "CANCEL", "ANNULER", "CANCELAR", "ANNULLA");
   drawButton(btnFinish);
   drawButton(btnSave);
   drawButton(btnAdd);
@@ -584,12 +606,12 @@ void drawResetMenu() {
   canvas.setFont(kFontBold);
   canvas.setTextColor(kColAccent);
   canvas.setTextDatum(textdatum_t::top_left);
-  canvas.drawString("Was soll auf 0?", 8, 34);
+  canvas.drawString(TR("Was soll auf 0?", "What should be reset?", "Que remettre à 0 ?", "¿Qué poner a 0?", "Cosa azzerare?"), 8, 34);
 
-  drawTile(btnResetAll, "Bezugszeit, Gewicht und Waagen-Zeit");
-  drawTile(btnResetTimer, "hier am Display");
-  drawTile(btnResetTare, "Waage tarieren");
-  drawTile(btnResetScale, "Timer Waage");
+  drawTile(btnResetAll, TR("Bezugszeit, Gewicht und Waagen-Zeit", "shot time, weight and scale time", "durée, poids et temps balance", "tiempo, peso y tiempo báscula", "tempo, peso e tempo bilancia"));
+  drawTile(btnResetTimer, TR("hier am Display", "on this display", "sur cet écran", "en esta pantalla", "su questo display"));
+  drawTile(btnResetTare, TR("Waage tarieren", "tare the scale", "tarer la balance", "tarar la báscula", "tara la bilancia"));
+  drawTile(btnResetScale, TR("Timer Waage", "scale timer", "minuteur balance", "temporiz. báscula", "timer bilancia"));
   drawButton(btnBack);
 }
 
@@ -597,16 +619,16 @@ void drawTeachSelect() {
   canvas.setFont(kFontBold);
   canvas.setTextColor(kColAccent);
   canvas.setTextDatum(textdatum_t::top_left);
-  canvas.drawString("Was soll gelernt werden?", 8, 34);
+  canvas.drawString(TR("Was soll gelernt werden?", "What should be learned?", "Que faut-il apprendre ?", "¿Qué se debe aprender?", "Cosa imparare?"), 8, 34);
 
-  drawTile(btnLearnPump, "Ruhe + Bezug");
-  drawTile(btnLearnGrinder, "mahlen lassen");
-  drawTile(btnLearnNoise, "z. B. Milch");
+  drawTile(btnLearnPump, TR("Ruhe + Bezug", "silence + shot", "silence + extraction", "silencio + extracción", "silenzio + erogazione"));
+  drawTile(btnLearnGrinder, TR("mahlen lassen", "let it grind", "laisser moudre", "dejar moler", "lascia macinare"));
+  drawTile(btnLearnNoise, TR("z. B. Milch", "e.g. milk", "p. ex. lait", "p. ej. leche", "es. latte"));
 
   canvas.setFont(kFontSmall);
   canvas.setTextColor(kColMuted);
   canvas.setTextDatum(textdatum_t::top_left);
-  canvas.drawString("Jede Aufnahme misst zuerst 3 s Ruhe – Reihenfolge egal.", 8, 184);
+  canvas.drawString(TR("Jede Aufnahme misst zuerst 3 s Ruhe – Reihenfolge egal.", "Each recording first measures 3 s of silence – any order.", "Chaque enreg. mesure d’abord 3 s de silence – ordre libre.", "Cada grabación mide antes 3 s de silencio – orden libre.", "Ogni registrazione misura prima 3 s di silenzio – ordine libero."), 8, 184);
   drawButton(btnBack);
 }
 
@@ -623,33 +645,33 @@ void drawInfo() {
     y += 20;
   };
 
-  line("WLAN", net::apActive() ? "AP " + net::networkName()
-                                : (net::connected() ? net::networkName() : String("verbinde …")),
+  line(TR("WLAN", "Wi-Fi", "Wi-Fi", "Wi-Fi", "Wi-Fi"), net::apActive() ? "AP " + net::networkName()
+                                : (net::connected() ? net::networkName() : String(TR("verbinde …", "connecting …", "connexion …", "conectando …", "connessione …"))),
        net::connected() ? kColOk : kColWarn);
-  line("Adresse", "http://" + net::ip());
+  line(TR("Adresse", "Address", "Adresse", "Dirección", "Indirizzo"), "http://" + net::ip());
 
   snprintf(buf, sizeof(buf), "%u: %s", snap.activeSlot + 1, snap.profileName);
-  line("Profil", buf, snap.profileDefault ? kColWarn : kColOk);
+  line(TR("Profil", "Profile", "Profil", "Perfil", "Profilo"), buf, snap.profileDefault ? kColWarn : kColOk);
   if (snap.profileDefault) {
-    line("Pumpe", "Standard (ohne Teach)", kColWarn);
+    line(TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), TR("Standard (ohne Teach)", "default (no teach)", "par défaut (sans appr.)", "estándar (sin aprend.)", "standard (senza appr.)"), kColWarn);
   } else {
-    snprintf(buf, sizeof(buf), "%u Aufnahme(n), Q %.0f", snap.profileRecordings, snap.profileQuality);
-    line("Pumpe", buf);
+    snprintf(buf, sizeof(buf), TR("%u Aufnahme(n), Q %.0f", "%u recording(s), Q %.0f", "%u enreg., Q %.0f", "%u grabación(es), C %.0f", "%u registr., Q %.0f"), snap.profileRecordings, snap.profileQuality);
+    line(TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), buf);
   }
   if (snap.clsReady) {
-    snprintf(buf, sizeof(buf), "%u Klassen, %.0f %% richtig", snap.clsClasses, snap.clsAccuracy * 100.0f);
-    line("KI", buf, kColOk);
+    snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig", "%u classes, %.0f %% correct", "%u classes, %.0f %% correct", "%u clases, %.0f %% acierto", "%u classi, %.0f %% corretto"), snap.clsClasses, snap.clsAccuracy * 100.0f);
+    line(TR("KI", "AI", "IA", "IA", "IA"), buf, kColOk);
   } else {
-    line("KI", "noch nicht trainiert", kColWarn);
+    line(TR("KI", "AI", "IA", "IA", "IA"), TR("noch nicht trainiert", "not trained yet", "pas encore entraînée", "aún sin entrenar", "non ancora addestrata"), kColWarn);
   }
 
-  snprintf(buf, sizeof(buf), "Störger. %u  |  Mikro %ux%s", snap.noiseCount, snap.micGain,
-           snap.clipRatio > 0.001f ? " ÜBERST.!" : "");
-  line("Sonst.", buf, snap.clipRatio > 0.001f ? kColErr : kColText);
-  snprintf(buf, sizeof(buf), "%.0f %%  (Pegel-Schwelle)", snap.settings.levelThreshold * 100.0f);
-  line("Empfindl.", buf);
-  snprintf(buf, sizeof(buf), "Ein %u ms / Aus %u ms", snap.settings.onDelayMs, snap.settings.offDelayMs);
-  line("Verzög.", buf);
+  snprintf(buf, sizeof(buf), TR("Störger. %u  |  Mikro %ux%s", "Noises %u  |  mic %ux%s", "Bruits %u  |  micro %ux%s", "Ruidos %u  |  micro %ux%s", "Rumori %u  |  micro %ux%s"), snap.noiseCount, snap.micGain,
+           snap.clipRatio > 0.001f ? TR(" ÜBERST.!", " CLIPPING!", " SATURÉ !", " ¡SATURA!", " SATURA!") : "");
+  line(TR("Sonst.", "Other", "Autres", "Otros", "Altro"), buf, snap.clipRatio > 0.001f ? kColErr : kColText);
+  snprintf(buf, sizeof(buf), TR("%.0f %%  (Pegel-Schwelle)", "%.0f %%  (level threshold)", "%.0f %%  (seuil de niveau)", "%.0f %%  (umbral de nivel)", "%.0f %%  (soglia di livello)"), snap.settings.levelThreshold * 100.0f);
+  line(TR("Empfindl.", "Sensitiv.", "Sensibil.", "Sensibil.", "Sensibil."), buf);
+  snprintf(buf, sizeof(buf), TR("Ein %u ms / Aus %u ms", "on %u ms / off %u ms", "marche %u ms / arrêt %u ms", "enc. %u ms / apag. %u ms", "acc. %u ms / spegn. %u ms"), snap.settings.onDelayMs, snap.settings.offDelayMs);
+  line(TR("Verzög.", "Delays", "Délais", "Retardos", "Ritardi"), buf);
 
   drawButton(btnProfile);
   drawButton(btnSensDown);
@@ -666,10 +688,6 @@ constexpr int kSetRowH = 22;                                ///< Zeilenhöhe
 constexpr int kSetRows = 7;                                 ///< Zeilen je Seite
 constexpr int kSetPagerY = kSetRowY + kSetRows * kSetRowH;  ///< Blätter-Leiste
 
-Button btnMinus  {  4, kBtnY, 75, kBtnH, "-",       kColLine,   kColText, true};
-Button btnPlus   { 83, kBtnY, 75, kBtnH, "+",       kColLine,   kColText, true};
-Button btnAction {162, kBtnY, 75, kBtnH, "LÖSCHEN", kColErr,    kColText, false};
-Button btnSetBack{241, kBtnY, 75, kBtnH, "ZURÜCK",  kColAccent, kColDark, true};
 
 int setSelected = 0;          ///< gewählter Eintrag
 int setPage = 0;              ///< aktuelle Seite
@@ -699,7 +717,7 @@ void drawSettings() {
   // Blätter-Leiste
   if (pages > 1) {
     char buf[48];
-    snprintf(buf, sizeof(buf), "<   Seite %d/%d   >", setPage + 1, pages);
+    snprintf(buf, sizeof(buf), TR("<   Seite %d/%d   >", "<   Page %d/%d   >", "<   Page %d/%d   >", "<   Página %d/%d   >", "<   Pagina %d/%d   >"), setPage + 1, pages);
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
     canvas.setTextDatum(textdatum_t::middle_center);
@@ -710,7 +728,7 @@ void drawSettings() {
   const SetItem sel = items[setSelected];
   btnMinus.visible = btnPlus.visible = hasValue(sel);
   btnAction.visible = hasAction(sel);
-  btnAction.label = confirming(sel) ? "SICHER?" : actionLabel(sel);
+  btnAction.label = confirming(sel) ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : actionLabel(sel);
   btnAction.color = isHarmless(sel) ? kColAccent : kColErr;
   btnAction.textColor = isHarmless(sel) ? kColDark : kColText;
   drawButton(btnMinus);
@@ -886,6 +904,7 @@ void loop() {
     screen = Screen::Main;
   }
 
+  updateButtonLabels();
   canvas.fillScreen(kColBg);
   drawHeader();
   switch (screen) {
@@ -920,7 +939,7 @@ void showUpdateProgress(int percent, const char* title) {
     canvas.drawString(buf, kW / 2, 160);
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
-    canvas.drawString("Bitte nicht ausschalten", kW / 2, 190);
+    canvas.drawString(TR("Bitte nicht ausschalten", "Please do not switch off", "Ne pas éteindre", "No apagar", "Non spegnere"), kW / 2, 190);
   }
   canvas.pushSprite(0, 0);
 }

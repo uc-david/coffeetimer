@@ -20,6 +20,7 @@
  *    (kann Stunden alt sein) – die wird verworfen.
  */
 #include "machine.h"
+#include "i18n.h"
 
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
@@ -57,6 +58,10 @@ constexpr uint32_t kAuthRetryMs = 30000;   ///< nach falschem Token seltener ver
 constexpr uint32_t kMaxAuthFailures = 3;
 constexpr uint32_t kAuthGiveUpMs = 2 * 60 * 1000;
 constexpr uint32_t kPollMs = 10000;        ///< Zustand (Kessel, Modus, Tank) so oft lesen
+/// Nach einem Befehl meldet die Maschine den neuen Zustand oft erst nach ein paar
+/// Sekunden: so lange schneller nachfragen, damit die Anzeige sofort folgt.
+constexpr uint32_t kFastPollMs = 1000;
+constexpr uint32_t kFastPollWindowMs = 10000;
 /// Token automatisch aus der Cloud höchstens so oft holen (abgelehnt bzw. fehlt).
 constexpr uint32_t kCloudRetryMs = 15 * 60 * 1000;
 /// Stack des Cloud-Tasks (TLS-Verbindung); nur während der Abfrage belegt.
@@ -126,6 +131,7 @@ NimBLERemoteCharacteristic* readChr = nullptr;
 NimBLERemoteCharacteristic* writeChr = nullptr;
 NimBLERemoteCharacteristic* shotChr = nullptr;
 uint32_t lastPollMs = 0;
+uint32_t fastPollUntilMs = 0;  ///< bis dahin alle kFastPollMs abfragen (nach einem Befehl)
 uint32_t authFailedAtMs = 0;
 uint32_t authFailStreak = 0;  ///< Ablehnungen in Folge (seit letztem Erfolg bzw. neuem Token)
 TaskHandle_t task = nullptr;  ///< erst angelegt, wenn die Maschine eingeschaltet wird
@@ -340,14 +346,14 @@ bool sendCommand(const char* label, const char* name, JsonDocument& param) {
   serializeJson(msg, text);
   String answer;
   if (!writeText(writeChr, text) || !readText(writeChr, answer)) {
-    setResult((String(label) + ": keine Antwort").c_str());
+    setResult((String(label) + TR(": keine Antwort", ": no response", " : pas de réponse", ": sin respuesta", ": nessuna risposta")).c_str());
     return false;
   }
   JsonDocument res;
   deserializeJson(res, answer);
   const char* status = res["status"] | "?";
   const bool ok = !strcasecmp(status, "success") || !strcasecmp(status, "ok");
-  String text2 = String(label) + (ok ? " – OK" : String(" – ") + status);
+  String text2 = String(label) + (ok ? TR(" – OK", " – OK", " – OK", " – OK", " – OK") : String(" – ") + status);
   const char* message = res["message"] | "";
   if (!ok && message[0]) text2 += String(" (") + message + ")";
   setResult(text2.c_str());
@@ -398,7 +404,7 @@ void fetchToken() {
   NimBLERemoteCharacteristic* chr = findChar(kTokenUuid);
   String token;
   if (!readText(chr, token)) {
-    setResult("Token lesen fehlgeschlagen");
+    setResult(TR("Token lesen fehlgeschlagen", "Reading token failed", "Échec de lecture du jeton", "Error al leer el token", "Lettura token non riuscita"));
     return;
   }
   if (token.isEmpty() && client->secureConnection()) {
@@ -409,7 +415,7 @@ void fetchToken() {
   if (token.length() < 4 || token.length() >= machine::kTokenLen) {
     // Länge mit ausgeben: 0 = Maschine nicht im Pairing-Modus, sonst unerwartetes Format
     char msg[112];
-    snprintf(msg, sizeof(msg), "Kein Token erhalten (Antwort %u Zeichen) – Pairing-Modus? Sonst Token eintragen",
+    snprintf(msg, sizeof(msg), TR("Kein Token erhalten (Antwort %u Zeichen) – Pairing-Modus? Sonst Token eintragen", "No token received (reply %u chars) – pairing mode? Otherwise enter the token", "Aucun jeton reçu (réponse %u car.) – mode appairage ? Sinon saisir le jeton", "No se recibió token (respuesta %u car.) – ¿modo emparejamiento? Si no, introducir el token", "Nessun token ricevuto (risposta %u car.) – modalità abbinamento? Altrimenti inserisci il token"),
              (unsigned)token.length());
     setResult(msg);
     return;
@@ -417,7 +423,7 @@ void fetchToken() {
   machine::Config c = machine::config();
   copyStr(c.token, token.c_str());
   machine::setConfig(c);
-  setResult("Token gelesen und gespeichert");
+  setResult(TR("Token gelesen und gespeichert", "Token read and saved", "Jeton lu et enregistré", "Token leído y guardado", "Token letto e salvato"));
 }
 
 /// Meldet sich mit dem Token an. true = angenommen.
@@ -563,7 +569,7 @@ bool findAndConnect() {
   if (!found) {
     if (fetch) {
       tokenRequested = false;
-      setResult("Keine Maschine gefunden – Bluetooth an der Maschine aktiv?");
+      setResult(TR("Keine Maschine gefunden – Bluetooth an der Maschine aktiv?", "No machine found – is Bluetooth enabled on the machine?", "Aucune machine trouvée – Bluetooth activé sur la machine ?", "No se encontró máquina – ¿Bluetooth activo en la máquina?", "Nessuna macchina trovata – Bluetooth attivo sulla macchina?"));
     }
     return false;
   }
@@ -648,20 +654,20 @@ bool sendPending() {
   JsonDocument p;
   if (cmds & kCmdPower) {
     p["mode"] = power ? "BrewingMode" : "StandBy";
-    sendCommand(power ? "Einschalten" : "Standby", "MachineChangeMode", p);
+    sendCommand(power ? TR("Einschalten", "Switch on", "Allumer", "Encender", "Accendi") : TR("Standby", "Standby", "Veille", "Reposo", "Standby"), "MachineChangeMode", p);
   }
   if (cmds & kCmdSteam) {
     p.clear();
     p["identifier"] = "SteamBoiler";
     p["state"] = steamOn;
-    sendCommand(steamOn ? "Dampf an" : "Dampf aus", "SettingBoilerEnable", p);
+    sendCommand(steamOn ? TR("Dampf an", "Steam on", "Vapeur marche", "Vapor encendido", "Vapore acceso") : TR("Dampf aus", "Steam off", "Vapeur arrêt", "Vapor apagado", "Vapore spento"), "SettingBoilerEnable", p);
   }
   if (cmds & kCmdCoffee) {
     p.clear();
     p["identifier"] = "CoffeeBoiler1";
     p["value"] = roundf(coffee * 10.0f) / 10.0f;
     char label[32];
-    snprintf(label, sizeof(label), "Kaffee %.1f °C", coffee);
+    snprintf(label, sizeof(label), TR("Kaffee %.1f °C", "Coffee %.1f °C", "Café %.1f °C", "Café %.1f °C", "Caffè %.1f °C"), coffee);
     sendCommand(label, "SettingBoilerTarget", p);
   }
   if (cmds & kCmdSteamLevel) {
@@ -669,7 +675,7 @@ bool sendPending() {
     p["identifier"] = "SteamBoiler";
     p["value"] = kSteamLevelTemp[level - 1];
     char label[24];
-    snprintf(label, sizeof(label), "Dampfstufe %u", level);
+    snprintf(label, sizeof(label), TR("Dampfstufe %u", "Steam level %u", "Niveau vapeur %u", "Nivel de vapor %u", "Livello vapore %u"), level);
     sendCommand(label, "SettingBoilerTarget", p);
   }
   if (cmds & kCmdStandby) {
@@ -677,10 +683,12 @@ bool sendPending() {
     p["minutes"] = minutes;
     p["mode"] = afterBrew ? "LastBrewing" : "PowerOn";
     p["enabled"] = standby;
-    sendCommand("Smart-Standby", "SettingSmartStandby", p);
+    sendCommand(TR("Smart-Standby", "Smart standby", "Veille auto", "Reposo inteligente", "Standby smart"), "SettingSmartStandby", p);
   }
-  // Änderungen sofort sichtbar machen (Standby-Einstellung nur, wenn geändert)
+  // Änderungen sofort sichtbar machen (Standby-Einstellung nur, wenn geändert),
+  // danach eine Weile schneller nachfragen, bis die Maschine umgeschaltet hat
   lastPollMs = millis();
+  fastPollUntilMs = lastPollMs + kFastPollWindowMs;
   return pollState(cmds & kCmdStandby);
 }
 
@@ -693,7 +701,7 @@ void cloudTask(void*) {
   portEXIT_CRITICAL(&mux);
   if (backflushJob.load()) {
     // Rückspülen starten (nur über die Cloud möglich)
-    setResult("Rückspülen wird über die Cloud gestartet …");
+    setResult(TR("Rückspülen wird über die Cloud gestartet …", "Starting backflush via the cloud …", "Lancement du rétrolavage via le cloud …", "Iniciando retrolavado por la nube …", "Avvio controlavaggio via cloud …"));
     String message;
     const lmcloud::Result r = lmcloud::startBackflush(c.cloudUser, c.cloudPass, name, message);
     if (r == lmcloud::Result::BadLogin) cloudLoginBad = true;
@@ -703,17 +711,17 @@ void cloudTask(void*) {
     vTaskDelete(nullptr);
     return;
   }
-  setResult("Token wird aus der La-Marzocco-Cloud geholt …");
+  setResult(TR("Token wird aus der La-Marzocco-Cloud geholt …", "Fetching token from the La Marzocco cloud …", "Récupération du jeton dans le cloud La Marzocco …", "Obteniendo token de la nube La Marzocco …", "Recupero token dal cloud La Marzocco …"));
   String token, message;
   const lmcloud::Result r = lmcloud::fetchBleToken(c.cloudUser, c.cloudPass, name, token, message);
   cloudLoginBad = r == lmcloud::Result::BadLogin;
   if (r == lmcloud::Result::Ok) {
     machine::Config now = machine::config();
     if (token.length() >= machine::kTokenLen) {
-      message = "Token aus der Cloud ist zu lang";
+      message = TR("Token aus der Cloud ist zu lang", "Token from the cloud is too long", "Le jeton du cloud est trop long", "El token de la nube es demasiado largo", "Il token dal cloud è troppo lungo");
     } else if (token == now.token) {
-      if (state.load() == machine::State::AuthFailed) message += " – unverändert, Maschine lehnt ihn ab";
-      else message += " – unverändert";
+      if (state.load() == machine::State::AuthFailed) message += TR(" – unverändert, Maschine lehnt ihn ab", " – unchanged, machine rejects it", " – inchangé, la machine le refuse", " – sin cambios, la máquina lo rechaza", " – invariato, la macchina lo rifiuta");
+      else message += TR(" – unverändert", " – unchanged", " – inchangé", " – sin cambios", " – invariato");
       // gleich noch einmal anmelden (Token kann inzwischen wieder gelten)
       configChanged = true;
     } else {
@@ -738,7 +746,7 @@ void maybeFetchCloudToken() {
   const bool haveAccount = c.cloudUser[0] && c.cloudPass[0];
   if (backflushRequested.exchange(false)) {
     if (!haveAccount) {
-      setResult("Rückspülen geht nur über die Cloud – zuerst das La-Marzocco-Konto eintragen");
+      setResult(TR("Rückspülen geht nur über die Cloud – zuerst das La-Marzocco-Konto eintragen", "Backflush only works via the cloud – enter the La Marzocco account first", "Le rétrolavage passe par le cloud – saisir d’abord le compte La Marzocco", "El retrolavado solo funciona por la nube – introduce primero la cuenta La Marzocco", "Il controlavaggio funziona solo via cloud – inserisci prima l’account La Marzocco"));
       return;
     }
     backflushJob = true;
@@ -746,7 +754,7 @@ void maybeFetchCloudToken() {
     if (xTaskCreatePinnedToCore(cloudTask, "lmcloud", kCloudStack, nullptr, 1, nullptr, 0) != pdPASS) {
       backflushJob = false;
       cloudRunning = false;
-      setResult("Rückspülen: zu wenig Speicher");
+      setResult(TR("Rückspülen: zu wenig Speicher", "Backflush: not enough memory", "Rétrolavage : mémoire insuffisante", "Retrolavado: memoria insuficiente", "Controlavaggio: memoria insufficiente"));
     }
     return;
   }
@@ -763,7 +771,7 @@ void maybeFetchCloudToken() {
   cloudRunning = true;
   if (xTaskCreatePinnedToCore(cloudTask, "lmcloud", kCloudStack, nullptr, 1, nullptr, 0) != pdPASS) {
     cloudRunning = false;
-    setResult("Token aus der Cloud: zu wenig Speicher");
+    setResult(TR("Token aus der Cloud: zu wenig Speicher", "Cloud token: not enough memory", "Jeton du cloud : mémoire insuffisante", "Token de la nube: memoria insuficiente", "Token dal cloud: memoria insufficiente"));
   }
 }
 
@@ -823,7 +831,8 @@ void machineTask(void*) {
     if (client && client->isConnected() && readChr) {
       state = machine::State::Connected;
       bool ok = sendPending();
-      if (ok && millis() - lastPollMs >= kPollMs) {
+      const bool fast = static_cast<int32_t>(fastPollUntilMs - millis()) > 0;
+      if (ok && millis() - lastPollMs >= (fast ? kFastPollMs : kPollMs)) {
         lastPollMs = millis();
         ok = pollState(false);
       }
@@ -922,24 +931,24 @@ Status status() {
 }
 
 const char* stateText() {
-  if (blebus::blockedAfterCrash()) return "Bluetooth-Fehler";
-  if (cloudRunning.load()) return "holt Token (Cloud) …";
+  if (blebus::blockedAfterCrash()) return TR("Bluetooth-Fehler", "Bluetooth error", "Erreur Bluetooth", "Error de Bluetooth", "Errore Bluetooth");
+  if (cloudRunning.load()) return TR("holt Token (Cloud) …", "fetching token (cloud) …", "récupère le jeton (cloud) …", "obteniendo token (nube) …", "recupero token (cloud) …");
   switch (::state.load()) {
-    case State::Off:        return "aus";
-    case State::NoToken:    return "Token fehlt";
-    case State::Scanning:   return "sucht …";
-    case State::Connecting: return "verbindet …";
-    case State::Connected:  return "verbunden";
-    case State::AuthFailed: return "Anmeldung abgelehnt";
+    case State::Off:        return TR("aus", "off", "arrêt", "apagado", "spento");
+    case State::NoToken:    return TR("Token fehlt", "token missing", "jeton manquant", "falta el token", "token mancante");
+    case State::Scanning:   return TR("sucht …", "searching …", "recherche …", "buscando …", "ricerca …");
+    case State::Connecting: return TR("verbindet …", "connecting …", "connexion …", "conectando …", "connessione …");
+    case State::Connected:  return TR("verbunden", "connected", "connecté", "conectado", "collegato");
+    case State::AuthFailed: return TR("Anmeldung abgelehnt", "login rejected", "connexion refusée", "acceso rechazado", "accesso rifiutato");
   }
   return "?";
 }
 
 const char* modeText(Mode m) {
   switch (m) {
-    case Mode::On:      return "an";
+    case Mode::On:      return TR("an", "on", "marche", "encendido", "acceso");
     case Mode::Eco:     return "Eco";
-    case Mode::Standby: return "Standby";
+    case Mode::Standby: return TR("Standby", "Standby", "Veille", "Reposo", "Standby");
     default:            return "–";
   }
 }
@@ -996,14 +1005,14 @@ void unbind() {
 }
 
 void readToken() {
-  setResult("Token wird gelesen …");
+  setResult(TR("Token wird gelesen …", "Reading token …", "Lecture du jeton …", "Leyendo token …", "Lettura token …"));
   tokenRequested = true;
 }
 
 bool readingToken() { return tokenRequested.load(); }
 
 void fetchCloudToken() {
-  setResult("Token wird aus der La-Marzocco-Cloud geholt …");
+  setResult(TR("Token wird aus der La-Marzocco-Cloud geholt …", "Fetching token from the La Marzocco cloud …", "Récupération du jeton dans le cloud La Marzocco …", "Obteniendo token de la nube La Marzocco …", "Recupero token dal cloud La Marzocco …"));
   cloudRequested = true;
 }
 
@@ -1012,7 +1021,7 @@ bool fetchingCloudToken() { return cloudRequested.load() || (cloudRunning.load()
 bool cloudLoginRejected() { return cloudLoginBad.load(); }
 
 void startBackflush() {
-  setResult("Rückspülen wird über die Cloud gestartet …");
+  setResult(TR("Rückspülen wird über die Cloud gestartet …", "Starting backflush via the cloud …", "Lancement du rétrolavage via le cloud …", "Iniciando retrolavado por la nube …", "Avvio controlavaggio via cloud …"));
   backflushRequested = true;
 }
 
@@ -1074,8 +1083,8 @@ void diagnostics(String& out) {
            "Bezug von Maschine %s\n",
            stateText(), s.name[0] ? " mit " : "", s.name, s.model[0] ? s.model : "-", modeText(s.mode),
            s.coffeeTemp, s.coffeeTarget, s.steamTemp, s.steamTarget,
-           s.steamEnabled < 0 ? "?" : s.steamEnabled ? "an" : "aus",
-           s.waterOk < 0 ? "?" : s.waterOk ? "ok" : "LEER", shotSourceActive() ? "aktiv" : "aus");
+           s.steamEnabled < 0 ? "?" : s.steamEnabled ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento"),
+           s.waterOk < 0 ? "?" : s.waterOk ? "ok" : "LEER", shotSourceActive() ? "aktiv" : TR("aus", "off", "arrêt", "apagado", "spento"));
   out += buf;
   portENTER_CRITICAL(&mux);
   snprintf(buf, sizeof(buf), "  Kopplung: %s, Token %s, Meldungen %lu (ungueltig %lu), Bezuege %lu, "

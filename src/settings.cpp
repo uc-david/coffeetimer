@@ -5,6 +5,7 @@
  * @brief Persistenz: Profil-Slots im LittleFS, kleine Werte im NVS.
  */
 #include "settings.h"
+#include "i18n.h"
 
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -57,7 +58,7 @@ void fix(float& v, float lo, float hi, float fallback) {
 
 /// Störgeräusch / Mühle: Verstärkung und Pegel plausibel.
 void sanitizeEntry(NoiseProfile::Entry& e) {
-  fix(e.micGain, cfg::kMicGainMin, cfg::kMicGainMax, cfg::kMicGainDefault);
+  fix(e.micGain, cfg::kMicGainMin, cfg::kMicGainMax, cfg::kMicGainReference);
   fix(e.bgRmsDb, -120.0f, 0.0f, -90.0f);
   fix(e.levelDb, -120.0f, 0.0f, -90.0f);
 }
@@ -69,7 +70,7 @@ void sanitizeEntry(NoiseProfile::Entry& e) {
 void sanitize(ProfileSlot& s) {
   s.name[sizeof(s.name) - 1] = '\0';
   PumpProfile& p = s.pump;
-  fix(p.micGain, cfg::kMicGainMin, cfg::kMicGainMax, cfg::kMicGainDefault);
+  fix(p.micGain, cfg::kMicGainMin, cfg::kMicGainMax, cfg::kMicGainReference);
   fix(p.steadyThreshold, 0.5f, 20.0f, 3.0f);
   fix(p.bgRmsDb, -120.0f, 0.0f, cfg::kDefaultBgDb);
   fix(p.pumpRmsDb, -120.0f, 0.0f, cfg::kDefaultPumpDb);
@@ -246,7 +247,7 @@ void begin() {
 
 void defaultSlot(uint8_t slot, ProfileSlot& out) {
   resetInPlace(out);
-  snprintf(out.name, sizeof(out.name), "Profil %u", (unsigned)(slot + 1));
+  snprintf(out.name, sizeof(out.name), TR("Profil %u", "Profile %u", "Profil %u", "Perfil %u", "Profilo %u"), (unsigned)(slot + 1));
 
   // Standardprofil: erkannt wird jedes gleichmäßige Geräusch deutlich über
   // dem (automatisch nachgeführten) Hintergrund.
@@ -256,7 +257,7 @@ void defaultSlot(uint8_t slot, ProfileSlot& out) {
   p.bgRmsDb = cfg::kDefaultBgDb;
   p.pumpRmsDb = cfg::kDefaultPumpDb;
   p.steadyThreshold = cfg::kDefaultSteadyDb;
-  p.micGain = cfg::kMicGainDefault;
+  p.micGain = cfg::kMicGainReference;  // Startpegel gelten für diese Verstärkung
 }
 
 bool slotExists(uint8_t slot) {

@@ -13,6 +13,8 @@
 #include <SD.h>
 #include <SPI.h>
 
+#include <vector>
+
 namespace {
 
 // microSD des Tab5 im SPI-Modus
@@ -25,6 +27,10 @@ constexpr uint32_t kSpiHz = 20000000;
 constexpr const char* kDir = "/coffeetimer";
 constexpr const char* kCurveDir = "/coffeetimer/kurven";
 constexpr const char* kSummary = "/coffeetimer/bezuege.csv";
+
+/// Dateiposition jeder Bezugszeile in bezuege.csv (Index für die Liste).
+std::vector<uint32_t> lineStarts;
+size_t indexedSize = 0;  ///< bis hierher ist die Datei indiziert (0 = neu aufbauen)
 
 bool mounted = false;
 bool spiStarted = false;
@@ -68,6 +74,64 @@ String csvText(const char* s) {
   return "\"" + t + "\"";
 }
 
+/// Index der Zeilen von bezuege.csv aktualisieren (neue Zeilen werden nur angehängt).
+/// indexedSize zeigt immer hinter ein Zeilenende (oder auf 0 = Dateianfang mit Kopfzeile).
+void updateIndex() {
+  File f = SD.open(kSummary, FILE_READ);
+  if (!f) {
+    lineStarts.clear();
+    indexedSize = 0;
+    return;
+  }
+  const size_t size = f.size();
+  if (size < indexedSize) {  // ersetzt: von vorn
+    lineStarts.clear();
+    indexedSize = 0;
+  }
+  if (size > indexedSize) {
+    f.seek(indexedSize);
+    uint8_t buf[512];
+    size_t pos = indexedSize, cur = pos;
+    bool header = indexedSize == 0;
+    while (pos < size) {
+      const int n = f.read(buf, sizeof(buf));
+      if (n <= 0) break;
+      for (int i = 0; i < n; ++i, ++pos) {
+        if (buf[i] != '\n') continue;
+        // nur Zeilen mit Zeilenende zählen (die letzte wird evtl. noch geschrieben)
+        if (!header) lineStarts.push_back(cur);
+        header = false;
+        cur = pos + 1;
+        indexedSize = cur;
+      }
+    }
+  }
+  f.close();
+}
+
+/// Zerlegt eine CSV-Zeile (Felder in "" dürfen Kommas enthalten).
+size_t splitCsv(const String& line, String* out, size_t max) {
+  size_t n = 0;
+  String cur;
+  bool quoted = false;
+  for (size_t i = 0; i < line.length(); ++i) {
+    const char c = line[i];
+    if (c == '"') {
+      quoted = !quoted;
+    } else if (c == ',' && !quoted) {
+      if (n < max) out[n] = cur;
+      ++n;
+      cur = "";
+    } else if (c != '\r' && c != '\n') {
+      cur += c;
+    }
+  }
+  if (n < max) out[n] = cur;
+  return n + 1;
+}
+
+float toFloat(const String& s) { return s.length() ? s.toFloat() : NAN; }
+
 }  // namespace
 
 namespace shotlog {
@@ -84,6 +148,8 @@ bool check() {
     SD.end();
     mounted = false;
   }
+  indexedSize = 0;  // andere Karte? Index neu aufbauen
+  lineStarts.clear();
   mounted = mount();
   return mounted;
 }
@@ -96,6 +162,74 @@ uint32_t totalMb() { return mounted ? SD.totalBytes() / (1024ULL * 1024ULL) : 0;
 uint32_t savedCount() { return saved; }
 
 const char* lastFile() { return last; }
+
+size_t count() {
+  if (!mounted) return 0;
+  updateIndex();
+  return lineStarts.size();
+}
+
+size_t list(size_t first, Entry* out, size_t max) {
+  if (!mounted) return 0;
+  updateIndex();
+  const size_t total = lineStarts.size();
+  if (first >= total) return 0;
+  File f = SD.open(kSummary, FILE_READ);
+  if (!f) return 0;
+  size_t n = 0;
+  for (size_t k = first; k < total && n < max; ++k) {
+    f.seek(lineStarts[total - 1 - k]);
+    const String line = f.readStringUntil('\n');
+    String fld[11];
+    if (splitCsv(line, fld, 11) < 11) continue;
+    Entry& e = out[n++];
+    e = Entry{};
+    strlcpy(e.stamp, fld[0].c_str(), sizeof(e.stamp));
+    e.durationS = toFloat(fld[1]);
+    e.doseG = toFloat(fld[2]);
+    e.yieldG = toFloat(fld[3]);
+    e.ratio = toFloat(fld[4]);
+    strlcpy(e.profile, fld[5].c_str(), sizeof(e.profile));
+    strlcpy(e.machine, fld[6].c_str(), sizeof(e.machine));
+    e.coffeeTemp = toFloat(fld[7]);
+    e.fromMachine = fld[9] == "maschine";
+    strlcpy(e.curve, fld[10].c_str(), sizeof(e.curve));
+  }
+  f.close();
+  return n;
+}
+
+fs::File openFile(const char* name) {
+  if (!mounted || !name) return fs::File();
+  const String n = name;
+  const bool summary = n == "bezuege.csv";
+  const bool curveFile = n.startsWith("kurven/") && n.endsWith(".csv") && n.indexOf("..") < 0 &&
+                         n.indexOf('/', 7) < 0 && n.indexOf('\\') < 0;
+  if (!summary && !curveFile) return fs::File();
+  return SD.open(String(kDir) + "/" + n, FILE_READ);
+}
+
+size_t readCurve(const char* name, Point* pts, size_t max) {
+  if (max < 2) return 0;
+  File f = openFile(name);
+  if (!f) return 0;
+  size_t n = 0, step = 1, seen = 0;
+  while (f.available()) {
+    const String line = f.readStringUntil('\n');
+    if (!line.length() || line[0] == '#' || !isdigit(static_cast<uint8_t>(line[0]))) continue;
+    if (seen++ % step) continue;
+    if (n >= max) {  // voll: jeden zweiten Punkt verwerfen, ab jetzt halb so dicht
+      for (size_t i = 0; i < max / 2; ++i) pts[i] = pts[2 * i];
+      n = max / 2;
+      step *= 2;
+    }
+    float t = 0, g = 0, fl = 0;
+    if (sscanf(line.c_str(), "%f,%f,%f", &t, &g, &fl) < 2) continue;
+    pts[n++] = {static_cast<uint32_t>(lroundf(t * 1000.0f)), g, fl};
+  }
+  f.close();
+  return n;
+}
 
 bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t n) {
   if (!check()) return false;
@@ -181,6 +315,10 @@ uint32_t totalMb() { return 0; }
 uint32_t savedCount() { return 0; }
 const char* lastFile() { return ""; }
 bool save(const ShotRecord&, const ShotInfo&, const Point*, size_t) { return false; }
+size_t count() { return 0; }
+size_t list(size_t, Entry*, size_t) { return 0; }
+size_t readCurve(const char*, Point*, size_t) { return 0; }
+fs::File openFile(const char*) { return fs::File(); }
 }  // namespace shotlog
 
 #endif

@@ -26,8 +26,10 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
-# Sonderzeichen, die in den Texten der Firmware vorkommen (plus etwas Reserve)
-EXTRA = "°±·ÄÖÜßäöü–“„…→×²³€"
+# Sonderzeichen, die in den Texten der Firmware vorkommen (plus etwas Reserve),
+# dazu Latin-1 für Englisch, Französisch, Spanisch und Italienisch (é, ç, ñ, ¿ …)
+LATIN1 = "".join(chr(c) for c in range(0xA1, 0x100) if c != 0xAD)
+EXTRA = "°±·ÄÖÜßäöü–“„…→×²³€" + LATIN1 + "ŒœŸ‘’”«»"
 TEXT = ASCII + EXTRA
 DIGITS = " 0123456789.-:"
 

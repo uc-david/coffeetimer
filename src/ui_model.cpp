@@ -10,6 +10,7 @@
 
 #include <algorithm>
 
+#include "i18n.h"
 #include "machine.h"
 #include "scale.h"
 #include "settings.h"
@@ -180,7 +181,7 @@ SetGroup itemGroup(SetItem it) {
       return SetGroup::Machine;
     case SetItem::Grinder: case SetItem::Noise: case SetItem::ResetProfile:
       return SetGroup::Learned;
-    case SetItem::ScreenOff: case SetItem::ClearHistory:
+    case SetItem::Language: case SetItem::ScreenOff: case SetItem::ClearHistory:
       return SetGroup::Device;
   }
   return SetGroup::Device;
@@ -188,12 +189,12 @@ SetGroup itemGroup(SetItem it) {
 
 const char* groupLabel(SetGroup g) {
   switch (g) {
-    case SetGroup::Detection: return "Erkennung";
-    case SetGroup::Scale:     return "Waage";
-    case SetGroup::Machine:   return "Maschine";
-    case SetGroup::Learned:   return "Gelernt";
-    case SetGroup::Device:    return "Gerät";
-    case SetGroup::All:       return "Alle";
+    case SetGroup::Detection: return TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento");
+    case SetGroup::Scale:     return TR("Waage", "Scale", "Balance", "Báscula", "Bilancia");
+    case SetGroup::Machine:   return TR("Maschine", "Machine", "Machine", "Máquina", "Macchina");
+    case SetGroup::Learned:   return TR("Gelernt", "Learned", "Appris", "Aprendido", "Appreso");
+    case SetGroup::Device:    return TR("Gerät", "Device", "Appareil", "Dispositivo", "Dispositivo");
+    case SetGroup::All:       return TR("Alle", "All", "Tout", "Todo", "Tutto");
   }
   return "";
 }
@@ -243,6 +244,7 @@ int buildItems(SetItem* out, SetGroup group) {
   }
   if (snap.grinderCount > 0) all[n++] = SetItem::Grinder;
   if (snap.noiseCount > 0) all[n++] = SetItem::Noise;
+  all[n++] = SetItem::Language;
   all[n++] = SetItem::ScreenOff;
   all[n++] = SetItem::ClearHistory;
   all[n++] = SetItem::ResetProfile;
@@ -259,123 +261,126 @@ int buildItems(SetItem* out, SetGroup group) {
 
 const char* itemLabel(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return "Profil";
-    case SetItem::Source:       return "Erkennung";
-    case SetItem::VibThreshold: return "Vibr.-Schwelle";
-    case SetItem::Level:        return "Pegel-Schwelle";
-    case SetItem::OnDelay:      return "Einschaltverz.";
-    case SetItem::OffDelay:     return "Ausschaltverz.";
-    case SetItem::MinShot:      return "Mindestdauer";
-    case SetItem::MicGain:      return "Mikrofon";
-    case SetItem::Scale:        return "Waage";
-    case SetItem::ScaleAutoTare:return "Auto-Tara";
-    case SetItem::ScaleTimer:   return "Waagen-Timer";
-    case SetItem::ScaleGrindTare: return "Mühlen-Tara";
-    case SetItem::ScalePortafilter: return "Siebträger";
-    case SetItem::ScaleSearch:  return "Waage suchen";
-    case SetItem::ScaleChoose:  return "Waage wählen";
-    case SetItem::ScaleBound:   return "Gekoppelt";
-    case SetItem::Machine:      return "Maschine";
-    case SetItem::MachineShot:  return "Bezug von Masch.";
-    case SetItem::MachinePower: return "Maschine an";
-    case SetItem::MachineSteam: return "Dampfkessel";
-    case SetItem::MachineCoffee: return "Kaffee-Temp.";
-    case SetItem::MachineSteamLevel: return "Dampfstufe";
-    case SetItem::MachineStandby: return "Smart-Standby";
-    case SetItem::MachineStandbyMin: return "Standby nach";
-    case SetItem::MachineStandbyAfterBrew: return "Standby ab";
-    case SetItem::MachineBackflush: return "Rückspülen";
-    case SetItem::MachineToken: return "Token";
-    case SetItem::MachineSearch: return "Masch. suchen";
-    case SetItem::MachineChoose: return "Masch. wählen";
-    case SetItem::MachineBound: return "Masch. gekoppelt";
-    case SetItem::Grinder:      return "Mühle";
-    case SetItem::Noise:        return "Störgeräusch";
-    case SetItem::ScreenOff:    return "Display dimmen";
-    case SetItem::ClearHistory: return "Historie";
-    case SetItem::ResetProfile: return "Profil zurücks.";
+    case SetItem::Profile:      return TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Source:       return TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento");
+    case SetItem::VibThreshold: return TR("Vibr.-Schwelle", "Vibr. threshold", "Seuil vibr.", "Umbral vibr.", "Soglia vibr.");
+    case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
+    case SetItem::OnDelay:      return TR("Einschaltverz.", "On delay", "Délai march.", "Retardo enc.", "Ritardo acc.");
+    case SetItem::OffDelay:     return TR("Ausschaltverz.", "Off delay", "Délai arrêt", "Retardo apag.", "Ritardo spegn.");
+    case SetItem::MinShot:      return TR("Mindestdauer", "Min. duration", "Durée min.", "Duración mín.", "Durata min.");
+    case SetItem::MicGain:      return TR("Mikrofon", "Microphone", "Micro", "Micrófono", "Microfono");
+    case SetItem::Scale:        return TR("Waage", "Scale", "Balance", "Báscula", "Bilancia");
+    case SetItem::ScaleAutoTare:return TR("Auto-Tara", "Auto tare", "Tare auto", "Tara auto", "Tara auto");
+    case SetItem::ScaleTimer:   return TR("Waagen-Timer", "Scale timer", "Minuteur balance", "Temporiz. báscula", "Timer bilancia");
+    case SetItem::ScaleGrindTare: return TR("Mühlen-Tara", "Grinder tare", "Tare moulin", "Tara molino", "Tara macinino");
+    case SetItem::ScalePortafilter: return TR("Siebträger", "Portafilter", "Porte-filtre", "Portafiltro", "Portafiltro");
+    case SetItem::ScaleSearch:  return TR("Waage suchen", "Find scale", "Chercher balance", "Buscar báscula", "Cerca bilancia");
+    case SetItem::ScaleChoose:  return TR("Waage wählen", "Choose scale", "Choisir balance", "Elegir báscula", "Scegli bilancia");
+    case SetItem::ScaleBound:   return TR("Gekoppelt", "Paired", "Appairée", "Emparejada", "Associata");
+    case SetItem::Machine:      return TR("Maschine", "Machine", "Machine", "Máquina", "Macchina");
+    case SetItem::MachineShot:  return TR("Bezug von Masch.", "Shot from mach.", "Extraction mach.", "Extracción máq.", "Erogaz. macch.");
+    case SetItem::MachinePower: return TR("Maschine an", "Machine on", "Machine allumée", "Máquina enc.", "Macchina accesa");
+    case SetItem::MachineSteam: return TR("Dampfkessel", "Steam boiler", "Chaudière vapeur", "Caldera vapor", "Caldaia vapore");
+    case SetItem::MachineCoffee: return TR("Kaffee-Temp.", "Coffee temp.", "Temp. café", "Temp. café", "Temp. caffè");
+    case SetItem::MachineSteamLevel: return TR("Dampfstufe", "Steam level", "Niveau vapeur", "Nivel vapor", "Livello vapore");
+    case SetItem::MachineStandby: return TR("Smart-Standby", "Smart standby", "Veille auto", "Reposo intelig.", "Standby smart");
+    case SetItem::MachineStandbyMin: return TR("Standby nach", "Standby after", "Veille après", "Reposo tras", "Standby dopo");
+    case SetItem::MachineStandbyAfterBrew: return TR("Standby ab", "Standby from", "Veille depuis", "Reposo desde", "Standby da");
+    case SetItem::MachineBackflush: return TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio");
+    case SetItem::MachineToken: return TR("Token", "Token", "Jeton", "Token", "Token");
+    case SetItem::MachineSearch: return TR("Masch. suchen", "Find machine", "Chercher mach.", "Buscar máq.", "Cerca macch.");
+    case SetItem::MachineChoose: return TR("Masch. wählen", "Choose machine", "Choisir mach.", "Elegir máq.", "Scegli macch.");
+    case SetItem::MachineBound: return TR("Masch. gekoppelt", "Paired machine", "Mach. appairée", "Máq. emparejada", "Macch. associata");
+    case SetItem::Grinder:      return TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino");
+    case SetItem::Noise:        return TR("Störgeräusch", "Noise", "Bruit parasite", "Ruido", "Rumore");
+    case SetItem::Language:     return TR("Sprache", "Language", "Langue", "Idioma", "Lingua");
+    case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
+    case SetItem::ClearHistory: return TR("Historie", "History", "Historique", "Historial", "Cronologia");
+    case SetItem::ResetProfile: return TR("Profil zurücks.", "Reset profile", "Réinit. profil", "Restabl. perfil", "Reset profilo");
   }
   return "";
 }
 
 const char* itemLabelLong(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return "Profil";
-    case SetItem::Source:       return "Erkennung über";
-    case SetItem::VibThreshold: return "Vibrations-Schwelle";
-    case SetItem::Level:        return "Pegel-Schwelle";
-    case SetItem::OnDelay:      return "Einschaltverzögerung";
-    case SetItem::OffDelay:     return "Ausschaltverzögerung";
-    case SetItem::MinShot:      return "Mindestdauer eines Bezugs";
-    case SetItem::MicGain:      return "Mikrofon-Verstärkung";
-    case SetItem::Scale:        return "Bluetooth-Waage";
-    case SetItem::ScaleAutoTare:return "Automatisch tarieren";
-    case SetItem::ScaleTimer:   return "Timer der Waage mitlaufen lassen";
-    case SetItem::ScaleGrindTare: return "Mühlen-Tara";
-    case SetItem::ScalePortafilter: return "Gewicht Siebträger";
-    case SetItem::ScaleSearch:  return "Waagen suchen";
-    case SetItem::ScaleChoose:  return "Gefundene Waage";
-    case SetItem::ScaleBound:   return "Gekoppelte Waage";
-    case SetItem::Machine:      return "La-Marzocco-Maschine";
-    case SetItem::MachineShot:  return "Timer folgt der Maschine";
-    case SetItem::MachinePower: return "Maschine eingeschaltet";
-    case SetItem::MachineSteam: return "Dampfkessel";
-    case SetItem::MachineCoffee: return "Kaffee-Temperatur";
-    case SetItem::MachineSteamLevel: return "Dampfstufe";
-    case SetItem::MachineStandby: return "Smart-Standby";
-    case SetItem::MachineStandbyMin: return "Standby-Zeit";
-    case SetItem::MachineStandbyAfterBrew: return "Standby-Zeit zählt ab";
-    case SetItem::MachineBackflush: return "Rückspülen (Reinigung)";
-    case SetItem::MachineToken: return "Bluetooth-Token";
-    case SetItem::MachineSearch: return "Maschinen suchen";
-    case SetItem::MachineChoose: return "Gefundene Maschine";
-    case SetItem::MachineBound: return "Gekoppelte Maschine";
-    case SetItem::Grinder:      return "Mühle";
-    case SetItem::Noise:        return "Störgeräusch";
-    case SetItem::ScreenOff:    return "Display dimmen";
-    case SetItem::ClearHistory: return "Letzte Bezüge";
-    case SetItem::ResetProfile: return "Profil zurücksetzen";
+    case SetItem::Profile:      return TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Source:       return TR("Erkennung über", "Detection via", "Détection par", "Detección por", "Rilevamento tramite");
+    case SetItem::VibThreshold: return TR("Vibrations-Schwelle", "Vibration threshold", "Seuil de vibration", "Umbral de vibración", "Soglia di vibrazione");
+    case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
+    case SetItem::OnDelay:      return TR("Einschaltverzögerung", "Switch-on delay", "Délai de démarrage", "Retardo de encendido", "Ritardo di accensione");
+    case SetItem::OffDelay:     return TR("Ausschaltverzögerung", "Switch-off delay", "Délai d’arrêt", "Retardo de apagado", "Ritardo di spegnimento");
+    case SetItem::MinShot:      return TR("Mindestdauer eines Bezugs", "Minimum shot duration", "Durée minimale d’extraction", "Duración mínima de extracción", "Durata minima erogazione");
+    case SetItem::MicGain:      return TR("Mikrofon-Verstärkung", "Microphone gain", "Gain du micro", "Ganancia del micrófono", "Guadagno microfono");
+    case SetItem::Scale:        return TR("Bluetooth-Waage", "Bluetooth scale", "Balance Bluetooth", "Báscula Bluetooth", "Bilancia Bluetooth");
+    case SetItem::ScaleAutoTare:return TR("Automatisch tarieren", "Auto tare", "Tare automatique", "Tara automática", "Tara automatica");
+    case SetItem::ScaleTimer:   return TR("Timer der Waage mitlaufen lassen", "Run the scale timer too", "Lancer aussi le minuteur de la balance", "Usar también el temporizador de la báscula", "Avvia anche il timer della bilancia");
+    case SetItem::ScaleGrindTare: return TR("Mühlen-Tara", "Grinder tare", "Tare moulin", "Tara molino", "Tara macinino");
+    case SetItem::ScalePortafilter: return TR("Gewicht Siebträger", "Portafilter weight", "Poids du porte-filtre", "Peso del portafiltro", "Peso portafiltro");
+    case SetItem::ScaleSearch:  return TR("Waagen suchen", "Search for scales", "Chercher des balances", "Buscar básculas", "Cerca bilance");
+    case SetItem::ScaleChoose:  return TR("Gefundene Waage", "Found scale", "Balance trouvée", "Báscula encontrada", "Bilancia trovata");
+    case SetItem::ScaleBound:   return TR("Gekoppelte Waage", "Paired scale", "Balance appairée", "Báscula emparejada", "Bilancia associata");
+    case SetItem::Machine:      return TR("La-Marzocco-Maschine", "La Marzocco machine", "Machine La Marzocco", "Máquina La Marzocco", "Macchina La Marzocco");
+    case SetItem::MachineShot:  return TR("Timer folgt der Maschine", "Timer follows the machine", "Le minuteur suit la machine", "El temporizador sigue a la máquina", "Il timer segue la macchina");
+    case SetItem::MachinePower: return TR("Maschine eingeschaltet", "Machine switched on", "Machine allumée", "Máquina encendida", "Macchina accesa");
+    case SetItem::MachineSteam: return TR("Dampfkessel", "Steam boiler", "Chaudière vapeur", "Caldera vapor", "Caldaia vapore");
+    case SetItem::MachineCoffee: return TR("Kaffee-Temperatur", "Coffee temperature", "Température café", "Temperatura del café", "Temperatura caffè");
+    case SetItem::MachineSteamLevel: return TR("Dampfstufe", "Steam level", "Niveau vapeur", "Nivel vapor", "Livello vapore");
+    case SetItem::MachineStandby: return TR("Smart-Standby", "Smart standby", "Veille auto", "Reposo intelig.", "Standby smart");
+    case SetItem::MachineStandbyMin: return TR("Standby-Zeit", "Standby time", "Délai de veille", "Tiempo de reposo", "Tempo di standby");
+    case SetItem::MachineStandbyAfterBrew: return TR("Standby-Zeit zählt ab", "Standby time counts from", "Délai de veille compté depuis", "Tiempo de reposo desde", "Tempo di standby da");
+    case SetItem::MachineBackflush: return TR("Rückspülen (Reinigung)", "Backflush (cleaning)", "Rétrolavage (nettoyage)", "Retrolavado (limpieza)", "Controlavaggio (pulizia)");
+    case SetItem::MachineToken: return TR("Bluetooth-Token", "Bluetooth token", "Jeton Bluetooth", "Token Bluetooth", "Token Bluetooth");
+    case SetItem::MachineSearch: return TR("Maschinen suchen", "Search for machines", "Chercher des machines", "Buscar máquinas", "Cerca macchine");
+    case SetItem::MachineChoose: return TR("Gefundene Maschine", "Found machine", "Machine trouvée", "Máquina encontrada", "Macchina trovata");
+    case SetItem::MachineBound: return TR("Gekoppelte Maschine", "Paired machine", "Machine appairée", "Máquina emparejada", "Macchina associata");
+    case SetItem::Grinder:      return TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino");
+    case SetItem::Noise:        return TR("Störgeräusch", "Noise", "Bruit parasite", "Ruido", "Rumore");
+    case SetItem::Language:     return TR("Sprache", "Language", "Langue", "Idioma", "Lingua");
+    case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
+    case SetItem::ClearHistory: return TR("Letzte Bezüge", "Recent shots", "Dernières extractions", "Últimas extracciones", "Ultime erogazioni");
+    case SetItem::ResetProfile: return TR("Profil zurücksetzen", "Reset profile", "Réinitialiser le profil", "Restablecer perfil", "Reimposta profilo");
   }
   return "";
 }
 
 const char* itemHint(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return "Speicherplatz für Maschine bzw. Ort";
-    case SetItem::Source:       return "Mikrofon, Beschleunigungssensor oder beides";
-    case SetItem::VibThreshold: return "so viel lauter als der Ruhepegel = Pumpe";
-    case SetItem::Level:        return "niedriger = empfindlicher";
-    case SetItem::OnDelay:      return "so lange muss die Pumpe hörbar sein";
-    case SetItem::OffDelay:     return "überbrückt kurze Pausen (Pre-Infusion)";
-    case SetItem::MinShot:      return "kürzere Läufe zählen nicht als Bezug";
-    case SetItem::MicGain:      return "bei Übersteuerung verringern";
+    case SetItem::Profile:      return TR("Speicherplatz für Maschine bzw. Ort", "Slot for a machine or place", "Emplacement pour une machine ou un lieu", "Espacio para máquina o lugar", "Slot per macchina o luogo");
+    case SetItem::Source:       return TR("Mikrofon, Beschleunigungssensor oder beides", "Microphone, accelerometer or both", "Micro, accéléromètre ou les deux", "Micrófono, acelerómetro o ambos", "Microfono, accelerometro o entrambi");
+    case SetItem::VibThreshold: return TR("so viel lauter als der Ruhepegel = Pumpe", "this much louder than idle = pump", "autant au-dessus du calme = pompe", "tanto más fuerte que el reposo = bomba", "tanto più forte del silenzio = pompa");
+    case SetItem::Level:        return TR("niedriger = empfindlicher", "lower = more sensitive", "plus bas = plus sensible", "más bajo = más sensible", "più basso = più sensibile");
+    case SetItem::OnDelay:      return TR("so lange muss die Pumpe hörbar sein", "pump must be audible this long", "durée d’écoute minimale de la pompe", "tiempo que la bomba debe oírse", "durata minima udibile della pompa");
+    case SetItem::OffDelay:     return TR("überbrückt kurze Pausen (Pre-Infusion)", "bridges short pauses (pre-infusion)", "ignore les courtes pauses (pré-infusion)", "ignora pausas cortas (preinfusión)", "ignora brevi pause (preinfusione)");
+    case SetItem::MinShot:      return TR("kürzere Läufe zählen nicht als Bezug", "shorter runs are not counted", "les cycles plus courts ne comptent pas", "los ciclos más cortos no cuentan", "i cicli più brevi non contano");
+    case SetItem::MicGain:      return TR("bei Übersteuerung verringern", "reduce if clipping", "réduire en cas de saturation", "reducir si satura", "ridurre in caso di saturazione");
     case SetItem::Scale:        return "Felicita, Acaia, Bookoo, Decent";
-    case SetItem::ScaleAutoTare:return "beim Bezugsstart auf 0 setzen";
-    case SetItem::ScaleTimer:   return "Start, Stopp und Reset an die Waage senden";
-    case SetItem::ScaleGrindTare: return "beim Mahlen das Kaffeemehl wiegen";
-    case SetItem::ScalePortafilter: return "leer auflegen, dann WIEGEN";
-    case SetItem::ScaleSearch:  return "Waage einschalten, dann suchen";
-    case SetItem::ScaleChoose:  return "mit -/+ wählen, dann koppeln";
-    case SetItem::ScaleBound:   return "nur mit dieser Waage verbinden (MERKEN: die verbundene)";
-    case SetItem::Machine:      return "Status, Bezüge und Steuerung über Bluetooth";
-    case SetItem::MachineShot:  return "statt Mikrofon bzw. Vibration";
-    case SetItem::MachinePower: return "aus = Standby";
-    case SetItem::MachineSteam: return "Dampfkessel heizen";
-    case SetItem::MachineCoffee: return "in 0,5-°C-Schritten";
+    case SetItem::ScaleAutoTare:return TR("beim Bezugsstart auf 0 setzen", "zero when the shot starts", "remise à 0 au début", "poner a 0 al empezar", "azzera all’inizio");
+    case SetItem::ScaleTimer:   return TR("Start, Stopp und Reset an die Waage senden", "send start, stop and reset to the scale", "envoyer départ, arrêt et RAZ à la balance", "enviar inicio, parada y reinicio a la báscula", "invia avvio, stop e reset alla bilancia");
+    case SetItem::ScaleGrindTare: return TR("beim Mahlen das Kaffeemehl wiegen", "weigh the grounds while grinding", "peser la mouture pendant le broyage", "pesar el café molido al moler", "pesa il macinato durante la macinatura");
+    case SetItem::ScalePortafilter: return TR("leer auflegen, dann WIEGEN", "place it empty, then WEIGH", "poser à vide, puis PESER", "colocarlo vacío y PESAR", "appoggialo vuoto, poi PESA");
+    case SetItem::ScaleSearch:  return TR("Waage einschalten, dann suchen", "switch on the scale, then search", "allumer la balance, puis chercher", "encender la báscula y buscar", "accendi la bilancia, poi cerca");
+    case SetItem::ScaleChoose:  return TR("mit -/+ wählen, dann koppeln", "choose with -/+, then pair", "choisir avec -/+, puis appairer", "elegir con -/+ y emparejar", "scegli con -/+, poi associa");
+    case SetItem::ScaleBound:   return TR("nur mit dieser Waage verbinden (MERKEN: die verbundene)", "connect only to this scale (REMEMBER: the connected one)", "se connecter uniquement à cette balance (MÉMORISER : celle connectée)", "conectar solo con esta báscula (RECORDAR: la conectada)", "collega solo questa bilancia (MEMORIZZA: quella collegata)");
+    case SetItem::Machine:      return TR("Status, Bezüge und Steuerung über Bluetooth", "status, shots and control via Bluetooth", "état, extractions et commande via Bluetooth", "estado, extracciones y control por Bluetooth", "stato, erogazioni e controllo via Bluetooth");
+    case SetItem::MachineShot:  return TR("statt Mikrofon bzw. Vibration", "instead of microphone or vibration", "au lieu du micro ou des vibrations", "en lugar de micrófono o vibración", "invece di microfono o vibrazione");
+    case SetItem::MachinePower: return TR("aus = Standby", "off = standby", "arrêt = veille", "apagado = reposo", "spento = standby");
+    case SetItem::MachineSteam: return TR("Dampfkessel heizen", "heat the steam boiler", "chauffer la chaudière vapeur", "calentar la caldera de vapor", "riscalda la caldaia vapore");
+    case SetItem::MachineCoffee: return TR("in 0,5-°C-Schritten", "in 0.5 °C steps", "par pas de 0,5 °C", "en pasos de 0,5 °C", "a passi di 0,5 °C");
     case SetItem::MachineSteamLevel: return "1 = 126 °C, 2 = 128 °C, 3 = 131 °C";
-    case SetItem::MachineStandby: return "Maschine geht von selbst in den Standby";
-    case SetItem::MachineStandbyMin: return "Minuten bis zum Standby";
-    case SetItem::MachineStandbyAfterBrew: return "an = ab letztem Bezug, aus = ab Einschalten";
-    case SetItem::MachineBackflush: return "über die Cloud starten, dann Blindsieb mit Reiniger und Hebel";
-    case SetItem::MachineToken: return "mit Cloud-Konto (Webseite) oder Pairing-Modus";
-    case SetItem::MachineSearch: return "Maschine einschalten, dann suchen";
-    case SetItem::MachineChoose: return "mit -/+ wählen, dann koppeln";
-    case SetItem::MachineBound: return "nur mit dieser Maschine verbinden";
-    case SetItem::Grinder:      return "mit -/+ wählen, dann löschen";
-    case SetItem::Noise:        return "mit -/+ wählen, dann löschen";
-    case SetItem::ScreenOff:    return "ohne Bedienung abdunkeln, danach aus";
-    case SetItem::ClearHistory: return "Liste der Bezüge leeren";
-    case SetItem::ResetProfile: return "gelernte Pumpe dieses Profils löschen";
+    case SetItem::MachineStandby: return TR("Maschine geht von selbst in den Standby", "machine goes to standby by itself", "la machine se met en veille seule", "la máquina entra sola en reposo", "la macchina va in standby da sola");
+    case SetItem::MachineStandbyMin: return TR("Minuten bis zum Standby", "minutes until standby", "minutes avant la veille", "minutos hasta el reposo", "minuti fino allo standby");
+    case SetItem::MachineStandbyAfterBrew: return TR("an = ab letztem Bezug, aus = ab Einschalten", "on = from last shot, off = from power-on", "oui = depuis la dernière extraction, non = depuis l’allumage", "sí = desde la última extracción, no = desde el encendido", "sì = dall’ultima erogazione, no = dall’accensione");
+    case SetItem::MachineBackflush: return TR("über die Cloud starten, dann Blindsieb mit Reiniger und Hebel", "start via the cloud, then blind basket with cleaner and lever", "lancer via le cloud, puis filtre aveugle avec nettoyant et levier", "iniciar por la nube, luego filtro ciego con limpiador y palanca", "avvia via cloud, poi filtro cieco con detergente e leva");
+    case SetItem::MachineToken: return TR("mit Cloud-Konto (Webseite) oder Pairing-Modus", "with cloud account (web page) or pairing mode", "avec compte cloud (page web) ou mode appairage", "con cuenta en la nube (web) o modo emparejamiento", "con account cloud (pagina web) o modalità abbinamento");
+    case SetItem::MachineSearch: return TR("Maschine einschalten, dann suchen", "switch on the machine, then search", "allumer la machine, puis chercher", "encender la máquina y buscar", "accendi la macchina, poi cerca");
+    case SetItem::MachineChoose: return TR("mit -/+ wählen, dann koppeln", "choose with -/+, then pair", "choisir avec -/+, puis appairer", "elegir con -/+ y emparejar", "scegli con -/+, poi associa");
+    case SetItem::MachineBound: return TR("nur mit dieser Maschine verbinden", "connect only to this machine", "se connecter uniquement à cette machine", "conectar solo con esta máquina", "collega solo questa macchina");
+    case SetItem::Grinder:      return TR("mit -/+ wählen, dann löschen", "choose with -/+, then delete", "choisir avec -/+, puis supprimer", "elegir con -/+ y borrar", "scegli con -/+, poi elimina");
+    case SetItem::Noise:        return TR("mit -/+ wählen, dann löschen", "choose with -/+, then delete", "choisir avec -/+, puis supprimer", "elegir con -/+ y borrar", "scegli con -/+, poi elimina");
+    case SetItem::Language:     return "Deutsch · English · Français · Español · Italiano";
+    case SetItem::ScreenOff:    return TR("ohne Bedienung abdunkeln, danach aus", "dim when idle, then off", "assombrir sans utilisation, puis éteindre", "atenuar sin uso y luego apagar", "oscura se inattivo, poi spegni");
+    case SetItem::ClearHistory: return TR("Liste der Bezüge leeren", "clear the shot list", "vider la liste des extractions", "vaciar la lista de extracciones", "svuota l’elenco erogazioni");
+    case SetItem::ResetProfile: return TR("gelernte Pumpe dieses Profils löschen", "delete the learned pump of this profile", "supprimer la pompe apprise de ce profil", "borrar la bomba aprendida de este perfil", "elimina la pompa appresa di questo profilo");
   }
   return "";
 }
@@ -397,18 +402,18 @@ String itemValue(SetItem it) {
     case SetItem::MinShot:     snprintf(buf, sizeof(buf), "%.0f s", st.minShotSeconds); break;
     case SetItem::MicGain:     snprintf(buf, sizeof(buf), "%ux", snap.micGain); break;
     case SetItem::Scale:
-      snprintf(buf, sizeof(buf), "%s", snap.scaleEnabled ? snap.scaleState : "aus");
+      snprintf(buf, sizeof(buf), "%s", snap.scaleEnabled ? snap.scaleState : TR("aus", "off", "arrêt", "apagado", "spento"));
       break;
-    case SetItem::ScaleAutoTare: snprintf(buf, sizeof(buf), scale::config().autoTare ? "an" : "aus"); break;
-    case SetItem::ScaleTimer:    snprintf(buf, sizeof(buf), scale::config().syncTimer ? "an" : "aus"); break;
-    case SetItem::ScaleGrindTare: snprintf(buf, sizeof(buf), scale::config().grindTare ? "an" : "aus"); break;
+    case SetItem::ScaleAutoTare: snprintf(buf, sizeof(buf), scale::config().autoTare ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento")); break;
+    case SetItem::ScaleTimer:    snprintf(buf, sizeof(buf), scale::config().syncTimer ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento")); break;
+    case SetItem::ScaleGrindTare: snprintf(buf, sizeof(buf), scale::config().grindTare ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento")); break;
     case SetItem::ScalePortafilter: snprintf(buf, sizeof(buf), "%.1f g", scale::config().portafilterG); break;
     case SetItem::ScaleSearch: {
       const size_t n = scale::found().size();
       if (scale::searching()) {
-        snprintf(buf, sizeof(buf), "sucht …");
+        snprintf(buf, sizeof(buf), TR("sucht …", "searching …", "recherche …", "buscando …", "ricerca …"));
       } else {
-        snprintf(buf, sizeof(buf), "%u gefunden", (unsigned)n);
+        snprintf(buf, sizeof(buf), TR("%u gefunden", "%u found", "%u trouvé(s)", "%u encontrado(s)", "%u trovato/i"), (unsigned)n);
       }
       break;
     }
@@ -424,18 +429,18 @@ String itemValue(SetItem it) {
     }
     case SetItem::ScaleBound: {
       const scale::Config c = scale::config();
-      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
+      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : TR("keine", "none", "aucune", "ninguna", "nessuna"));
       break;
     }
     case SetItem::Machine:
-      snprintf(buf, sizeof(buf), "%s", snap.machineEnabled ? machine::stateText() : "aus");
+      snprintf(buf, sizeof(buf), "%s", snap.machineEnabled ? machine::stateText() : TR("aus", "off", "arrêt", "apagado", "spento"));
       break;
-    case SetItem::MachineShot: snprintf(buf, sizeof(buf), machine::config().shotSource ? "an" : "aus"); break;
+    case SetItem::MachineShot: snprintf(buf, sizeof(buf), machine::config().shotSource ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento")); break;
     case SetItem::MachinePower:
       snprintf(buf, sizeof(buf), "%s", machine::modeText(snap.machine.mode));
       break;
     case SetItem::MachineSteam:
-      snprintf(buf, sizeof(buf), "%s", snap.machine.steamEnabled < 0 ? "–" : snap.machine.steamEnabled ? "an" : "aus");
+      snprintf(buf, sizeof(buf), "%s", snap.machine.steamEnabled < 0 ? "–" : snap.machine.steamEnabled ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento"));
       break;
     case SetItem::MachineCoffee:
       snprintf(buf, sizeof(buf), "%s °C", formatTemp(snap.machine.coffeeTarget).c_str());
@@ -450,29 +455,29 @@ String itemValue(SetItem it) {
       break;
     }
     case SetItem::MachineStandby:
-      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyEnabled < 0 ? "–" : snap.machine.standbyEnabled ? "an" : "aus");
+      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyEnabled < 0 ? "–" : snap.machine.standbyEnabled ? TR("an", "on", "marche", "encendido", "acceso") : TR("aus", "off", "arrêt", "apagado", "spento"));
       break;
     case SetItem::MachineStandbyMin: snprintf(buf, sizeof(buf), "%u min", snap.machine.standbyMinutes); break;
     case SetItem::MachineStandbyAfterBrew:
-      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyAfterBrew ? "letztem Bezug" : "Einschalten");
+      snprintf(buf, sizeof(buf), "%s", snap.machine.standbyAfterBrew ? TR("letztem Bezug", "last shot", "dernière extraction", "última extracción", "ultima erogazione") : TR("Einschalten", "power-on", "allumage", "encendido", "accensione"));
       break;
     case SetItem::MachineBackflush:
-      snprintf(buf, sizeof(buf), "%s", machine::startingBackflush()           ? "startet …"
-                                       : snap.machine.backflush && snap.machine.brewing ? "läuft"
-                                       : !machine::config().cloudUser[0]      ? "Konto fehlt"
+      snprintf(buf, sizeof(buf), "%s", machine::startingBackflush()           ? TR("startet …", "starting …", "démarrage …", "iniciando …", "avvio …")
+                                       : snap.machine.backflush && snap.machine.brewing ? TR("läuft", "running", "en cours", "en marcha", "in corso")
+                                       : !machine::config().cloudUser[0]      ? TR("Konto fehlt", "no account", "compte manquant", "falta la cuenta", "account mancante")
                                                                               : "");
       break;
     case SetItem::MachineToken:
-      snprintf(buf, sizeof(buf), "%s", machine::readingToken()         ? "liest …"
-                                       : machine::fetchingCloudToken() ? "Cloud …"
-                                       : machine::config().token[0]    ? "gespeichert"
-                                                                       : "fehlt");
+      snprintf(buf, sizeof(buf), "%s", machine::readingToken()         ? TR("liest …", "reading …", "lecture …", "leyendo …", "lettura …")
+                                       : machine::fetchingCloudToken() ? TR("Cloud …", "cloud …", "cloud …", "nube …", "cloud …")
+                                       : machine::config().token[0]    ? TR("gespeichert", "saved", "enregistré", "guardado", "salvato")
+                                                                       : TR("fehlt", "missing", "manquant", "falta", "mancante"));
       break;
     case SetItem::MachineSearch:
       if (machine::searching()) {
-        snprintf(buf, sizeof(buf), "sucht …");
+        snprintf(buf, sizeof(buf), TR("sucht …", "searching …", "recherche …", "buscando …", "ricerca …"));
       } else {
-        snprintf(buf, sizeof(buf), "%u gefunden", (unsigned)machine::found().size());
+        snprintf(buf, sizeof(buf), TR("%u gefunden", "%u found", "%u trouvé(s)", "%u encontrado(s)", "%u trovato/i"), (unsigned)machine::found().size());
       }
       break;
     case SetItem::MachineChoose: {
@@ -487,20 +492,21 @@ String itemValue(SetItem it) {
     }
     case SetItem::MachineBound: {
       const machine::Config c = machine::config();
-      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : "keine");
+      snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : TR("keine", "none", "aucune", "ninguna", "nessuna"));
       break;
     }
     case SetItem::Grinder:
       snprintf(buf, sizeof(buf), "%.12s (%u/%u)", snap.grinderNames[grinderSel], grinderSel + 1,
                snap.grinderCount);
       break;
-    case SetItem::Noise:       snprintf(buf, sizeof(buf), "%u von %u", noiseSel + 1, snap.noiseCount); break;
+    case SetItem::Noise:       snprintf(buf, sizeof(buf), TR("%u von %u", "%u of %u", "%u sur %u", "%u de %u", "%u di %u"), noiseSel + 1, snap.noiseCount); break;
+    case SetItem::Language:    snprintf(buf, sizeof(buf), "%s", i18n::name(i18n::lang())); break;
     case SetItem::ScreenOff:
-      if (offMin) snprintf(buf, sizeof(buf), "nach %u min", offMin);
-      else snprintf(buf, sizeof(buf), "nie");
+      if (offMin) snprintf(buf, sizeof(buf), TR("nach %u min", "after %u min", "après %u min", "tras %u min", "dopo %u min"), offMin);
+      else snprintf(buf, sizeof(buf), TR("nie", "never", "jamais", "nunca", "mai"));
       break;
-    case SetItem::ClearHistory: snprintf(buf, sizeof(buf), "%u Einträge", (unsigned)snap.historyCount); break;
-    case SetItem::ResetProfile: snprintf(buf, sizeof(buf), snap.profileDefault ? "Standard" : "gelernt"); break;
+    case SetItem::ClearHistory: snprintf(buf, sizeof(buf), TR("%u Einträge", "%u entries", "%u entrées", "%u entradas", "%u voci"), (unsigned)snap.historyCount); break;
+    case SetItem::ResetProfile: snprintf(buf, sizeof(buf), snap.profileDefault ? TR("Standard", "default", "par défaut", "estándar", "standard") : TR("gelernt", "learned", "appris", "aprendido", "appreso")); break;
   }
   return buf;
 }
@@ -556,16 +562,16 @@ bool isHarmless(SetItem it) {
 const char* actionLabel(SetItem it) {
   switch (it) {
     case SetItem::ResetProfile:     return "RESET";
-    case SetItem::ScalePortafilter: return "WIEGEN";
+    case SetItem::ScalePortafilter: return TR("WIEGEN", "WEIGH", "PESER", "PESAR", "PESA");
     case SetItem::ScaleSearch:
-    case SetItem::MachineSearch:    return "SUCHEN";
+    case SetItem::MachineSearch:    return TR("SUCHEN", "SEARCH", "CHERCHER", "BUSCAR", "CERCA");
     case SetItem::ScaleChoose:
-    case SetItem::MachineChoose:    return "KOPPELN";
-    case SetItem::ScaleBound:       return scale::config().boundAddr[0] ? "LÖSEN" : "MERKEN";
-    case SetItem::MachineBound:     return "LÖSEN";
-    case SetItem::MachineToken:     return "HOLEN";
-    case SetItem::MachineBackflush: return "STARTEN";
-    default:                        return "LÖSCHEN";
+    case SetItem::MachineChoose:    return TR("KOPPELN", "PAIR", "APPAIRER", "EMPAREJAR", "ASSOCIA");
+    case SetItem::ScaleBound:       return scale::config().boundAddr[0] ? TR("LÖSEN", "UNPAIR", "DISSOCIER", "DESVINCULAR", "SCOLLEGA") : TR("MERKEN", "REMEMBER", "MÉMORISER", "RECORDAR", "MEMORIZZA");
+    case SetItem::MachineBound:     return TR("LÖSEN", "UNPAIR", "DISSOCIER", "DESVINCULAR", "SCOLLEGA");
+    case SetItem::MachineToken:     return TR("HOLEN", "FETCH", "OBTENIR", "OBTENER", "OTTIENI");
+    case SetItem::MachineBackflush: return TR("STARTEN", "START", "LANCER", "INICIAR", "AVVIA");
+    default:                        return TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA");
   }
 }
 
@@ -676,6 +682,10 @@ void adjustItem(SetItem it, int dir) {
       return;
     case SetItem::Noise:
       if (snap.noiseCount) noiseSel = (noiseSel + snap.noiseCount + dir) % snap.noiseCount;
+      return;
+    case SetItem::Language:
+      i18n::setLang(static_cast<i18n::Lang>((static_cast<int>(i18n::lang()) + i18n::kLangCount + dir) %
+                                            i18n::kLangCount));
       return;
     case SetItem::ScreenOff: {
       int idx = 0;

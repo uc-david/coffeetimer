@@ -5,6 +5,7 @@
  * @brief Implementierung der zentralen Anwendungslogik.
  */
 #include "app.h"
+#include "i18n.h"
 
 #include <M5Unified.h>
 #include <esp_heap_caps.h>
@@ -276,7 +277,10 @@ void App::handleGrinder(const AudioFrame& f) {
     const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs;
     const scale::Config sc = scale::config();
     if (sc.grindTare && scale::connected() && !recent) {
-      scale::tareForDose();  // Anzeige: -Siebträger, mit gefülltem Siebträger = Dosis
+      // Steht der leere Siebträger schon auf der Waage: auf 0 tarieren, sonst auf
+      // -Siebträger (mit gefülltem Siebträger darauf steht dann die Dosis)
+      if (scale::portafilterOnScale(5.0f)) scale::tareWithPortafilter();
+      else scale::tareForDose();
       doseG_ = NAN;
       doseTareMs_ = f.timestampMs;
     }
@@ -290,9 +294,9 @@ void App::handleGrinder(const AudioFrame& f) {
   grinderWasOn_ = on;
 
   // Dosis: letzter ruhiger, positiver Wert während der Dosier-Tara
-  if (scale::doseMode() && scale::stable()) {
+  if (scale::doseMode() && scale::stable() && static_cast<int32_t>(f.timestampMs - doseTareMs_) >= static_cast<int32_t>(cfg::kDoseSettleMs)) {
     const float w = scale::weight();
-    if (!isnan(w) && w >= cfg::kMinDoseG) {
+    if (!isnan(w) && w >= cfg::kMinDoseG && w <= cfg::kMaxDoseG) {
       doseG_ = w;
       doseAtMs_ = f.timestampMs;
     }
@@ -348,8 +352,7 @@ void App::diagnosticsText(String& out) {
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
   const PumpProfile& p = profile_;
-  add("Profil: gueltig=%d Aufnahmen=%u SchwankungMax=%.1fdB Hintergrund %.1f dB, Pumpe(leise) %.1f dB, "
-      "Qualitaet %.0f, Stoergeraeusche %u",
+  add("Profil: gueltig=%d Aufnahmen=%u SchwankungMax=%.1fdB Hintergrund %.1f dB, Pumpe(leise) %.1f dB, Qualitaet %.0f, Stoergeraeusche %u",
       p.valid, p.recordings, p.steadyThreshold, p.bgRmsDb, p.pumpRmsDb, p.quality, noise_.count);
   const DetectorSettings& s = settings_;
   add("Schwellen: Pegel=%.2f KI=%.2f (halten %.2f) Ein=%ums Aus=%ums MinBezug=%.0fs", s.levelThreshold,
@@ -361,8 +364,7 @@ void App::diagnosticsText(String& out) {
   machine::diagnostics(out);
   {
     const vibration::Status v = vibration::status();
-    add("Vibration: Modus %s, Sensor %s, Pegel %.1f dB, Ruhepegel %.1f dB, Schwelle +%.1f dB, "
-        "Schwankung %.1f dB, aktiv=%d", vibration::modeName(vibration::config().mode),
+    add("Vibration: Modus %s, Sensor %s, Pegel %.1f dB, Ruhepegel %.1f dB, Schwelle +%.1f dB, Schwankung %.1f dB, aktiv=%d", vibration::modeName(vibration::config().mode),
         v.available ? "ok" : "fehlt", v.levelDb, v.baselineDb, vibration::config().thresholdDb,
         fminf(v.steadiness, 20.0f), v.active);
   }
@@ -381,8 +383,7 @@ void App::diagnosticsText(String& out) {
   {
     size_t perKind[4];
     countFrames(training_, perKind);
-    add("KI-Erkennung: %s, %u Klassen, Trefferquote %.0f%%, Aufnahmen %u, Klangbilder: Pumpe %u, Muehlen %u, "
-        "Stoer %u, Ruhe %u", classifier_.ready() ? "trainiert" : "nicht trainiert (Standardprofil)",
+    add("KI-Erkennung: %s, %u Klassen, Trefferquote %.0f%%, Aufnahmen %u, Klangbilder: Pumpe %u, Muehlen %u, Stoer %u, Ruhe %u", classifier_.ready() ? "trainiert" : "nicht trainiert (Standardprofil)",
         (unsigned)classifier_.classCount(), classifier_.trainingAccuracy() * 100.0f,
         (unsigned)training_.records.size(), (unsigned)perKind[0], (unsigned)perKind[1], (unsigned)perKind[2],
         (unsigned)perKind[3]);
@@ -395,8 +396,7 @@ void App::diagnosticsText(String& out) {
 
   out += "\nJetzt:\n";
   scores("live", detector_.status().scores);
-  add("  Pumpe=%d roh=%d verworfen=%d Pegel=%.1f dBFS, Hintergrund %.1f dBFS%s (umgerechnet auf "
-      "Profil-Verstaerkung)", detector_.status().pumpOn, detector_.status().rawActive,
+  add("  Pumpe=%d roh=%d verworfen=%d Pegel=%.1f dBFS, Hintergrund %.1f dBFS%s (umgerechnet auf Profil-Verstaerkung)", detector_.status().pumpOn, detector_.status().rawActive,
       detector_.status().rejected, detector_.status().rmsDb, detector_.status().bgDb,
       profile_.isDefault() ? " automatisch" : "");
 
@@ -553,13 +553,13 @@ bool App::cmdSaveTeach(bool add, String* note) {
       const uint8_t target = r.grinderMatch >= 0 && r.grinderMatch < g.count ? r.grinderMatch : 0;
       PumpDetector::mergeNoise(g.entries[target], r.noise);
       learnFromTeachLocked(classifier::Kind::Grinder, target, false);
-      msg = String(g.names[target]) + " ergänzt" + (full && !add ? " – Liste voll" : "");
+      msg = String(g.names[target]) + TR(" ergänzt", " extended", " complété", " ampliado", " integrato") + (full && !add ? TR(" – Liste voll", " – list full", " – liste pleine", " – lista llena", " – elenco pieno") : "");
     } else {
       const uint8_t i = g.count++;
       g.entries[i] = r.noise;
-      snprintf(g.names[i], GrinderProfile::kNameLen, "Mühle %u", (unsigned)(i + 1));
+      snprintf(g.names[i], GrinderProfile::kNameLen, TR("Mühle %u", "Grinder %u", "Moulin %u", "Molino %u", "Macinino %u"), (unsigned)(i + 1));
       learnFromTeachLocked(classifier::Kind::Grinder, i, false);
-      msg = String(g.names[i]) + " gespeichert";
+      msg = String(g.names[i]) + TR(" gespeichert", " saved", " enregistré", " guardado", " salvato");
     }
     parts = settings::kPartGrinders;
   } else if (r.mode == TeachMode::Noise) {
@@ -569,7 +569,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
           r.noiseMatch >= 0 && r.noiseMatch < noise_.count ? r.noiseMatch : noise_.count - 1;
       PumpDetector::mergeNoise(noise_.entries[target], r.noise);
       learnFromTeachLocked(classifier::Kind::Noise, target, false);
-      msg = "Störgeräusch " + String(target + 1) + " ergänzt";
+      msg = TR("Störgeräusch ", "Noise ", "Bruit ", "Ruido ", "Rumore ") + String(target + 1) + TR(" ergänzt", " extended", " complété", " ampliado", " integrato");
     } else {
       // Anhängen; ist die Liste voll, fällt das älteste heraus (wurde vorher angekündigt).
       if (noise_.count >= cfg::kMaxNoises) {
@@ -579,7 +579,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
       }
       noise_.entries[noise_.count++] = r.noise;
       learnFromTeachLocked(classifier::Kind::Noise, noise_.count - 1, false);
-      msg = "Störgeräusch gespeichert (" + String(noise_.count) + " gelernt)";
+      msg = TR("Störgeräusch gespeichert (", "Noise saved (", "Bruit enregistré (", "Ruido guardado (", "Rumore salvato (") + String(noise_.count) + TR(" gelernt)", " learned)", " appris)", " aprendidos)", " appresi)");
     }
     parts = settings::kPartNoise;
   } else {
@@ -593,19 +593,19 @@ bool App::cmdSaveTeach(bool add, String* note) {
       incoming.pumpRmsDb += offset;
       PumpDetector::mergeProfile(profile_, incoming);
       learnFromTeachLocked(classifier::Kind::Pump, 0, false);
-      msg = "Profil ergänzt";
+      msg = TR("Profil ergänzt", "Profile extended", "Profil complété", "Perfil ampliado", "Profilo integrato");
     } else {
       // Ersetzen: Pegel aus der Aufnahme, bisherige Pumpen-Aufnahmen der KI ersetzen.
       profile_ = r.profile;
       learnFromTeachLocked(classifier::Kind::Pump, 0, true);
-      msg = "Profil gespeichert";
+      msg = TR("Profil gespeichert", "Profile saved", "Profil enregistré", "Perfil guardado", "Profilo salvato");
     }
     // Ausschaltverzögerung nur verlängern (Pause in der Aufnahme) – und melden.
     if (r.suggestedOffDelayMs > settings_.offDelayMs) settings_.offDelayMs = r.suggestedOffDelayMs;
     settings::clamp(settings_);
     if (settings_.offDelayMs != offBefore) {
       char buf[64];
-      snprintf(buf, sizeof(buf), ". Ausschaltverz. %.1f → %.1f s", offBefore / 1000.0f, settings_.offDelayMs / 1000.0f);
+      snprintf(buf, sizeof(buf), TR(". Ausschaltverz. %.1f → %.1f s", ". Off delay %.1f → %.1f s", ". Délai d’arrêt %.1f → %.1f s", ". Retardo apag. %.1f → %.1f s", ". Ritardo spegn. %.1f → %.1f s"), offBefore / 1000.0f, settings_.offDelayMs / 1000.0f);
       msg += buf;
     }
     detector_.setProfile(profile_);
@@ -613,11 +613,11 @@ bool App::cmdSaveTeach(bool add, String* note) {
     parts = settings::kPartPump;
   }
 
-  if (!persistLocked(parts)) msg = "FEHLER: konnte nicht gespeichert werden!";
+  if (!persistLocked(parts)) msg = TR("FEHLER: konnte nicht gespeichert werden!", "ERROR: could not be saved!", "ERREUR : impossible d’enregistrer !", "ERROR: ¡no se pudo guardar!", "ERRORE: impossibile salvare!");
   // Ergebnis der neu trainierten KI anhängen
   if (classifier_.ready()) {
     char buf[64];
-    snprintf(buf, sizeof(buf), " – KI neu trainiert (Trefferquote %.0f %%)", classifier_.trainingAccuracy() * 100.0f);
+    snprintf(buf, sizeof(buf), TR(" – KI neu trainiert (Trefferquote %.0f %%)", " – AI retrained (accuracy %.0f %%)", " – IA réentraînée (précision %.0f %%)", " – IA reentrenada (acierto %.0f %%)", " – IA riaddestrata (precisione %.0f %%)"), classifier_.trainingAccuracy() * 100.0f);
     msg += buf;
   }
   detector_.reset();
@@ -680,6 +680,18 @@ void App::cmdResetTimer(bool withScale) {
     scale::timerStop();  // falls er noch läuft
     scale::timerReset();
   }
+}
+
+bool App::cmdTarePortafilter(float* storedG) {
+  if (!scale::connected()) return false;
+  // Gewicht des leeren Siebträgers vor der Tara dauerhaft übernehmen (NVS, ohne Sperre)
+  const float g = scale::storePortafilterOnScale(5.0f);
+  if (storedG) *storedG = g;
+  Lock lock(mutex_);
+  scale::tareWithPortafilter();
+  doseG_ = NAN;
+  doseTareMs_ = millis();  // Mühlenstart gilt als Nachmahlen -> keine zweite Tara
+  return true;
 }
 
 void App::cmdClearHistory() {
@@ -894,7 +906,7 @@ bool App::slotText(uint8_t slot, String& out) {
   }
   add("\n== Störgeräusche: %u ==", s.noise.count);
   for (uint8_t i = 0; i < s.noise.count; ++i) {
-    sound(("Störgeräusch " + String(i + 1)).c_str(), s.noise.entries[i], classifier::Kind::Noise, i);
+    sound((TR("Störgeräusch ", "Noise ", "Bruit ", "Ruido ", "Rumore ") + String(i + 1)).c_str(), s.noise.entries[i], classifier::Kind::Noise, i);
   }
   add("\n== Ruhe ==");
   add("%s (aus den Hintergrund-Phasen der Teachs)", training(classifier::Kind::Background, 0).c_str());

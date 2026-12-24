@@ -5,6 +5,7 @@
  * @brief ArduinoOTA-Anbindung mit Fortschrittsanzeige am Display.
  */
 #include "ota.h"
+#include "i18n.h"
 
 #include <ArduinoOTA.h>
 
@@ -23,18 +24,18 @@ void begin() {
 
   ArduinoOTA.onStart([] {
     Serial.println("[ota] Update gestartet");
-    ui::showUpdateProgress(0, "Firmware-Update (OTA)");
+    ui::showUpdateProgress(0, TR("Firmware-Update (OTA)", "Firmware update (OTA)", "Mise à jour du firmware (OTA)", "Actualización de firmware (OTA)", "Aggiornamento firmware (OTA)"));
   });
   ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
-    ui::showUpdateProgress(total ? done * 100 / total : 0, "Firmware-Update (OTA)");
+    ui::showUpdateProgress(total ? done * 100 / total : 0, TR("Firmware-Update (OTA)", "Firmware update (OTA)", "Mise à jour du firmware (OTA)", "Actualización de firmware (OTA)", "Aggiornamento firmware (OTA)"));
   });
   ArduinoOTA.onEnd([] {
     Serial.println("[ota] Update fertig – Neustart");
-    ui::showUpdateProgress(100, "Update fertig – Neustart …");
+    ui::showUpdateProgress(100, TR("Update fertig – Neustart …", "Update done – restarting …", "Mise à jour terminée – redémarrage …", "Actualización lista – reiniciando …", "Aggiornamento completato – riavvio …"));
   });
   ArduinoOTA.onError([](ota_error_t err) {
     Serial.printf("[ota] Fehler %u\n", err);
-    ui::showUpdateProgress(-1, "Update fehlgeschlagen");
+    ui::showUpdateProgress(-1, TR("Update fehlgeschlagen", "Update failed", "Échec de la mise à jour", "Error en la actualización", "Aggiornamento non riuscito"));
   });
   ArduinoOTA.begin();
 }

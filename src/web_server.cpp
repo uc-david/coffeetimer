@@ -5,11 +5,13 @@
  * @brief Implementierung von Webseite und JSON-API.
  */
 #include "web_server.h"
+#include "i18n.h"
 
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <WebServer.h>
 
+#include <algorithm>
 #include <memory>
 #include <new>
 
@@ -18,6 +20,7 @@
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
+#include "shot_log.h"
 #include "vibration.h"
 #include "ui.h"
 #include "web_page.h"
@@ -155,6 +158,7 @@ void handleStatus() {
   netObj["ap"] = net::apActive();
 
   doc["firmware"] = cfg::kFirmwareVersion;
+  doc["lang"] = i18n::code(i18n::lang());
 
   JsonObject sc = doc["scale"].to<JsonObject>();
   const scale::Config scfg = scale::config();
@@ -267,6 +271,10 @@ void handleStatus() {
   bat["level"] = battery::level();
   bat["charging"] = battery::charging();
 
+  JsonObject sd = doc["sd"].to<JsonObject>();
+  sd["available"] = shotlog::available();
+  sd["saved"] = shotlog::savedCount();  // ändert sich -> Liste neu laden
+
   sendJson(doc);
 }
 
@@ -279,7 +287,7 @@ void handleGetSettings() {
 void handlePostSettings() {
   JsonDocument in;
   if (deserializeJson(in, server.arg("plain"))) {
-    sendOk(false, "Ungültiges JSON");
+    sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     return;
   }
   DetectorSettings ds = app().settings();  // nicht übergebene Felder bleiben erhalten
@@ -311,16 +319,16 @@ void handleUpdateUpload() {
       updateTotal = server.header("X-File-Size").toInt();
       Serial.printf("[update] Upload '%s' (%u Bytes)\n", up.filename.c_str(), (unsigned)updateTotal);
       if (!up.filename.endsWith(".bin")) {
-        updateError = "Bitte eine .bin-Firmwaredatei wählen (firmware.bin).";
+        updateError = TR("Bitte eine .bin-Firmwaredatei wählen (firmware.bin).", "Please choose a .bin firmware file (firmware.bin).", "Veuillez choisir un fichier firmware .bin (firmware.bin).", "Elige un archivo de firmware .bin (firmware.bin).", "Scegli un file firmware .bin (firmware.bin).");
       } else if (!Update.begin(updateTotal > 0 ? updateTotal : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
-        updateError = String("Update-Start fehlgeschlagen: ") + Update.errorString();
+        updateError = String(TR("Update-Start fehlgeschlagen: ", "Update start failed: ", "Échec du démarrage de la mise à jour : ", "Error al iniciar la actualización: ", "Avvio aggiornamento non riuscito: ")) + Update.errorString();
       }
       ui::showUpdateProgress(0, "Firmware-Update (Web)");
       break;
 
     case UPLOAD_FILE_WRITE:
       if (updateError.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize) {
-        updateError = String("Schreibfehler: ") + Update.errorString();
+        updateError = String(TR("Schreibfehler: ", "Write error: ", "Erreur d’écriture : ", "Error de escritura: ", "Errore di scrittura: ")) + Update.errorString();
       }
       if (updateTotal > 0) {
         ui::showUpdateProgress(static_cast<int>(up.totalSize * 100 / updateTotal), "Firmware-Update (Web)");
@@ -331,13 +339,13 @@ void handleUpdateUpload() {
       // end(true): Größe aus den empfangenen Daten übernehmen, Prüfsumme testen
       // und den neuen Slot als Startpartition setzen.
       if (updateError.isEmpty() && !Update.end(true)) {
-        updateError = String("Prüfung fehlgeschlagen: ") + Update.errorString();
+        updateError = String(TR("Prüfung fehlgeschlagen: ", "Verification failed: ", "Échec de la vérification : ", "Error de verificación: ", "Verifica non riuscita: ")) + Update.errorString();
       }
       break;
 
     case UPLOAD_FILE_ABORTED:
       Update.abort();
-      updateError = "Upload abgebrochen";
+      updateError = TR("Upload abgebrochen", "Upload aborted", "Envoi interrompu", "Subida cancelada", "Caricamento interrotto");
       break;
   }
 }
@@ -345,14 +353,14 @@ void handleUpdateUpload() {
 /// Antwort nach Abschluss des Uploads; bei Erfolg Neustart in die neue Firmware.
 void handleUpdateDone() {
   if (updateError.isEmpty() && Update.isFinished()) {
-    ui::showUpdateProgress(100, "Update fertig – Neustart …");
-    sendOk(true, "Update erfolgreich – Gerät startet neu");
+    ui::showUpdateProgress(100, TR("Update fertig – Neustart …", "Update done – restarting …", "Mise à jour terminée – redémarrage …", "Actualización lista – reiniciando …", "Aggiornamento completato – riavvio …"));
+    sendOk(true, TR("Update erfolgreich – Gerät startet neu", "Update successful – device restarting", "Mise à jour réussie – redémarrage de l’appareil", "Actualización correcta – el dispositivo se reinicia", "Aggiornamento riuscito – il dispositivo si riavvia"));
     restartAtMs = millis() + 1000;
   } else {
     if (Update.isRunning()) Update.abort();
     Serial.printf("[update] Fehler: %s\n", updateError.c_str());
-    ui::showUpdateProgress(-1, "Update fehlgeschlagen");
-    sendOk(false, updateError.isEmpty() ? "Update unvollständig" : updateError.c_str());
+    ui::showUpdateProgress(-1, TR("Update fehlgeschlagen", "Update failed", "Échec de la mise à jour", "Error en la actualización", "Aggiornamento non riuscito"));
+    sendOk(false, updateError.isEmpty() ? TR("Update unvollständig", "Update incomplete", "Mise à jour incomplète", "Actualización incompleta", "Aggiornamento incompleto") : updateError.c_str());
   }
 }
 
@@ -389,7 +397,7 @@ void handleProfileExport() {
   const int slot = server.arg("slot").toInt();
   String name, pump, grinders, noise, training;
   if (slot < 0 || slot >= (int)cfg::kProfileSlots || !app().exportSlot(slot, name, pump, grinders, noise, training)) {
-    sendOk(false, "Export fehlgeschlagen");
+    sendOk(false, TR("Export fehlgeschlagen", "Export failed", "Échec de l’export", "Error al exportar", "Esportazione non riuscita"));
     return;
   }
   // Version 2: jeder Teil einzeln (beim Import einzeln auswählbar)
@@ -407,7 +415,7 @@ void handleProfileExport() {
   // der Export (~100 kB) würde ab 64 kB von vorne überschrieben.
   const size_t len = measureJson(doc);
   std::unique_ptr<char[]> out(new (std::nothrow) char[len + 1]);  // > 4 kB -> PSRAM
-  if (!out) return sendOk(false, "Export fehlgeschlagen (Speicher)");
+  if (!out) return sendOk(false, TR("Export fehlgeschlagen (Speicher)", "Export failed (memory)", "Échec de l’export (mémoire)", "Error al exportar (memoria)", "Esportazione non riuscita (memoria)"));
   serializeJson(doc, out.get(), len + 1);
   // Dateiname ohne Sonderzeichen
   String file = name;
@@ -420,10 +428,57 @@ void handleProfileExport() {
   server.sendContent(out.get(), len);
 }
 
+/// Gespeicherte Bezüge von der SD-Karte, der neueste zuerst (?first=0&count=30).
+void handleSdShots() {
+  constexpr size_t kMax = 50;
+  const size_t first = static_cast<size_t>(std::max(0L, server.arg("first").toInt()));
+  size_t want = server.hasArg("count") ? static_cast<size_t>(std::max(1L, server.arg("count").toInt())) : 30;
+  want = std::min(want, kMax);
+  std::unique_ptr<shotlog::Entry[]> e(new (std::nothrow) shotlog::Entry[want]);
+  if (!e) return sendOk(false, TR("Zu wenig Speicher", "Not enough memory", "Mémoire insuffisante", "Memoria insuficiente", "Memoria insufficiente"));
+  JsonDocument doc;
+  doc["available"] = shotlog::check();
+  doc["total"] = shotlog::count();
+  doc["first"] = first;
+  const size_t n = shotlog::list(first, e.get(), want);
+  JsonArray arr = doc["shots"].to<JsonArray>();
+  for (size_t i = 0; i < n; ++i) {
+    const shotlog::Entry& x = e[i];
+    JsonObject o = arr.add<JsonObject>();
+    o["time"] = x.stamp;
+    if (!isnan(x.durationS)) o["s"] = x.durationS;
+    if (!isnan(x.doseG)) o["dose"] = x.doseG;
+    if (!isnan(x.yieldG)) o["g"] = x.yieldG;
+    if (!isnan(x.coffeeTemp)) o["temp"] = x.coffeeTemp;
+    o["profile"] = x.profile;
+    o["machine"] = x.machine;
+    o["fromMachine"] = x.fromMachine;
+    o["file"] = x.curve;
+  }
+  sendJson(doc);
+}
+
+/// Datei von der SD-Karte (?name=bezuege.csv oder kurven/….csv, &dl=1 zum Herunterladen).
+void handleSdFile() {
+  const String name = server.arg("name");
+  fs::File f = shotlog::openFile(name.c_str());
+  if (!f) {
+    server.send(404, "text/plain", TR("Nicht gefunden", "Not found", "Introuvable", "No encontrado", "Non trovato"));
+    return;
+  }
+  if (server.arg("dl") == "1") {
+    const int slash = name.lastIndexOf('/');
+    server.sendHeader("Content-Disposition", "attachment; filename=\"" + name.substring(slash + 1) + "\"");
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.streamFile(f, "text/csv; charset=utf-8");
+  f.close();
+}
+
 void handleWifi() {
   JsonDocument in;
   if (deserializeJson(in, server.arg("plain"))) {
-    sendOk(false, "Ungültiges JSON");
+    sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     return;
   }
   WifiSettings w;
@@ -431,8 +486,8 @@ void handleWifi() {
   w.password = in["password"] | "";
   w.ssid.trim();
   settings::saveWifi(w);
-  sendOk(true, w.ssid.isEmpty() ? "WLAN gelöscht – Neustart im AP-Modus"
-                                : "Gespeichert – Gerät startet neu");
+  sendOk(true, w.ssid.isEmpty() ? TR("WLAN gelöscht – Neustart im AP-Modus", "Wi-Fi deleted – restarting in AP mode", "Wi-Fi supprimé – redémarrage en mode AP", "Wi-Fi borrado – reiniciando en modo AP", "Wi-Fi eliminato – riavvio in modalità AP")
+                                : TR("Gespeichert – Gerät startet neu", "Saved – device restarting", "Enregistré – redémarrage de l’appareil", "Guardado – el dispositivo se reinicia", "Salvato – il dispositivo si riavvia"));
   restartAtMs = millis() + 1000;
 }
 
@@ -459,27 +514,27 @@ void begin() {
   // Klartext eines Profils (zum Ansehen im Browser)
   server.on("/api/profiles/text", HTTP_GET, [] {
     String text;
-    if (!app().slotText(server.arg("slot").toInt(), text)) return sendOk(false, "Ungültiger Profil-Platz");
+    if (!app().slotText(server.arg("slot").toInt(), text)) return sendOk(false, TR("Ungültiger Profil-Platz", "Invalid profile slot", "Emplacement de profil invalide", "Espacio de perfil no válido", "Slot profilo non valido"));
     server.send(200, "text/plain; charset=utf-8", text);
   });
   server.on("/api/profiles/select", HTTP_POST, [] {
     JsonDocument in;
     const int slot = slotFromBody(in);
-    if (slot < 0) return sendOk(false, "Ungültiger Slot");
+    if (slot < 0) return sendOk(false, TR("Ungültiger Slot", "Invalid slot", "Emplacement invalide", "Espacio no válido", "Slot non valido"));
     app().cmdSelectSlot(slot);
-    sendOk(true, "Profil gewechselt");
+    sendOk(true, TR("Profil gewechselt", "Profile changed", "Profil changé", "Perfil cambiado", "Profilo cambiato"));
   });
   server.on("/api/profiles/rename", HTTP_POST, [] {
     JsonDocument in;
     const int slot = slotFromBody(in);
     const bool ok = slot >= 0 && app().cmdRenameSlot(slot, in["name"] | "");
-    sendOk(ok, ok ? "Umbenannt" : "Umbenennen fehlgeschlagen");
+    sendOk(ok, ok ? TR("Umbenannt", "Renamed", "Renommé", "Renombrado", "Rinominato") : TR("Umbenennen fehlgeschlagen", "Renaming failed", "Échec du renommage", "Error al renombrar", "Rinomina non riuscita"));
   });
   server.on("/api/profiles/delete", HTTP_POST, [] {
     JsonDocument in;
     const int slot = slotFromBody(in);
     const bool ok = slot >= 0 && app().cmdDeleteSlot(slot);
-    sendOk(ok, ok ? "Profil gelöscht – Standardprofil aktiv" : "Löschen fehlgeschlagen");
+    sendOk(ok, ok ? TR("Profil gelöscht – Standardprofil aktiv", "Profile deleted – default profile active", "Profil supprimé – profil par défaut actif", "Perfil borrado – perfil estándar activo", "Profilo eliminato – profilo standard attivo") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
   });
   server.on("/api/profiles/import", HTTP_POST, [] {
     // Body {"slot": n, "parts": ["pump","grinders","noise"], "pump": "...", "grinders": "...",
@@ -493,23 +548,23 @@ void begin() {
       if (name == "grinders") parts |= settings::kPartGrinders;
       if (name == "noise") parts |= settings::kPartNoise;
     }
-    if (!parts) return sendOk(false, "Nichts zum Importieren ausgewählt");
+    if (!parts) return sendOk(false, TR("Nichts zum Importieren ausgewählt", "Nothing selected to import", "Rien de sélectionné à importer", "Nada seleccionado para importar", "Niente selezionato da importare"));
     const bool ok = slot >= 0 && app().cmdImportSlot(slot, parts, in["pump"] | "", in["grinders"] | "",
                                                    in["noise"] | "",
                                                    in["withTraining"] | false ? (in["training"] | "") : "");
-    sendOk(ok, ok ? "Import abgeschlossen" : "Import fehlgeschlagen (Datei ungültig oder andere Version)");
+    sendOk(ok, ok ? TR("Import abgeschlossen", "Import complete", "Import terminé", "Importación completada", "Importazione completata") : TR("Import fehlgeschlagen (Datei ungültig oder andere Version)", "Import failed (invalid file or other version)", "Échec de l’import (fichier invalide ou autre version)", "Error al importar (archivo no válido u otra versión)", "Importazione non riuscita (file non valido o altra versione)"));
   });
   // Einzelnes Störgeräusch löschen, Body {"index": n}
   server.on("/api/noise/delete", HTTP_POST, [] {
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const bool ok = app().cmdDeleteNoise(in["index"] | 255);
-    sendOk(ok, ok ? "Störgeräusch gelöscht" : "Löschen fehlgeschlagen");
+    sendOk(ok, ok ? TR("Störgeräusch gelöscht", "Noise deleted", "Bruit supprimé", "Ruido borrado", "Rumore eliminato") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
   });
   // Waage: Einstellungen und Tara
   server.on("/api/scale", HTTP_POST, [] {
     JsonDocument in;
-    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     scale::Config c = scale::config();
     c.enabled = in["enabled"] | c.enabled;
     c.autoTare = in["autoTare"] | c.autoTare;
@@ -517,13 +572,13 @@ void begin() {
     c.grindTare = in["grindTare"] | c.grindTare;
     c.portafilterG = in["portafilterG"] | c.portafilterG;
     scale::setConfig(c);
-    sendOk(true, c.enabled ? "Waage gespeichert – suche Waage …" : "Waage deaktiviert");
+    sendOk(true, c.enabled ? TR("Waage gespeichert – suche Waage …", "Scale saved – searching for scale …", "Balance enregistrée – recherche …", "Báscula guardada – buscando …", "Bilancia salvata – ricerca …") : TR("Waage deaktiviert", "Scale disabled", "Balance désactivée", "Báscula desactivada", "Bilancia disattivata"));
   });
   server.on("/api/scale/portafilter", HTTP_POST, [] {
-    if (!scale::connected()) return sendOk(false, "Waage nicht verbunden");
-    if (!scale::learnPortafilter()) return sendOk(false, "Leeren Siebträger auflegen und ruhig liegen lassen");
+    if (!scale::connected()) return sendOk(false, TR("Waage nicht verbunden", "Scale not connected", "Balance non connectée", "Báscula no conectada", "Bilancia non collegata"));
+    if (!scale::learnPortafilter()) return sendOk(false, TR("Leeren Siebträger auflegen und ruhig liegen lassen", "Place the empty portafilter and keep it still", "Poser le porte-filtre vide sans le bouger", "Coloca el portafiltro vacío y déjalo quieto", "Appoggia il portafiltro vuoto e lascialo fermo"));
     char msg[48];
-    snprintf(msg, sizeof(msg), "Siebträger: %.1f g", scale::config().portafilterG);
+    snprintf(msg, sizeof(msg), TR("Siebträger: %.1f g", "Portafilter: %.1f g", "Porte-filtre : %.1f g", "Portafiltro: %.1f g", "Portafiltro: %.1f g"), scale::config().portafilterG);
     sendOk(true, msg);
   });
   // Mühlen: löschen {"index": n} bzw. umbenennen {"index": n, "name": "..."}
@@ -531,143 +586,143 @@ void begin() {
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const bool ok = app().cmdDeleteGrinder(in["index"] | 255);
-    sendOk(ok, ok ? "Mühle gelöscht" : "Löschen fehlgeschlagen");
+    sendOk(ok, ok ? TR("Mühle gelöscht", "Grinder deleted", "Moulin supprimé", "Molino borrado", "Macinino eliminato") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
   });
   server.on("/api/grinders/rename", HTTP_POST, [] {
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const bool ok = app().cmdRenameGrinder(in["index"] | 255, in["name"] | "");
-    sendOk(ok, ok ? "Umbenannt" : "Umbenennen fehlgeschlagen");
+    sendOk(ok, ok ? TR("Umbenannt", "Renamed", "Renommé", "Renombrado", "Rinominato") : TR("Umbenennen fehlgeschlagen", "Renaming failed", "Échec du renommage", "Error al renombrar", "Rinomina non riuscita"));
   });
   // Waagen suchen / koppeln: Body {"addr": "...", "name": "..."}
   server.on("/api/scale/search", HTTP_POST, [] {
-    if (!scale::config().enabled) return sendOk(false, "Waage zuerst einschalten");
+    if (!scale::config().enabled) return sendOk(false, TR("Waage zuerst einschalten", "Enable the scale first", "Activer d’abord la balance", "Activa primero la báscula", "Attiva prima la bilancia"));
     scale::startSearch();
-    sendOk(true, "Suche läuft (ca. 5 s) …");
+    sendOk(true, TR("Suche läuft (ca. 5 s) …", "Searching (approx. 5 s) …", "Recherche (env. 5 s) …", "Buscando (aprox. 5 s) …", "Ricerca (circa 5 s) …"));
   });
   server.on("/api/scale/bind", HTTP_POST, [] {
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const char* addr = in["addr"] | "";
-    if (strlen(addr) < 11) return sendOk(false, "Ungültige Adresse");
+    if (strlen(addr) < 11) return sendOk(false, TR("Ungültige Adresse", "Invalid address", "Adresse invalide", "Dirección no válida", "Indirizzo non valido"));
     scale::bind(addr, in["name"] | "");
-    sendOk(true, "Waage gekoppelt – es wird nur noch mit ihr verbunden");
+    sendOk(true, TR("Waage gekoppelt – es wird nur noch mit ihr verbunden", "Scale paired – only this one will be used", "Balance appairée – seule celle-ci sera utilisée", "Báscula emparejada – solo se usará esta", "Bilancia associata – verrà usata solo questa"));
   });
   server.on("/api/scale/unbind", HTTP_POST, [] {
     scale::unbind();
-    sendOk(true, "Kopplung gelöst – erste passende Waage wird verwendet");
+    sendOk(true, TR("Kopplung gelöst – erste passende Waage wird verwendet", "Unpaired – the first matching scale will be used", "Dissociée – la première balance compatible sera utilisée", "Desvinculada – se usará la primera báscula compatible", "Scollegata – verrà usata la prima bilancia compatibile"));
   });
   server.on("/api/scale/timer-reset", HTTP_POST, [] {
-    if (!scale::connected()) return sendOk(false, "Waage nicht verbunden");
+    if (!scale::connected()) return sendOk(false, TR("Waage nicht verbunden", "Scale not connected", "Balance non connectée", "Báscula no conectada", "Bilancia non collegata"));
     scale::timerStop();
     scale::timerReset();
-    sendOk(true, "Waagen-Zeit auf 0");
+    sendOk(true, TR("Waagen-Zeit auf 0", "Scale time reset", "Temps de la balance à 0", "Tiempo de báscula a 0", "Tempo bilancia azzerato"));
   });
   server.on("/api/scale/tare", HTTP_POST, [] {
-    if (!scale::connected()) return sendOk(false, "Waage nicht verbunden");
+    if (!scale::connected()) return sendOk(false, TR("Waage nicht verbunden", "Scale not connected", "Balance non connectée", "Báscula no conectada", "Bilancia non collegata"));
     scale::tare();
-    sendOk(true, "Tariert");
+    sendOk(true, TR("Tariert", "Tared", "Tarée", "Tarada", "Tarata"));
   });
   // Kaffeemaschine: Einstellungen {"enabled", "shotSource", "cloudUser", "cloudPass"}
   server.on("/api/machine", HTTP_POST, [] {
     JsonDocument in;
-    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     machine::Config c = machine::config();
     c.enabled = in["enabled"] | c.enabled;
     c.shotSource = in["shotSource"] | c.shotSource;
     if (in["cloudUser"].is<const char*>()) {
       String u = in["cloudUser"].as<String>();
       u.trim();
-      if (u.length() >= sizeof(c.cloudUser)) return sendOk(false, "E-Mail zu lang");
+      if (u.length() >= sizeof(c.cloudUser)) return sendOk(false, TR("E-Mail zu lang", "Email too long", "E-mail trop long", "Correo demasiado largo", "E-mail troppo lunga"));
       strlcpy(c.cloudUser, u.c_str(), sizeof(c.cloudUser));
       if (u.isEmpty()) c.cloudPass[0] = '\0';  // Konto entfernen
     }
     if (in["cloudPass"].is<const char*>() && c.cloudUser[0]) {
       const char* p = in["cloudPass"];
-      if (strlen(p) >= sizeof(c.cloudPass)) return sendOk(false, "Passwort zu lang");
+      if (strlen(p) >= sizeof(c.cloudPass)) return sendOk(false, TR("Passwort zu lang", "Password too long", "Mot de passe trop long", "Contraseña demasiado larga", "Password troppo lunga"));
       strlcpy(c.cloudPass, p, sizeof(c.cloudPass));
     }
     machine::setConfig(c);
-    sendOk(true, !c.enabled ? "Maschine deaktiviert"
-                 : c.token[0] ? "Gespeichert – verbinde mit der Maschine …"
-                              : "Gespeichert – Token fehlt noch");
+    sendOk(true, !c.enabled ? TR("Maschine deaktiviert", "Machine disabled", "Machine désactivée", "Máquina desactivada", "Macchina disattivata")
+                 : c.token[0] ? TR("Gespeichert – verbinde mit der Maschine …", "Saved – connecting to the machine …", "Enregistré – connexion à la machine …", "Guardado – conectando con la máquina …", "Salvato – connessione alla macchina …")
+                              : TR("Gespeichert – Token fehlt noch", "Saved – token still missing", "Enregistré – jeton encore manquant", "Guardado – aún falta el token", "Salvato – manca ancora il token"));
   });
   server.on("/api/machine/search", HTTP_POST, [] {
-    if (!machine::config().enabled) return sendOk(false, "Maschine zuerst einschalten");
+    if (!machine::config().enabled) return sendOk(false, TR("Maschine zuerst einschalten", "Enable the machine first", "Activer d’abord la machine", "Activa primero la máquina", "Attiva prima la macchina"));
     machine::startSearch();
-    sendOk(true, "Suche läuft (ca. 5 s) …");
+    sendOk(true, TR("Suche läuft (ca. 5 s) …", "Searching (approx. 5 s) …", "Recherche (env. 5 s) …", "Buscando (aprox. 5 s) …", "Ricerca (circa 5 s) …"));
   });
   server.on("/api/machine/bind", HTTP_POST, [] {
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const char* addr = in["addr"] | "";
-    if (strlen(addr) < 11) return sendOk(false, "Ungültige Adresse");
+    if (strlen(addr) < 11) return sendOk(false, TR("Ungültige Adresse", "Invalid address", "Adresse invalide", "Dirección no válida", "Indirizzo non valido"));
     machine::bind(addr, in["name"] | "");
-    sendOk(true, "Maschine gekoppelt");
+    sendOk(true, TR("Maschine gekoppelt", "Machine paired", "Machine appairée", "Máquina emparejada", "Macchina associata"));
   });
   server.on("/api/machine/unbind", HTTP_POST, [] {
     machine::unbind();
-    sendOk(true, "Kopplung gelöst – erste passende Maschine wird verwendet");
+    sendOk(true, TR("Kopplung gelöst – erste passende Maschine wird verwendet", "Unpaired – the first matching machine will be used", "Dissociée – la première machine compatible sera utilisée", "Desvinculada – se usará la primera máquina compatible", "Scollegata – verrà usata la prima macchina compatibile"));
   });
   server.on("/api/machine/cloud-token", HTTP_POST, [] {
     const machine::Config c = machine::config();
-    if (!c.enabled) return sendOk(false, "Maschine zuerst einschalten");
-    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, "Zuerst E-Mail und Passwort eintragen und übernehmen");
+    if (!c.enabled) return sendOk(false, TR("Maschine zuerst einschalten", "Enable the machine first", "Activer d’abord la machine", "Activa primero la máquina", "Attiva prima la macchina"));
+    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, TR("Zuerst E-Mail und Passwort eintragen und übernehmen", "Enter and apply email and password first", "Saisir et valider d’abord e-mail et mot de passe", "Introduce y aplica primero correo y contraseña", "Inserisci e applica prima e-mail e password"));
     machine::fetchCloudToken();
-    sendOk(true, "Token wird aus der La-Marzocco-Cloud geholt …");
+    sendOk(true, TR("Token wird aus der La-Marzocco-Cloud geholt …", "Fetching token from the La Marzocco cloud …", "Récupération du jeton dans le cloud La Marzocco …", "Obteniendo token de la nube La Marzocco …", "Recupero token dal cloud La Marzocco …"));
   });
   // Rückspülen: Reinigungsprogramm über die Cloud starten (nicht per Bluetooth möglich)
   server.on("/api/machine/backflush", HTTP_POST, [] {
     const machine::Config c = machine::config();
-    if (!c.enabled) return sendOk(false, "Maschine zuerst einschalten");
-    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, "Rückspülen geht nur über die Cloud – zuerst das Konto eintragen");
+    if (!c.enabled) return sendOk(false, TR("Maschine zuerst einschalten", "Enable the machine first", "Activer d’abord la machine", "Activa primero la máquina", "Attiva prima la macchina"));
+    if (!c.cloudUser[0] || !c.cloudPass[0]) return sendOk(false, TR("Rückspülen geht nur über die Cloud – zuerst das Konto eintragen", "Backflush only works via the cloud – enter the account first", "Le rétrolavage passe par le cloud – saisir d’abord le compte", "El retrolavado solo funciona por la nube – introduce la cuenta", "Il controlavaggio funziona solo via cloud – inserisci l’account"));
     machine::startBackflush();
-    sendOk(true, "Rückspülen wird über die Cloud gestartet …");
+    sendOk(true, TR("Rückspülen wird über die Cloud gestartet …", "Starting backflush via the cloud …", "Lancement du rétrolavage via le cloud …", "Iniciando retrolavado por la nube …", "Avvio controlavaggio via cloud …"));
   });
   // Steuerung: {"on": bool} bzw. {"value": x} / {"level": n} / {"enabled", "minutes", "afterBrew"}
   server.on("/api/machine/power", HTTP_POST, [] {
-    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    if (!machine::connected()) return sendOk(false, TR("Maschine nicht verbunden", "Machine not connected", "Machine non connectée", "Máquina no conectada", "Macchina non collegata"));
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     machine::setPower(in["on"] | false);
-    sendOk(true, "Befehl gesendet");
+    sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   server.on("/api/machine/steam", HTTP_POST, [] {
-    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    if (!machine::connected()) return sendOk(false, TR("Maschine nicht verbunden", "Machine not connected", "Machine non connectée", "Máquina no conectada", "Macchina non collegata"));
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     machine::setSteam(in["on"] | false);
-    sendOk(true, "Befehl gesendet");
+    sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   server.on("/api/machine/coffee-temp", HTTP_POST, [] {
-    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    if (!machine::connected()) return sendOk(false, TR("Maschine nicht verbunden", "Machine not connected", "Machine non connectée", "Máquina no conectada", "Macchina non collegata"));
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const float v = in["value"] | 0.0f;
     if (v < machine::kCoffeeTempMin || v > machine::kCoffeeTempMax) return sendOk(false, "Temperatur 80–100 °C");
     machine::setCoffeeTemp(v);
-    sendOk(true, "Befehl gesendet");
+    sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   server.on("/api/machine/steam-level", HTTP_POST, [] {
-    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    if (!machine::connected()) return sendOk(false, TR("Maschine nicht verbunden", "Machine not connected", "Machine non connectée", "Máquina no conectada", "Macchina non collegata"));
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     const int level = in["level"] | 0;
     if (level < 1 || level > 3) return sendOk(false, "Dampfstufe 1–3");
     machine::setSteamLevel(level);
-    sendOk(true, "Befehl gesendet");
+    sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   server.on("/api/machine/standby", HTTP_POST, [] {
-    if (!machine::connected()) return sendOk(false, "Maschine nicht verbunden");
+    if (!machine::connected()) return sendOk(false, TR("Maschine nicht verbunden", "Machine not connected", "Machine non connectée", "Máquina no conectada", "Macchina non collegata"));
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
     machine::setStandby(in["enabled"] | false, in["minutes"] | 30, in["afterBrew"] | true);
-    sendOk(true, "Befehl gesendet");
+    sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   // Erkennungsquelle: Body {"mode": 0|1|2, "thresholdDb": x}
   server.on("/api/vibration", HTTP_POST, [] {
     JsonDocument in;
-    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     vibration::Config c = vibration::config();
     c.mode = static_cast<vibration::Mode>(in["mode"] | static_cast<int>(c.mode));
     c.thresholdDb = in["thresholdDb"] | c.thresholdDb;
@@ -676,16 +731,24 @@ void begin() {
   });
   server.on("/api/mic", HTTP_POST, [] {
     JsonDocument in;
-    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     app().cmdSetMicGain(in["gain"] | cfg::kMicGainDefault);
-    sendOk(true, "Mikrofon-Verstärkung gesetzt");
+    sendOk(true, TR("Mikrofon-Verstärkung gesetzt", "Microphone gain set", "Gain du micro réglé", "Ganancia del micrófono ajustada", "Guadagno microfono impostato"));
   });
   server.on("/api/display", HTTP_POST, [] {
     // Body {"offMin": 0 | 1 | 2 | 5 | 10 | 30}  (0 = nie dimmen)
     JsonDocument in;
-    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, "Ungültiges JSON");
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     ui::setScreenOffMin(in["offMin"] | ui::screenOffMin());
-    sendOk(true, ui::screenOffMin() ? "Energiesparen gespeichert" : "Display bleibt immer an");
+    sendOk(true, ui::screenOffMin() ? TR("Energiesparen gespeichert", "Power saving saved", "Économie d’énergie enregistrée", "Ahorro de energía guardado", "Risparmio energetico salvato") : TR("Display bleibt immer an", "Display stays on", "L’écran reste allumé", "La pantalla queda encendida", "Il display resta acceso"));
+  });
+
+  server.on("/api/lang", HTTP_POST, [] {
+    // Body {"lang": "de" | "en" | "fr" | "es" | "it"}
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+    i18n::setLang(i18n::fromCode(in["lang"] | "de"));
+    sendOk(true);
   });
 
   server.on("/api/diag", HTTP_GET, [] {
@@ -693,7 +756,7 @@ void begin() {
     app().diagnosticsText(text);
     server.send(200, "text/plain; charset=utf-8", text);
   });
-  server.on("/api/noise/clear", HTTP_POST, [] { app().cmdClearNoise(); sendOk(true, "Störgeräusche gelöscht"); });
+  server.on("/api/noise/clear", HTTP_POST, [] { app().cmdClearNoise(); sendOk(true, TR("Störgeräusche gelöscht", "Noises deleted", "Bruits supprimés", "Ruidos borrados", "Rumori eliminati")); });
   server.on("/api/teach/cancel", HTTP_POST, [] { app().cmdCancelTeach(); sendOk(); });
   server.on("/api/teach/finish", HTTP_POST, [] { app().cmdFinishTeach(); sendOk(); });
   server.on("/api/teach/save", HTTP_POST, [] {
@@ -703,18 +766,20 @@ void begin() {
     const bool add = strcmp(in["mode"] | "replace", "add") == 0;
     String note;
     const bool ok = app().cmdSaveTeach(add, &note);
-    sendOk(ok, ok ? note.c_str() : "Ergebnis fehlerhaft – nicht speicherbar");
+    sendOk(ok, ok ? note.c_str() : TR("Ergebnis fehlerhaft – nicht speicherbar", "Result faulty – cannot be saved", "Résultat erroné – impossible d’enregistrer", "Resultado erróneo – no se puede guardar", "Risultato errato – non salvabile"));
   });
   server.on("/api/timer/reset", HTTP_POST, [] { app().cmdResetTimer(); sendOk(); });
   server.on("/api/history/clear", HTTP_POST, [] { app().cmdClearHistory(); sendOk(); });
   server.on("/api/wifi", HTTP_POST, handleWifi);
+  server.on("/api/sd/shots", HTTP_GET, handleSdShots);
+  server.on("/api/sd/file", HTTP_GET, handleSdFile);
   server.on("/api/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 
   // Dateigröße wird vom Browser als Header mitgeschickt (für die Fortschrittsanzeige).
   static const char* headers[] = {"X-File-Size"};
   server.collectHeaders(headers, 1);
 
-  server.onNotFound([] { server.send(404, "text/plain", "Nicht gefunden"); });
+  server.onNotFound([] { server.send(404, "text/plain", TR("Nicht gefunden", "Not found", "Introuvable", "No encontrado", "Non trovato")); });
   server.begin();
 }
 

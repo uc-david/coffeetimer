@@ -14,6 +14,7 @@
  *    X-Request-Signature = b64(ECDSA-SHA256-DER("<id>.<nonce>.<ts>.<proof("<id>.<nonce>.<ts>")>"))
  */
 #include "lm_cloud.h"
+#include "i18n.h"
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
@@ -348,11 +349,11 @@ int call(WiFiClientSecure& tls, const char* method, const String& path, const St
 }
 
 String errorText(int code, const String& response, const char* what) {
-  if (code < 0) return String("Cloud nicht erreichbar (") + HTTPClient::errorToString(code) + ")";
-  if (code == 401) return "Cloud: E-Mail oder Passwort falsch";
+  if (code < 0) return String(TR("Cloud nicht erreichbar (", "Cloud not reachable (", "Cloud injoignable (", "Nube no accesible (", "Cloud non raggiungibile (")) + HTTPClient::errorToString(code) + ")";
+  if (code == 401) return TR("Cloud: E-Mail oder Passwort falsch (Google-/Apple-Anmeldung geht nicht, nur E-Mail + Passwort)", "Cloud: wrong email or password (Google/Apple sign-in does not work, only email + password)", "Cloud : e-mail ou mot de passe incorrect (connexion Google/Apple impossible, uniquement e-mail + mot de passe)", "Nube: correo o contraseña incorrectos (Google/Apple no funciona, solo correo + contraseña)", "Cloud: e-mail o password errati (l’accesso Google/Apple non funziona, solo e-mail + password)");
   if (code == 403 && response.indexOf("USER_MUST_ACCEPT_POLICY") >= 0)
-    return "Cloud: in der La-Marzocco-App zuerst die neue Datenschutzerklärung bestätigen";
-  return String("Cloud: ") + what + " fehlgeschlagen (HTTP " + code + ")";
+    return TR("Cloud: in der La-Marzocco-App zuerst die neue Datenschutzerklärung bestätigen", "Cloud: first accept the new privacy policy in the La Marzocco app", "Cloud : accepter d’abord la nouvelle politique de confidentialité dans l’app La Marzocco", "Nube: acepta primero la nueva política de privacidad en la app La Marzocco", "Cloud: accetta prima la nuova informativa privacy nell’app La Marzocco");
+  return String(TR("Cloud: ", "Cloud: ", "Cloud : ", "Nube: ", "Cloud: ")) + what + TR(" fehlgeschlagen (HTTP ", " failed (HTTP ", " a échoué (HTTP ", " falló (HTTP ", " non riuscito (HTTP ") + code + ")";
 }
 
 /// mbedtls (TLS) holt seinen Speicher bevorzugt aus dem PSRAM – der interne RAM ist mit
@@ -381,15 +382,15 @@ namespace {
 /// Prüft Zugangsdaten, WLAN und Uhrzeit vor einer Cloud-Anfrage.
 bool ready(const char* user, const char* password, const char* what, String& message) {
   if (!user || !user[0] || !password || !password[0]) {
-    message = "La-Marzocco-Konto (E-Mail/Passwort) fehlt";
+    message = TR("La-Marzocco-Konto (E-Mail/Passwort) fehlt", "La Marzocco account (email/password) missing", "Compte La Marzocco (e-mail/mot de passe) manquant", "Falta la cuenta La Marzocco (correo/contraseña)", "Account La Marzocco (e-mail/password) mancante");
     return false;
   }
   if (!WiFi.isConnected()) {
-    message = String(what) + ": kein WLAN";
+    message = String(what) + TR(": kein WLAN", ": no Wi-Fi", " : pas de Wi-Fi", ": sin Wi-Fi", ": nessun Wi-Fi");
     return false;
   }
   if (time(nullptr) < kValidEpoch) {
-    message = String(what) + ": Uhrzeit noch nicht gestellt";
+    message = String(what) + TR(": Uhrzeit noch nicht gestellt", ": clock not set yet", " : heure pas encore réglée", ": hora aún no ajustada", ": ora non ancora impostata");
     return false;
   }
   if (psramFound()) mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
@@ -403,7 +404,7 @@ Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* pas
   const String signinBody = jsonString("username", user, "password", password);
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (!key.load(attempt > 0)) {
-      message = "Cloud: Schlüssel fehlerhaft";
+      message = TR("Cloud: Schlüssel fehlerhaft", "Cloud: key invalid", "Cloud : clé invalide", "Nube: clave no válida", "Cloud: chiave non valida");
       return Result::Error;
     }
     const bool justRegistered = !key.registered;
@@ -420,7 +421,7 @@ Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* pas
                             },
                             response);
       if (code < 200 || code >= 300) {
-        message = errorText(code, response, "Registrierung");
+        message = errorText(code, response, TR("Registrierung", "Registration", "Enregistrement", "Registro", "Registrazione"));
         Serial.printf("[lmcloud] /auth/init: %d %s\n", code, response.c_str());
         return Result::Error;
       }
@@ -433,7 +434,7 @@ Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* pas
       JsonDocument doc;
       if (!deserializeJson(doc, response)) accessToken = doc["accessToken"] | "";
       if (accessToken.isEmpty()) {
-        message = "Cloud: Anmeldung ohne Zugangs-Token";
+        message = TR("Cloud: Anmeldung ohne Zugangs-Token", "Cloud: login without access token", "Cloud : connexion sans jeton d’accès", "Nube: acceso sin token", "Cloud: accesso senza token");
         return Result::Error;
       }
       return Result::Ok;
@@ -456,10 +457,10 @@ Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* pas
         response.indexOf("USER_MUST_ACCEPT_POLICY") < 0) {
       continue;
     }
-    message = errorText(code, response, "Anmeldung");
+    message = errorText(code, response, TR("Anmeldung", "Login", "Connexion", "Acceso", "Accesso"));
     return code == 401 ? Result::BadLogin : Result::Error;
   }
-  message = "Cloud: Anmeldung fehlgeschlagen";
+  message = TR("Cloud: Anmeldung fehlgeschlagen", "Cloud: login failed", "Cloud : échec de la connexion", "Nube: error de acceso", "Cloud: accesso non riuscito");
   return Result::Error;
 }
 
@@ -467,7 +468,7 @@ Result signIn(WiFiClientSecure& tls, Key& key, const char* user, const char* pas
 struct Thing {
   String serial;
   String bleToken;
-  String info;  ///< ", Maschine online" usw.
+  String info;  ///< TR(", Maschine online", ", machine online", ", machine en ligne", ", máquina en línea", ", macchina online") usw.
   bool online = false;
 };
 
@@ -486,7 +487,7 @@ Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, con
                         },
                         response);
   if (code < 200 || code >= 300) {
-    message = errorText(code, response, "Geräteliste");
+    message = errorText(code, response, TR("Geräteliste", "Device list", "Liste des appareils", "Lista de dispositivos", "Elenco dispositivi"));
     return Result::Error;
   }
   JsonDocument filter;
@@ -496,7 +497,7 @@ Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, con
   filter[0]["offlineMode"] = true;
   JsonDocument doc;
   if (deserializeJson(doc, response, DeserializationOption::Filter(filter)) || !doc.is<JsonArray>()) {
-    message = "Cloud: Geräteliste unlesbar";
+    message = TR("Cloud: Geräteliste unlesbar", "Cloud: device list unreadable", "Cloud : liste des appareils illisible", "Nube: lista de dispositivos ilegible", "Cloud: elenco dispositivi illeggibile");
     return Result::Error;
   }
 
@@ -513,8 +514,8 @@ Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, con
     th.bleToken = t["bleAuthToken"] | "";
     th.online = t["connected"] | false;
     // Ist die Maschine nicht mit der Cloud verbunden, kann ihr Token dort veraltet sein.
-    th.info = String(t["offlineMode"] | false ? ", Offline-Modus" : "") +
-              (th.online ? ", Maschine online" : ", Maschine NICHT online");
+    th.info = String(t["offlineMode"] | false ? TR(", Offline-Modus", ", offline mode", ", mode hors ligne", ", modo sin conexión", ", modalità offline") : "") +
+              (th.online ? TR(", Maschine online", ", machine online", ", machine en ligne", ", máquina en línea", ", macchina online") : TR(", Maschine NICHT online", ", machine NOT online", ", machine PAS en ligne", ", máquina NO en línea", ", macchina NON online"));
     if (all.length()) all += ", ";
     all += th.serial;
     if (needToken && th.bleToken.isEmpty()) continue;
@@ -530,10 +531,10 @@ Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, con
     return Result::Ok;
   }
   if (candidates == 0) {
-    message = all.length() && needToken ? "Cloud: kein Bluetooth-Token im Konto (" + all + ")"
-                                        : String("Cloud: keine Maschine im Konto");
+    message = all.length() && needToken ? TR("Cloud: kein Bluetooth-Token im Konto (", "Cloud: no Bluetooth token in the account (", "Cloud : aucun jeton Bluetooth dans le compte (", "Nube: no hay token Bluetooth en la cuenta (", "Cloud: nessun token Bluetooth nell’account (") + all + ")"
+                                        : String(TR("Cloud: keine Maschine im Konto", "Cloud: no machine in the account", "Cloud : aucune machine dans le compte", "Nube: ninguna máquina en la cuenta", "Cloud: nessuna macchina nell’account"));
   } else {
-    message = "Cloud: Maschine " + serial + " nicht im Konto (" + all + ")";
+    message = TR("Cloud: Maschine ", "Cloud: machine ", "Cloud : machine ", "Nube: máquina ", "Cloud: macchina ") + serial + TR(" nicht im Konto (", " not in the account (", " absente du compte (", " no está en la cuenta (", " non è nell’account (") + all + ")";
   }
   return Result::Error;
 }
@@ -542,7 +543,7 @@ Result findThing(WiFiClientSecure& tls, Key& key, const String& accessToken, con
 
 Result fetchBleToken(const char* user, const char* password, const char* bleName, String& token, String& message) {
   token = "";
-  if (!ready(user, password, "Token aus der Cloud", message)) return Result::Error;
+  if (!ready(user, password, TR("Token aus der Cloud", "Cloud token", "Jeton du cloud", "Token de la nube", "Token dal cloud"), message)) return Result::Error;
   WiFiClientSecure tls;
   tls.setCACert(kRootCa);
   tls.setHandshakeTimeout(15);
@@ -554,12 +555,12 @@ Result fetchBleToken(const char* user, const char* password, const char* bleName
   r = findThing(tls, key, accessToken, bleName, true, th, message);
   if (r != Result::Ok) return r;
   token = th.bleToken;
-  message = "Token aus der Cloud geholt (" + th.serial + th.info + ")";
+  message = TR("Token aus der Cloud geholt (", "Token fetched from the cloud (", "Jeton récupéré dans le cloud (", "Token obtenido de la nube (", "Token recuperato dal cloud (") + th.serial + th.info + ")";
   return Result::Ok;
 }
 
 Result startBackflush(const char* user, const char* password, const char* bleName, String& message) {
-  if (!ready(user, password, "Rückspülen", message)) return Result::Error;
+  if (!ready(user, password, TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio"), message)) return Result::Error;
   WiFiClientSecure tls;
   tls.setCACert(kRootCa);
   tls.setHandshakeTimeout(15);
@@ -571,7 +572,7 @@ Result startBackflush(const char* user, const char* password, const char* bleNam
   r = findThing(tls, key, accessToken, bleName, false, th, message);
   if (r != Result::Ok) return r;
   if (!th.online) {
-    message = "Rückspülen: Maschine " + th.serial + " ist nicht mit der Cloud verbunden (WLAN der Maschine?)";
+    message = TR("Rückspülen: Maschine ", "Backflush: machine ", "Rétrolavage : machine ", "Retrolavado: máquina ", "Controlavaggio: macchina ") + th.serial + TR(" ist nicht mit der Cloud verbunden (WLAN der Maschine?)", " is not connected to the cloud (machine Wi-Fi?)", " n’est pas connectée au cloud (Wi-Fi de la machine ?)", " no está conectada a la nube (¿Wi-Fi de la máquina?)", " non è collegata al cloud (Wi-Fi della macchina?)");
     return Result::Error;
   }
   // POST /things/{Seriennummer}/command/CoffeeMachineBackFlushStartCleaning {"enabled": true}
@@ -586,10 +587,10 @@ Result startBackflush(const char* user, const char* password, const char* bleNam
                         response);
   Serial.printf("[lmcloud] Rückspülen: HTTP %d %.200s\n", code, response.c_str());
   if (code < 200 || code >= 300) {
-    message = errorText(code, response, "Rückspülen");
+    message = errorText(code, response, TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio"));
     return Result::Error;
   }
-  message = "Rückspülen bereit – Blindsieb mit Reiniger einsetzen und Hebel betätigen";
+  message = TR("Rückspülen bereit – Blindsieb mit Reiniger einsetzen und Hebel betätigen", "Backflush ready – insert blind basket with cleaner and operate the lever", "Rétrolavage prêt – insérer le filtre aveugle avec nettoyant et actionner le levier", "Retrolavado listo – coloca el filtro ciego con limpiador y acciona la palanca", "Controlavaggio pronto – inserisci il filtro cieco con detergente e aziona la leva");
   return Result::Ok;
 }
 

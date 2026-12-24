@@ -9,6 +9,9 @@
  *    Kommentarzeilen und die Brühkurve (Zeit, Gewicht, Durchfluss)
  *  - /coffeetimer/bezuege.csv: eine Zeile je Bezug (zum Auswerten in einer Tabelle)
  *
+ * Gespeicherte Bezüge lassen sich wieder lesen (Liste, Kurve) – für die
+ * Ansicht am Display und auf der Webseite.
+ *
  * Die Karte wird beim Start und vor jedem Speichern geprüft, darf also
  * zwischendurch gewechselt werden. Ohne Karte passiert nichts.
  * Am CoreS3 (SD am Display-SPI) ist das Speichern nicht eingebaut.
@@ -16,6 +19,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <FS.h>
 
 #include "app.h"
 
@@ -56,5 +60,38 @@ const char* lastFile();
  * @return false ohne Karte oder bei Schreibfehler
  */
 bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t n);
+
+/// Ein gespeicherter Bezug (Zeile aus bezuege.csv). Unbekannte Zahlen: NAN.
+struct Entry {
+  char stamp[20] = {};          ///< "JJJJ-MM-TT hh:mm:ss" ("" = ohne Uhrzeit)
+  float durationS = NAN;
+  float doseG = NAN;
+  float yieldG = NAN;
+  float ratio = NAN;
+  float coffeeTemp = NAN;
+  char profile[ProfileSlot::kNameLen] = {};
+  char machine[24] = {};
+  bool fromMachine = false;
+  char curve[64] = {};          ///< Kurvendatei relativ zu /coffeetimer ("kurven/…csv")
+};
+
+/// Anzahl der gespeicherten Bezüge (0 ohne Karte).
+size_t count();
+/**
+ * Liest gespeicherte Bezüge, der neueste zuerst.
+ * @param first Index ab dem neuesten (0 = neuester)
+ * @return Anzahl gelesener Einträge
+ */
+size_t list(size_t first, Entry* out, size_t max);
+/**
+ * Liest eine Brühkurve (Name relativ zu /coffeetimer, wie Entry::curve).
+ * Längere Kurven werden ausgedünnt. @return Anzahl Punkte (0 = nicht lesbar)
+ */
+size_t readCurve(const char* name, Point* pts, size_t max);
+/**
+ * Öffnet eine Datei unter /coffeetimer zum Lesen: "bezuege.csv" oder
+ * "kurven/….csv" (andere Pfade werden abgelehnt). Ungültig, wenn nicht möglich.
+ */
+fs::File openFile(const char* name);
 
 }  // namespace shotlog

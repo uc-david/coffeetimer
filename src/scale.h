@@ -109,6 +109,17 @@ const char* model();
 void tare();
 /// Tariert und zieht das Siebträgergewicht ab (Anzeige startet negativ).
 void tareForDose();
+/// Tariert mit aufgelegtem leerem Siebträger auf 0 und startet die Dosier-Anzeige
+/// (danach steht dort direkt das Kaffeemehl).
+void tareWithPortafilter();
+/// Siebträger liegt (laut gespeichertem Gewicht ±tol) auf der Waage, ohne Dosier-Tara.
+bool portafilterOnScale(float tolG = 5.0f);
+/**
+ * Gewicht des gerade aufgelegten leeren Siebträgers dauerhaft übernehmen
+ * (wenn portafilterOnScale(tolG) gilt und das Gewicht ruhig ist). Vor der Tara aufrufen.
+ * @return übernommenes Gewicht in g oder NAN
+ */
+float storePortafilterOnScale(float tolG);
 /// Beendet die Dosier-Tara ohne zu tarieren.
 void clearDoseOffset();
 /// true, solange die Dosier-Tara aktiv ist.

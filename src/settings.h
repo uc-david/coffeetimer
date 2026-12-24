@@ -39,7 +39,7 @@ struct PumpProfile {
   float quality = 0.0f;                 ///< Qualitätswert der (letzten) Aufnahme 0..100
   /// Mikrofon-Verstärkung beim Teach. Wird sie später geändert, gleicht die
   /// Erkennung die Pegel rechnerisch aus.
-  float micGain = cfg::kMicGainDefault;
+  float micGain = cfg::kMicGainReference;
 
   /// true = Standardprofil ohne Teach (nur Pegel + Gleichmäßigkeit).
   bool isDefault() const { return valid && recordings == 0; }
@@ -54,7 +54,7 @@ struct NoiseProfile {
   struct Entry {
     float bgRmsDb = -90.0f;               ///< Hintergrundpegel bei der Aufnahme
     float levelDb = -90.0f;               ///< typischer (leiser) Pegel des Geräuschs
-    float micGain = cfg::kMicGainDefault; ///< Mikrofon-Verstärkung bei der Aufnahme
+    float micGain = cfg::kMicGainReference; ///< Mikrofon-Verstärkung bei der Aufnahme
   };
   uint8_t count = 0;
   Entry entries[cfg::kMaxNoises];
