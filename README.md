@@ -238,8 +238,11 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
 - **Tara-Prüfung:** Nach jeder Tara wird geprüft (sobald das Gewicht ruhig ist), ob die Waage sie ausgeführt
   hat, und der Befehl bis zu 5× wiederholt. Hilft das nicht, zieht der Coffee Timer das Gewicht rechnerisch ab
   („Waage hat nicht tariert – Gewicht wird abgezogen“). War die Waage aus und zeigt danach einen anderen
-  Nullpunkt, wird die Dosier-Tara beendet. Eine Tara direkt an der Waage bekommt der Coffee Timer nicht mit –
-  beim nächsten Mühlenstart wird es wieder richtig. Der Diagnosebericht zeigt die letzten 8 Taras.
+  Nullpunkt, wird die Dosier-Tara beendet. Eine Tara direkt an der Waage bekommt der Coffee Timer nicht sofort
+  mit (die Waage meldet sie nicht). Wurde dort mit aufgelegtem Siebträger tariert, steht nach dem Abnehmen kurz
+  etwa −2 × Siebträger; sobald das Gewicht ruhig ist, wird der Siebträger nicht mehr doppelt abgezogen
+  („Tara an der Waage erkannt“, Anzeige dann −Siebträger). Sonst wird es spätestens beim nächsten Mühlenstart
+  wieder richtig. Besser am Coffee Timer tarieren. Der Diagnosebericht zeigt die letzten 8 Taras.
 - **Historie:** Endgewicht je Bezug (inkl. 4 s Nachtropfen), Dosis und Verhältnis.
 
 Die Waagen selbst zeigen das Rohgewicht – den Siebträger zieht der Coffee Timer rechnerisch ab, da die Waagen
