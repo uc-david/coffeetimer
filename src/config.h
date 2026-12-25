@@ -176,6 +176,8 @@ constexpr uint32_t kDoseValidMs = 15 * 60 * 1000;
 /// Startet die Mühle so kurz nach ihrem letzten Stopp wieder, ist es derselbe
 /// Mahlvorgang (Erkennung flackert) – keine neue Tara.
 constexpr uint32_t kGrinderSessionMs = 10000;
+/// Mühlenstart so kurz vor einem Bezugsstart ist eine Fehlerkennung (Pumpenstart) – Dosis bleibt
+constexpr uint32_t kGrinderBeforeShotMs = 5000;
 
 /// KI-Erkennung: Mindest-Wahrscheinlichkeit der erkannten Klasse für den Start
 /// und – solange sie schon gilt – zum Halten (Hysterese).

@@ -285,6 +285,9 @@ class App {
   bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis
   uint32_t doseAtMs_ = 0;       ///< Zeitpunkt der Dosis
+  float prevDoseG_ = NAN;       ///< Dosis vor dem letzten Mühlenstart (falls der eine Fehlerkennung war)
+  uint32_t prevDoseAtMs_ = 0;
+  uint32_t grinderTareMs_ = 0;  ///< letzter Mühlenstart, der die Dosis verworfen hat (0 = keiner)
   uint32_t doseTareMs_ = 0;     ///< Zeitpunkt der letzten Dosier-Tara
   uint32_t grinderStarts_ = 0;  ///< Diagnose: erkannte Mühlenläufe
 

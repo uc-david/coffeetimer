@@ -222,6 +222,15 @@ void App::handleFrame(AudioFrame& f) {
       if (timer_.running()) break;  // z. B. Rückspülen nach einem Bezug ohne Stopp-Meldung
       timer_.start(startMs);
       weightUntilMs_ = 0;
+      // "Mühle" kurz vor dem Bezugsstart war der Pumpenstart (Geräusch wie die Mühle):
+      // zwischen Mahlen und Bezug liegt immer mehr Zeit -> Dosis von vorher behalten
+      if (grinderTareMs_ && f.timestampMs - grinderTareMs_ < cfg::kGrinderBeforeShotMs && isnan(doseG_) &&
+          !isnan(prevDoseG_)) {
+        doseG_ = prevDoseG_;
+        doseAtMs_ = prevDoseAtMs_;
+        Serial.printf("[detect] Mühle kurz vor dem Bezug ignoriert – Dosis %.1f g bleibt\n", doseG_);
+      }
+      grinderTareMs_ = 0;
       // Waage: Dosier-Tara beenden, tarieren und ggf. ihren Timer mitstarten
       scale::clearDoseOffset();
       const scale::Config sc = scale::config();
@@ -298,6 +307,9 @@ void App::handleGrinder(const AudioFrame& f) {
       // (mit gefülltem Siebträger darauf steht dann die Dosis)
       if (scale::pfTarePending() || scale::portafilterOnScale(5.0f)) scale::tareWithPortafilter();
       else scale::tareForDose();
+      prevDoseG_ = doseG_;
+      prevDoseAtMs_ = doseAtMs_;
+      grinderTareMs_ = f.timestampMs ? f.timestampMs : 1;
       doseG_ = NAN;
       doseTareMs_ = f.timestampMs;
     }
