@@ -36,9 +36,8 @@ constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
 
 enum class State : uint8_t { Idle, Ok, BadKey, Blocked, Network, Server, NoMemory };
 
-std::mutex mtx;  ///< schützt cfg und coffee
+std::mutex mtx;  ///< schützt cfg_ und alles unten entsprechend Markierte
 brewdb::Config cfg_;
-String coffee;   ///< auf brewdb eingestellter Kaffee (aus der letzten Antwort)
 
 std::atomic<State> state{State::Idle};
 std::atomic<int> httpCode{0};
@@ -51,6 +50,22 @@ std::atomic<uint32_t> generation{0};
 std::atomic<uint32_t> retryMs{0};    ///< Pause bis zum nächsten Versuch, 0 = sofort
 std::atomic<uint32_t> lastTryMs{0};
 uint32_t nextNo = 1;                 ///< nur im loop-Task
+/// Auftrag vom Display oder der Webseite: ein GET (body leer) oder POST /setup.
+struct Job {
+  enum class Kind : uint8_t { None, List, Change } kind = Kind::None;
+  brewdb::ListKind list = brewdb::ListKind::Recipes;
+  String path, body;
+};
+Job job;                             ///< geschützt durch mtx
+brewdb::Setup setup_;                ///< geschützt durch mtx
+brewdb::ChoiceList list_;            ///< geschützt durch mtx
+String jobResult;                    ///< geschützt durch mtx
+uint32_t jobSeq = 0;                 ///< geschützt durch mtx
+std::atomic<bool> jobWaiting{false}, jobBusy{false};
+std::atomic<uint32_t> setupMs{0};      ///< letztes Lesen der Einstellung
+std::atomic<bool> setupWanted{false};  ///< Einstellung vom Server lesen
+std::atomic<uint8_t> slot{1};          ///< aktives Erkennungsprofil (ab 1)
+String slotName;                       ///< geschützt durch mtx
 brewdb::Import imp;                  ///< Hochladen von der SD-Karte, nur im loop-Task
 
 /// Dateinamen sind laufende Nummern, damit die Reihenfolge erhalten bleibt.
@@ -117,6 +132,102 @@ State judge(int code, const JsonDocument& a) {
   return State::Server;
 }
 
+String urlEncode(const String& s) {
+  String out;
+  char hex[4];
+  for (size_t i = 0; i < s.length(); ++i) {
+    const uint8_t ch = s[i];
+    if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.') {
+      out += static_cast<char>(ch);
+    } else {
+      snprintf(hex, sizeof(hex), "%%%02X", ch);
+      out += hex;
+    }
+  }
+  return out;
+}
+
+/// Antwort von /setup übernehmen. Gilt nur, wenn das Profil nicht inzwischen gewechselt wurde.
+void takeSetup(const JsonDocument& a, uint8_t forSlot) {
+  if (forSlot != slot) return;
+  setupMs = millis();
+  brewdb::Setup s;
+  s.known = true;
+  s.coffee = a["coffee"] | "";
+  s.roaster = a["roaster"] | "";
+  s.grinder = a["grinder"] | "";
+  s.grind = a["grind"] | "";
+  const JsonObjectConst r = a["recipe"];
+  s.recipe = r["title"] | "";
+  if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
+  s.doseG = r["dose"] | NAN;
+  s.yieldG = r["yield"] | NAN;
+  s.timeS = r["time"] | NAN;
+  for (JsonObjectConst o : a["slots"].as<JsonArrayConst>()) {
+    const int n = o["slot"] | 0;
+    if (n >= 1 && n <= static_cast<int>(cfg::kProfileSlots)) s.slotCoffee[n - 1] = o["coffee"] | "";
+  }
+  std::lock_guard<std::mutex> lock(mtx);
+  setup_ = s;
+}
+
+/// Auftrag vom Display oder der Webseite ausführen und die Meldung dazu ablegen.
+void runJob(const char* key, uint32_t gen) {
+  Job j;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    j = job;
+    job = Job{};
+    jobBusy = true;
+    jobWaiting = false;
+  }
+  const uint8_t forSlot = slot;
+  JsonDocument a;
+  const int code = request(key, j.path.c_str(), j.body.length() ? &j.body : nullptr, a);
+  const bool ok = code == 200 && (a["ok"] | false) && gen == generation;
+  String msg;
+  std::vector<brewdb::Choice> items;
+  if (!ok) {
+    if (code <= 0) msg = TR("brewdb.coffee nicht erreichbar", "brewdb.coffee not reachable", "brewdb.coffee injoignable", "brewdb.coffee no accesible", "brewdb.coffee non raggiungibile");
+    else if (code == 401) msg = TR("Schlüssel ungültig oder widerrufen", "Key invalid or revoked", "Clé invalide ou révoquée", "Clave no válida o revocada", "Chiave non valida o revocata");
+    else if (code == 404) msg = TR("Auf brewdb nicht mehr vorhanden", "No longer available on brewdb", "N’existe plus sur brewdb", "Ya no existe en brewdb", "Non più presente su brewdb");
+    else if (code == 429) msg = TR("Zu viele Anfragen, bitte später noch einmal", "Too many requests, please try later", "Trop de requêtes, réessaie plus tard", "Demasiadas solicitudes, inténtalo más tarde", "Troppe richieste, riprova più tardi");
+    else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
+  } else if (j.kind == Job::Kind::Change) {
+    takeSetup(a, forSlot);
+    msg = TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato");
+  } else {
+    for (JsonObjectConst o : a["items"].as<JsonArrayConst>()) {
+      brewdb::Choice ch;
+      ch.id = o["id"] | 0u;
+      const String cof = o["coffee"] | "", roaster = o["roaster"] | "";
+      if (j.list == brewdb::ListKind::Coffees) {
+        ch.title = o["name"] | "";
+        ch.sub = roaster;
+      } else {
+        ch.title = o["title"] | "";
+        ch.sub = cof + "  ·  " + roaster;
+        if (ch.title.isEmpty()) ch.title = cof;
+        ch.doseG = o["dose"] | NAN;
+        ch.yieldG = o["yield"] | NAN;
+        ch.timeS = o["time"] | NAN;
+      }
+      items.push_back(ch);
+    }
+  }
+  std::lock_guard<std::mutex> lock(mtx);
+  if (j.kind == Job::Kind::List) {
+    list_.items.swap(items);
+    list_.loading = false;
+    ++list_.seq;
+  }
+  if (msg.length()) {
+    jobResult = msg;
+    ++jobSeq;
+  }
+  jobBusy = false;
+}
+
 void work() {
   brewdb::Config c;
   uint32_t gen;
@@ -132,22 +243,33 @@ void work() {
     const uint32_t r = retryMs;
     retryMs = s == State::BadKey || s == State::Blocked ? kRetryMaxMs : r ? std::min(r * 2, kRetryMaxMs) : kRetryMinMs;
   };
-  const auto good = [&](const JsonDocument& a) {
+  const auto good = [&] {
     if (gen != generation) return;
     retryMs = 0;
     state = State::Ok;
-    std::lock_guard<std::mutex> lock(mtx);
-    coffee = a["coffee"] | "";
   };
 
-  if (testWanted.exchange(false)) {
+  if (jobWaiting) runJob(c.key, gen);
+
+  if (testWanted.exchange(false) || setupWanted) {
+    setupWanted = false;
+    const uint8_t forSlot = slot;
+    String path = "/setup?slot=" + String(forSlot) + "&name=";
+    {
+      std::lock_guard<std::mutex> lock(mtx);
+      path += urlEncode(slotName);
+    }
     JsonDocument a;
-    const int code = request(c.key, "/me", nullptr, a);
-    if (code != 200 || !(a["ok"] | false)) return fail(judge(code, a), code);
-    good(a);
+    const int code = request(c.key, path.c_str(), nullptr, a);
+    if (code != 200 || !(a["ok"] | false)) {
+      setupWanted = true;  // nach der Pause noch einmal
+      return fail(judge(code, a), code);
+    }
+    good();
+    if (gen == generation) takeSetup(a, forSlot);
   }
   uint32_t oldest, newest;
-  while (gen == generation && net::connected() && scan(oldest, newest)) {
+  while (gen == generation && !jobWaiting && net::connected() && scan(oldest, newest)) {
     const String path = pathOf(oldest);
     File f = LittleFS.open(path, "r");
     const String body = f ? f.readString() : String();
@@ -163,7 +285,7 @@ void work() {
     if (ok) {
       ++sentCount;
       if (code == 201) {
-        good(a);
+        good();
       } else if (gen == generation) {  // war schon da: Verbindung steht trotzdem
         retryMs = 0;
         state = State::Ok;
@@ -180,6 +302,7 @@ bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, 
              const shotlog::Point* pts, size_t n) {
   JsonDocument doc;
   doc["id"] = id;
+  doc["slot"] = slot.load();  // Kaffee und Mahlgrad dieses Erkennungsprofils
   if (ended) doc["ended"] = ended;
   doc["duration_ms"] = durationMs;
   if (!isnan(dose)) doc["dose_g"] = round1(dose);
@@ -277,6 +400,47 @@ void task(void*) {
 
 }  // namespace
 
+namespace {
+
+/// Auftrag verwerfen, damit niemand ewig auf ihn wartet.
+void dropJob() {
+  std::lock_guard<std::mutex> lock(mtx);
+  if (!jobWaiting) return;
+  job = Job{};
+  jobWaiting = false;
+  list_.loading = false;
+  jobResult = TR("Zu wenig Speicher", "Not enough memory", "Mémoire insuffisante", "Memoria insuficiente", "Memoria insufficiente");
+  ++jobSeq;
+}
+
+/// Auftrag anlegen; loop() startet ihn.
+bool startJob(const Job& j) {
+  if (!net::connected()) return false;
+  std::lock_guard<std::mutex> lock(mtx);
+  if (!cfg_.enabled || !cfg_.key[0] || jobWaiting || jobBusy) return false;
+  job = j;
+  if (j.kind == Job::Kind::List) {
+    list_.kind = j.list;
+    list_.items.clear();
+    list_.loading = true;
+    ++list_.seq;
+  }
+  jobWaiting = true;
+  return true;
+}
+
+/// Änderung für das aktive Erkennungsprofil.
+bool change(JsonDocument& doc) {
+  Job j;
+  j.kind = Job::Kind::Change;
+  j.path = "/setup";
+  doc["slot"] = slot.load();
+  serializeJson(doc, j.body);
+  return startJob(j);
+}
+
+}  // namespace
+
 namespace brewdb {
 
 void begin() {
@@ -290,6 +454,7 @@ void begin() {
     imp.running = imp.total > 0;
     p.end();
   }
+  setupWanted = true;
   LittleFS.mkdir(kDir);
   uint32_t oldest, newest;
   waiting = scan(oldest, newest);
@@ -298,15 +463,30 @@ void begin() {
 }
 
 void loop() {
-  if (running || (!waiting && !testWanted && !imp.running)) return;
+  // Erkennungsprofil gewechselt oder umbenannt: dessen Einstellung holen
+  static uint32_t lastSlotMs = 0;
+  if (!lastSlotMs || millis() - lastSlotMs >= 500) {
+    lastSlotMs = millis();
+    static StatusSnapshot snap;
+    app().snapshot(snap);
+    std::lock_guard<std::mutex> lock(mtx);
+    if (snap.activeSlot + 1 != slot || slotName != snap.profileName) {
+      if (snap.activeSlot + 1 != slot) setup_.known = false;
+      slot = snap.activeSlot + 1;
+      slotName = snap.profileName;
+      setupWanted = true;
+      retryMs = 0;
+    }
+  }
+  if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running)) return;
   {
     std::lock_guard<std::mutex> lock(mtx);
     if (!cfg_.enabled || !cfg_.key[0]) return;
   }
-  if (!testWanted && retryMs && millis() - lastTryMs < retryMs) return;
+  if (!testWanted && !jobWaiting && retryMs && millis() - lastTryMs < retryMs) return;
   // Die Zertifikatsprüfung braucht die Uhrzeit. Neben der La-Marzocco-Cloud wird es eng im Speicher.
   if (!net::connected() || time(nullptr) < cfg::kValidEpoch || machine::fetchingCloudToken() || machine::startingBackflush()) return;
-  if (!waiting && !testWanted) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
+  if (!waiting && !testWanted && !setupWanted && !jobWaiting) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
     static StatusSnapshot snap;
     app().snapshot(snap);
     if (!snap.timerRunning) importNext();
@@ -316,6 +496,7 @@ void loop() {
   if (xTaskCreatePinnedToCore(task, "brewdb", kStack, nullptr, 1, nullptr, 0) != pdPASS) {
     running = false;
     testWanted = false;
+    dropJob();
     state = State::NoMemory;
     retryMs = kRetryMinMs;
     lastTryMs = millis();
@@ -331,9 +512,10 @@ void setConfig(const Config& c) {
   {
     std::lock_guard<std::mutex> lock(mtx);
     cfg_ = c;
-    coffee = "";
+    setup_ = Setup{};
     ++generation;
   }
+  setupWanted = true;
   state = State::Idle;
   retryMs = 0;
   Preferences p;
@@ -386,6 +568,72 @@ void stopImport() {
 
 Import importStatus() { return imp; }
 
+Setup setup() {
+  std::lock_guard<std::mutex> lock(mtx);
+  return setup_;
+}
+
+void refresh() {
+  if (state == State::Ok && millis() - setupMs > 60000) {
+    setupMs = millis();
+    setupWanted = true;
+  }
+}
+
+ChoiceList choices() {
+  std::lock_guard<std::mutex> lock(mtx);
+  return list_;
+}
+
+void choicesState(ListKind& kind, bool& loading, uint32_t& seq) {
+  std::lock_guard<std::mutex> lock(mtx);
+  kind = list_.kind;
+  loading = list_.loading;
+  seq = list_.seq;
+}
+
+bool loadRecipes() {
+  Job j;
+  j.kind = Job::Kind::List;
+  j.list = ListKind::Recipes;
+  j.path = "/recipes";
+  return startJob(j);
+}
+
+bool searchCoffees(const String& text) {
+  Job j;
+  j.kind = Job::Kind::List;
+  j.list = ListKind::Coffees;
+  j.path = "/coffees?q=" + urlEncode(text);
+  return startJob(j);
+}
+
+bool chooseRecipe(uint32_t id) {
+  JsonDocument d;
+  d["recipe"] = id;
+  return change(d);
+}
+
+bool chooseCoffee(uint32_t id) {
+  JsonDocument d;
+  d["coffee"] = id;
+  return change(d);
+}
+
+bool setGrind(const String& grind) {
+  JsonDocument d;
+  d["grind"] = grind;
+  return change(d);
+}
+
+bool working() { return jobWaiting || jobBusy; }
+
+String result(uint32_t& seq) {
+  std::lock_guard<std::mutex> lock(mtx);
+  seq = jobSeq;
+  return jobResult;
+}
+
 void test() { testWanted = true; }
 
 bool busy() { return running || testWanted; }
@@ -400,8 +648,9 @@ String stateText() {
     case State::Idle: break;
     case State::Ok: {
       std::lock_guard<std::mutex> lock(mtx);
-      if (coffee.isEmpty()) return TR("verbunden, auf brewdb ist noch kein Kaffee eingestellt", "connected, no coffee selected on brewdb yet", "connecté, aucun café choisi sur brewdb", "conectado, aún sin café elegido en brewdb", "connesso, nessun caffè scelto su brewdb");
-      return String(TR("verbunden, Kaffee: ", "connected, coffee: ", "connecté, café : ", "conectado, café: ", "connesso, caffè: ")) + coffee;
+      if (!setup_.known) return TR("verbunden", "connected", "connecté", "conectado", "connesso");
+      if (setup_.coffee.isEmpty()) return TR("verbunden, auf brewdb ist noch kein Kaffee eingestellt", "connected, no coffee selected on brewdb yet", "connecté, aucun café choisi sur brewdb", "conectado, aún sin café elegido en brewdb", "connesso, nessun caffè scelto su brewdb");
+      return String(TR("verbunden, Kaffee: ", "connected, coffee: ", "connecté, café : ", "conectado, café: ", "connesso, caffè: ")) + setup_.coffee;
     }
     case State::BadKey: return TR("Schlüssel ungültig oder widerrufen", "Key invalid or revoked", "Clé invalide ou révoquée", "Clave no válida o revocada", "Chiave non valida o revocata");
     case State::Blocked: return TR("Das Konto auf brewdb ist nicht freigeschaltet", "The brewdb account is not active", "Le compte brewdb n’est pas actif", "La cuenta de brewdb no está activa", "L’account brewdb non è attivo");

@@ -126,7 +126,16 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine und mit Waage die Brühk
 
 1. Auf brewdb.coffee anmelden, *Tagebuch → Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
-3. Auf brewdb beim Gerät Kaffee, Mühle und Mahlgrad einstellen. Das gilt für alle neuen Bezüge.
+   Am Tab5 geht das auch direkt: *Menü → Profile → SCHLÜSSEL*.
+3. Unter *Profile* (Tab5 oder Webseite) wählen, was du gerade trinkst:
+   - **Kaffee** aus der brewdb-Datenbank suchen, oder
+   - ein **Brühprofil** nehmen (eigene und gemerkte): Es stellt Kaffee, Mahlgrad und Ziel in einem Schritt ein.
+     Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
+   - den **Mahlgrad** ändern.
+
+Die Auswahl gilt für alle neuen Bezüge. Jedes Erkennungsprofil (Maschine, Ort) merkt sich seine eigene: Wer das
+Profil wechselt, wechselt damit auch Kaffee und Mahlgrad. Beim Wechsel des Kaffees kommt der Mahlgrad vom letzten
+Bezug mit diesem Kaffee. Mühle, Sieb und Maschine werden auf brewdb unter *Tagebuch → Geräte* eingestellt.
 
 Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt

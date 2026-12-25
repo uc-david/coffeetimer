@@ -5,8 +5,10 @@
  * @brief Bezüge automatisch ins Tagebuch auf brewdb.coffee laden (optional).
  *
  * Das Gerät meldet sich mit einem Schlüssel an, den man auf brewdb.coffee unter
- * Tagebuch → Geräte erzeugt. Das Passwort des Kontos kennt es nie. Welcher Kaffee
- * und welcher Mahlgrad gelten, wird auf brewdb eingestellt.
+ * Tagebuch → Geräte erzeugt. Das Passwort des Kontos kennt es nie.
+ *
+ * Kaffee, Brühprofil und Mahlgrad lassen sich am Gerät oder auf brewdb wählen. brewdb
+ * merkt sie sich je Erkennungsprofil (Platz): Ein Wechsel des Profils stellt alles um.
  *
  * Jeder Bezug landet zuerst als Datei im Flash (/brewdb) und wird erst nach der
  * Bestätigung des Servers gelöscht: Ohne WLAN oder nach einem Neustart geht nichts
@@ -15,6 +17,8 @@
 #pragma once
 
 #include <Arduino.h>
+
+#include <vector>
 
 #include "shot_log.h"
 
@@ -38,6 +42,50 @@ bool validKey(const char* key);
 
 /// Fertigen Bezug in die Warteschlange stellen (nichts, wenn ausgeschaltet).
 void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Point* pts, size_t n);
+
+/// Brühprofil oder Kaffee zur Auswahl. Unbekannte Zahlen: NAN.
+struct Choice {
+  uint32_t id = 0;
+  String title;    ///< Name des Brühprofils bzw. Kaffees
+  String sub;      ///< Kaffee und Rösterei bzw. nur Rösterei
+  float doseG = NAN, yieldG = NAN, timeS = NAN;
+};
+
+/// Was auf brewdb für das aktive Erkennungsprofil eingestellt ist.
+struct Setup {
+  bool known = false;   ///< schon vom Server gelesen?
+  String coffee, roaster;
+  String recipe;        ///< Name des Brühprofils ("" = keins)
+  float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil
+  String grinder, grind;
+  String slotCoffee[cfg::kProfileSlots];  ///< Kaffee je Erkennungsprofil
+};
+Setup setup();
+/// Einstellung neu lesen, falls sie älter als eine Minute ist (auf brewdb geändert?).
+void refresh();
+
+/// Auswahlliste, die loadRecipes() bzw. searchCoffees() füllt.
+enum class ListKind : uint8_t { Recipes, Coffees };
+struct ChoiceList {
+  ListKind kind = ListKind::Recipes;
+  bool loading = false;
+  uint32_t seq = 0;     ///< ändert sich mit jeder neuen Liste
+  std::vector<Choice> items;
+};
+ChoiceList choices();
+/// Nur Art, Ladezustand und Zähler (ohne die Einträge zu kopieren).
+void choicesState(ListKind& kind, bool& loading, uint32_t& seq);
+
+/// Aufträge an brewdb. @return false ohne Schlüssel, ohne WLAN oder wenn noch einer läuft
+bool loadRecipes();
+bool searchCoffees(const String& text);  ///< leer = zuletzt verwendete
+bool chooseRecipe(uint32_t id);
+bool chooseCoffee(uint32_t id);
+bool setGrind(const String& grind);
+/// Läuft gerade ein Auftrag?
+bool working();
+/// Meldung zum letzten Auftrag; seq ändert sich bei jeder neuen.
+String result(uint32_t& seq);
 
 /// Stand beim Hochladen der Bezüge von der SD-Karte.
 struct Import {

@@ -283,6 +283,27 @@ void handleStatus() {
     bd["state"] = brewdb::stateText();
     bd["pending"] = brewdb::pending();
     bd["busy"] = brewdb::busy();
+    bd["working"] = brewdb::working();
+    uint32_t seq;
+    bd["result"] = brewdb::result(seq);
+    bd["resultSeq"] = seq;
+    brewdb::ListKind kind;
+    bool loading;
+    brewdb::choicesState(kind, loading, seq);
+    bd["listSeq"] = seq;
+    bd["listLoading"] = loading;
+    const brewdb::Setup st = brewdb::setup();
+    JsonObject su = bd["setup"].to<JsonObject>();
+    su["known"] = st.known;
+    su["coffee"] = st.coffee;
+    su["roaster"] = st.roaster;
+    su["recipe"] = st.recipe;
+    su["grinder"] = st.grinder;
+    su["grind"] = st.grind;
+    if (!isnan(st.doseG)) su["dose"] = st.doseG;
+    if (!isnan(st.yieldG)) su["yield"] = st.yieldG;
+    if (!isnan(st.timeS)) su["time"] = st.timeS;
+    for (const String& c : st.slotCoffee) su["slots"].add(c);
     const brewdb::Import im = brewdb::importStatus();
     bd["import"]["running"] = im.running;
     bd["import"]["done"] = im.done;
@@ -758,6 +779,40 @@ void begin() {
     if (c.enabled) brewdb::test();
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
                            : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
+  });
+  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"grind": "14"}, {"refresh": true}
+  server.on("/api/brewdb/setup", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+    bool ok = false;
+    if (in["refresh"] | false) {
+      brewdb::refresh();
+      ok = true;
+    } else if (in["load"].is<const char*>()) ok = brewdb::loadRecipes();
+    else if (in["search"].is<const char*>()) ok = brewdb::searchCoffees(in["search"].as<String>().substring(0, 60));
+    else if (in["recipe"].is<uint32_t>()) ok = brewdb::chooseRecipe(in["recipe"]);
+    else if (in["coffee"].is<uint32_t>()) ok = brewdb::chooseCoffee(in["coffee"]);
+    else if (in["grind"].is<const char*>()) ok = brewdb::setGrind(in["grind"].as<String>());
+    sendOk(ok, ok ? "" : TR("brewdb ist gerade nicht bereit, bitte noch einmal versuchen", "brewdb is not ready right now, please try again", "brewdb n’est pas prêt, réessaie", "brewdb no está listo, inténtalo de nuevo", "brewdb non è pronto, riprova"));
+  });
+  // Ergebnis von "load" bzw. "search"
+  server.on("/api/brewdb/choices", HTTP_GET, [] {
+    const brewdb::ChoiceList l = brewdb::choices();
+    JsonDocument doc;
+    doc["kind"] = l.kind == brewdb::ListKind::Recipes ? "recipe" : "coffee";
+    doc["loading"] = l.loading;
+    doc["seq"] = l.seq;
+    JsonArray arr = doc["items"].to<JsonArray>();
+    for (const brewdb::Choice& c : l.items) {
+      JsonObject o = arr.add<JsonObject>();
+      o["id"] = c.id;
+      o["title"] = c.title;
+      o["sub"] = c.sub;
+      if (!isnan(c.doseG)) o["dose"] = c.doseG;
+      if (!isnan(c.yieldG)) o["yield"] = c.yieldG;
+      if (!isnan(c.timeS)) o["time"] = c.timeS;
+    }
+    sendJson(doc);
   });
   // Bezüge der SD-Karte hochladen: {} = starten, {"stop": true} = anhalten
   server.on("/api/brewdb/import", HTTP_POST, [] {

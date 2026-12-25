@@ -177,6 +177,7 @@ enum class Act : uint8_t {
   SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
   SdShots, SdShotOpen, SdOlder, SdNewer, SdReload,
+  BdKey, BdToggle, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport,
   WifiScan, WifiPick, WifiOther, WifiAp,
   // Bildschirmtastatur
   Key, KbShift, KbSymbols, KbBackspace, KbShowPw, KbOk, KbCancel,
@@ -203,7 +204,7 @@ void addZone(int x, int y, int w, int h, Act act, int arg = 0) {
 // ---------------------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------------------
-enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu, Keyboard, Wifi, TextView, ShotList, ShotDetail };
+enum class Screen { Main, TeachSelect, Teach, Menu, ResetMenu, Keyboard, Wifi, TextView, ShotList, ShotDetail, Pick };
 Screen screen = Screen::Main;
 
 /// Große Anzeige: automatisch (beim Mahlen Gewicht, sonst Timer) oder per
@@ -998,6 +999,17 @@ void drawMain() {
   if (left < kMargin + leftW - 120) {  // Profil nur, wenn daneben noch Platz ist
     String prof = TR("Profil ", "Profile ", "Profil ", "Perfil ", "Profilo ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
     if (snap.profileDefault) prof += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
+    // Mit brewdb zählt der Kaffee, nicht der Name der Erkennung
+    static brewdb::Setup bd;
+    static uint32_t bdMs = 0;
+    if (!bdMs || millis() - bdMs > 1000) {
+      bdMs = millis();
+      bd = brewdb::setup();
+    }
+    if (bd.coffee.length()) {
+      prof = bd.coffee;
+      if (bd.grind.length()) prof += "  ·  " + bd.grind;
+    }
     font(fText);
     text(fit(prof, kMargin + leftW - left), kMargin + leftW, sy, fText, C.muted, textdatum_t::middle_right);
   }
@@ -1463,15 +1475,79 @@ void drawModelItems(int& y, SetGroup g, bool skipLists = false) {
 /// Profil-Plätze aus dem letzten Bild (für Umbenennen: bisheriger Name).
 SlotSummary slotList[cfg::kProfileSlots];
 
-/// Reiter "Profile": jeder Platz mit Wählen, Umbenennen, Klartext und Löschen.
+/// Ziel des Brühprofils: "18.0 g → 36.0 g  ·  28 s" (was bekannt ist).
+String recipeTarget(float dose, float yield, float timeS) {
+  char buf[64] = "";
+  if (!isnan(dose)) appendf(buf, sizeof(buf), "%.1f g", dose);
+  if (!isnan(yield)) appendf(buf, sizeof(buf), "%s%.1f g", buf[0] ? " → " : "", yield);
+  if (!isnan(timeS)) appendf(buf, sizeof(buf), "%s%.0f s", buf[0] ? "  ·  " : "", timeS);
+  return buf;
+}
+
+/// Überschrift innerhalb einer Liste.
+void drawSection(int& y, const char* label) {
+  text(label, paneX + 8, y + 24, fBold, C.muted, textdatum_t::middle_left);
+  y += 52;
+}
+
+/// Kaffee, Brühprofil und Mahlgrad von brewdb für das aktive Erkennungsprofil.
+void drawBrewdb(int& y) {
+  const brewdb::Config c = brewdb::config();
+  const bool on = c.enabled && c.key[0];
+  if (on) {
+    brewdb::refresh();
+    drawSection(y, TR("Kaffee und Rezept", "Coffee and recipe", "Café et recette", "Café y receta", "Caffè e ricetta"));
+    const brewdb::Setup s = brewdb::setup();
+    const String none = s.known ? TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto") : TR("lädt …", "loading …", "chargement …", "cargando …", "caricamento …");
+    const RowBtn coffeeBtn[] = {{TR("SUCHEN", "SEARCH", "CHERCHER", "BUSCAR", "CERCA"), Act::BdCoffees, 0, Style::Accent}};
+    drawButtonRow(y, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"), s.roaster.length() ? s.roaster.c_str() : TR("gilt für alle neuen Bezüge", "applies to all new shots", "pour toutes les nouvelles extractions", "para todas las extracciones nuevas", "per tutte le nuove erogazioni"),
+                  s.coffee.length() ? s.coffee : none, coffeeBtn, 1, s.coffee.length() ? C.accent : C.muted);
+    y += rowH;
+    const String target = recipeTarget(s.doseG, s.yieldG, s.timeS);
+    const RowBtn recipeBtn[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdRecipes, 0, Style::Accent}};
+    drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), target.length() ? target.c_str() : TR("eigene und gemerkte von brewdb", "your own and saved ones from brewdb", "les tiens et tes favoris de brewdb", "propios y guardados de brewdb", "tuoi e salvati da brewdb"),
+                  s.recipe.length() ? s.recipe : none, recipeBtn, 1, s.recipe.length() ? C.accent : C.muted);
+    y += rowH;
+    const RowBtn grindBtn[] = {{TR("ÄNDERN", "CHANGE", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::BdGrind, 0, Style::Accent}};
+    drawButtonRow(y, TR("Mahlgrad", "Grind setting", "Mouture", "Molienda", "Macinatura"), s.grinder.c_str(), s.grind.length() ? s.grind : none, grindBtn, 1, s.grind.length() ? C.accent : C.muted);
+    y += rowH;
+  }
+  drawSection(y, TR("Maschine und Ort (Erkennung)", "Machine and place (detection)", "Machine et lieu (détection)", "Máquina y lugar (detección)", "Macchina e luogo (rilevamento)"));
+}
+
+/// Verbindung zu brewdb: Schlüssel, Ein/Aus, Nachladen von der SD-Karte.
+void drawBrewdbLink(int& y) {
+  const brewdb::Config c = brewdb::config();
+  drawSection(y, "brewdb.coffee");
+  RowBtn b[2];
+  int n = 0;
+  if (c.key[0]) b[n++] = {c.enabled ? TR("AUSSCHALTEN", "TURN OFF", "DÉSACTIVER", "DESACTIVAR", "DISATTIVA") : TR("EINSCHALTEN", "TURN ON", "ACTIVER", "ACTIVAR", "ATTIVA"), Act::BdToggle, 0, c.enabled ? Style::Plain : Style::Accent};
+  b[n++] = {TR("SCHLÜSSEL", "KEY", "CLÉ", "CLAVE", "CHIAVE"), Act::BdKey, 0, c.key[0] ? Style::Plain : Style::Accent};
+  const String st = c.key[0] ? brewdb::stateText() : String(TR("Schlüssel auf brewdb.coffee erzeugen: Tagebuch → Geräte", "create a key on brewdb.coffee: Diary → Devices", "crée une clé sur brewdb.coffee : Diary → Devices", "crea una clave en brewdb.coffee: Diary → Devices", "crea una chiave su brewdb.coffee: Diary → Devices"));
+  drawButtonRow(y, TR("Bezüge hochladen", "Upload shots", "Envoyer les extractions", "Subir extracciones", "Carica erogazioni"), st.c_str(), "", b, n, C.accent);
+  y += rowH;
+  if (c.enabled && c.key[0] && shotlog::available()) {
+    const brewdb::Import im = brewdb::importStatus();
+    char v[24] = "";
+    if (im.total) snprintf(v, sizeof(v), "%u / %u", (unsigned)im.done, (unsigned)im.total);
+    const RowBtn ib[] = {{im.running ? TR("ANHALTEN", "STOP", "ARRÊTER", "DETENER", "FERMA") : TR("HOCHLADEN", "UPLOAD", "ENVOYER", "SUBIR", "CARICA"), Act::BdImport, im.running ? 1 : 0, im.running ? Style::Plain : Style::Danger}};
+    drawButtonRow(y, TR("Vergangene Bezüge", "Past shots", "Extractions passées", "Extracciones anteriores", "Erogazioni passate"), TR("von der SD-Karte, mit dem oben gewählten Kaffee", "from the SD card, with the coffee selected above", "de la carte SD, avec le café choisi ci-dessus", "de la tarjeta SD, con el café elegido arriba", "dalla scheda SD, con il caffè scelto sopra"), v, ib, 1, C.accent);
+    y += rowH;
+  }
+}
+
+/// Reiter "Profile": oben Kaffee und Rezept (brewdb), darunter jeder Platz mit Wählen, Umbenennen, Klartext und Löschen.
 void drawProfiles(int& y) {
   uint8_t active = 0;
   app().slots(slotList, active);
+  drawBrewdb(y);
+  const brewdb::Setup bd = brewdb::setup();
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i, y += rowH) {
     const SlotSummary& sl = slotList[i];
     char label[48];
     snprintf(label, sizeof(label), "%u. %s%s", i + 1, sl.name, i == active ? TR("  – aktiv", "  – active", "  – actif", "  – activo", "  – attivo") : "");
-    char hint[112] = "";
+    char hint[160] = "";
+    if (bd.slotCoffee[i].length()) appendf(hint, sizeof(hint), "%s  ·  ", bd.slotCoffee[i].c_str());
     if (sl.isDefault) appendf(hint, sizeof(hint), TR("Pumpe: Standardprofil", "Pump: default profile", "Pompe : profil par défaut", "Bomba: perfil estándar", "Pompa: profilo standard"));
     else appendf(hint, sizeof(hint), TR("Pumpe: %u Aufnahme(n), Qualität %.0f", "Pump: %u recording(s), quality %.0f", "Pompe : %u enregistrement(s), qualité %.0f", "Bomba: %u grabación(es), calidad %.0f", "Pompa: %u registrazione/i, qualità %.0f"), sl.recordings, sl.quality);
     if (sl.grinderCount) appendf(hint, sizeof(hint), TR("  ·  %u Mühle(n)", "  ·  %u grinder(s)", "  ·  %u moulin(s)", "  ·  %u molino(s)", "  ·  %u macinino/i"), sl.grinderCount);
@@ -1487,6 +1563,7 @@ void drawProfiles(int& y) {
   drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("Profil-Dateien exportieren und importieren geht nur über die Webseite", "exporting and importing profile files only works via the web page", "l’export et l’import des profils se font uniquement via la page web", "exportar e importar perfiles solo es posible desde la web", "esportare e importare i profili è possibile solo dalla pagina web"),
               TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
   y += rowH;
+  drawBrewdbLink(y);
 }
 
 /// Reiter "Gelernt": Mühlen und Störgeräusche einzeln, KI, Profil zurücksetzen.
@@ -1724,7 +1801,7 @@ void drawMenu() {
 // ---------------------------------------------------------------------------
 // Bildschirmtastatur (Namen, WLAN, La-Marzocco-Konto)
 // ---------------------------------------------------------------------------
-enum class KbPurpose : uint8_t { SlotName, GrinderName, CloudUser, CloudPass, WifiSsid, WifiPass };
+enum class KbPurpose : uint8_t { SlotName, GrinderName, CloudUser, CloudPass, WifiSsid, WifiPass, BrewdbKey, CoffeeSearch, Grind };
 
 struct KeyboardState {
   KbPurpose purpose = KbPurpose::SlotName;
@@ -1856,6 +1933,24 @@ void saveWifiAndRestart(const String& ssid, const String& password) {
   ESP.restart();
 }
 
+// Auswahlliste von brewdb (Brühprofile, Kaffees), gezeichnet in drawPick()
+brewdb::ChoiceList pickList;
+String pickSearch;                      ///< Suchwort der Kaffeeliste
+int pickScroll = 0, pickContentH = 0;
+int pickTop = 0, pickBottom = 0;        ///< verschiebbarer Bereich (für das Wischen)
+
+void openPick() {
+  pickScroll = 0;
+  pickList = brewdb::choices();
+  screen = Screen::Pick;
+}
+
+/// Auftrag an brewdb ging nicht: warum?
+void brewdbBusy() {
+  toast(net::connected() ? TR("brewdb arbeitet noch, bitte kurz warten", "brewdb is still busy, please wait", "brewdb est encore occupé, patiente", "brewdb aún está ocupado, espera", "brewdb è ancora occupato, attendi")
+                         : TR("Dafür wird WLAN gebraucht", "Wi-Fi is needed for this", "Le Wi-Fi est nécessaire", "Se necesita Wi-Fi", "Serve il Wi-Fi"));
+}
+
 /// OK auf der Tastatur: je nach Zweck speichern bzw. zur nächsten Eingabe.
 void kbSubmit() {
   String t = kb.text;
@@ -1919,6 +2014,38 @@ void kbSubmit() {
       kbPendingSsid = t;
       openKeyboard(KbPurpose::WifiPass, 0, TR("Passwort für „", "Password for “", "Mot de passe pour « ", "Contraseña para “", "Password per “") + t + "“", TR("leer lassen bei offenem WLAN", "leave empty for an open Wi-Fi", "laisser vide pour un Wi-Fi ouvert", "dejar vacío si la Wi-Fi es abierta", "lascia vuoto per Wi-Fi aperto"), "", 63,
                    true);
+      return;
+    case KbPurpose::BrewdbKey: {
+      t.trim();
+      if (!brewdb::validKey(t.c_str())) {
+        toast(TR("Das ist kein vollständiger Schlüssel (er beginnt mit bdb_)", "This is not a complete key (it starts with bdb_)", "Clé incomplète (elle commence par bdb_)", "Clave incompleta (empieza por bdb_)", "Chiave incompleta (inizia con bdb_)"));
+        return;
+      }
+      brewdb::Config c;
+      c.enabled = true;
+      strlcpy(c.key, t.c_str(), sizeof(c.key));
+      brewdb::setConfig(c);
+      brewdb::test();
+      toast(TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …"));
+      screen = kb.back;
+      return;
+    }
+    case KbPurpose::CoffeeSearch:
+      t.trim();
+      if (!brewdb::searchCoffees(t)) {
+        brewdbBusy();
+        return;
+      }
+      pickSearch = t;
+      openPick();
+      return;
+    case KbPurpose::Grind:
+      t.trim();
+      if (!brewdb::setGrind(t)) {
+        brewdbBusy();
+        return;
+      }
+      screen = kb.back;
       return;
     case KbPurpose::WifiPass:
       saveWifiAndRestart(kbPendingSsid, t);
@@ -2327,6 +2454,70 @@ void drawShotList() {
   buttonBar(b, 2);
 }
 
+/// Auswahl eines Brühprofils oder Kaffees von brewdb.
+void drawPick() {
+  {
+    brewdb::ListKind kind;
+    bool loading;
+    uint32_t seq;
+    brewdb::choicesState(kind, loading, seq);
+    if (seq != pickList.seq || loading != pickList.loading) pickList = brewdb::choices();
+  }
+  const bool coffees = pickList.kind == brewdb::ListKind::Coffees;
+  const int x = kMargin, w = scrW - 2 * kMargin;
+  String title = coffees ? (pickSearch.length() ? String(TR("Kaffees: ", "Coffees: ", "Cafés : ", "Cafés: ", "Caffè: ")) + pickSearch
+                                                : String(TR("Zuletzt verwendete Kaffees", "Recently used coffees", "Cafés récents", "Cafés recientes", "Caffè recenti")))
+                         : String(TR("Brühprofil wählen", "Choose a brew profile", "Choisir un profil d’infusion", "Elegir perfil de extracción", "Scegli profilo di estrazione"));
+  font(fTitle);
+  text(fit(title, w), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  pickTop = kContentTop + 60;
+  pickBottom = barY - 16;
+  card(x, pickTop, w, pickBottom - pickTop);
+  const int viewTop = pickTop + 8, viewH = pickBottom - pickTop - 16;
+  if (pickList.loading || pickList.items.empty()) {
+    const char* msg = pickList.loading ? TR("lädt …", "loading …", "chargement …", "cargando …", "caricamento …")
+                      : coffees ? (pickSearch.length() ? TR("Nichts gefunden", "Nothing found", "Aucun résultat", "Sin resultados", "Nessun risultato")
+                                                       : TR("Noch keine. Tippe auf SUCHEN.", "None yet. Tap SEARCH.", "Aucun pour l’instant. Touche CHERCHER.", "Aún ninguno. Toca BUSCAR.", "Ancora nessuno. Tocca CERCA."))
+                                : TR("Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.", "No brew profiles yet. Create or save one on brewdb.coffee.", "Aucun profil. Crées-en un ou ajoute un favori sur brewdb.coffee.", "Aún no hay perfiles. Crea o guarda uno en brewdb.coffee.", "Ancora nessun profilo. Creane o salvane uno su brewdb.coffee.");
+    font(fText);
+    canvas.setTextColor(C.muted);
+    drawWrapped(msg, x + 32, viewTop + 24, w - 64, 40, viewTop + viewH);
+  }
+  pickContentH = static_cast<int>(pickList.items.size()) * kSdRowH;
+  pickScroll = constrain(pickScroll, 0, std::max(0, pickContentH - viewH));
+  canvas.setClipRect(x, viewTop, w, viewH);
+  clipTop = viewTop;
+  clipBottom = viewTop + viewH;
+  for (size_t i = pickScroll / kSdRowH; i < pickList.items.size(); ++i) {
+    const int ry = viewTop + static_cast<int>(i) * kSdRowH - pickScroll;
+    if (ry > viewTop + viewH) break;
+    const brewdb::Choice& c = pickList.items[i];
+    if (i) canvas.drawFastHLine(x + 24, ry, w - 48, C.line);
+    const int cy = ry + kSdRowH / 2;
+    const String target = recipeTarget(c.doseG, c.yieldG, c.timeS);
+    font(fText);
+    const int targetW = target.length() ? canvas.textWidth(target) + 24 : 0;
+    if (targetW) text(target, x + w - 32, cy, fText, C.muted, textdatum_t::middle_right);
+    font(fBold);
+    text(fit(c.title, w - 64 - targetW), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
+    font(fSmall);
+    text(fit(c.sub, w - 64 - targetW), x + 32, cy + 18, fSmall, C.muted, textdatum_t::middle_left);
+    addZone(x, ry, w, kSdRowH, Act::BdPick, static_cast<int>(i));
+  }
+  canvas.clearClipRect();
+  clipTop = 0;
+  clipBottom = scrH;
+  if (pickContentH > viewH) {
+    const int trackH = viewH - 20;
+    const int thumbH = std::max(40, trackH * viewH / pickContentH);
+    const int thumbY = viewTop + 10 + (trackH - thumbH) * pickScroll / std::max(1, pickContentH - viewH);
+    canvas.fillSmoothRoundRect(x + w - 16, thumbY, 6, thumbH, 3, C.faint);
+  }
+  const BarButton b[] = {{TR("ZURÜCK", "BACK", "RETOUR", "VOLVER", "INDIETRO"), C.raised, C.text, Act::Back},
+                         {TR("SUCHEN", "SEARCH", "CHERCHER", "BUSCAR", "CERCA"), C.accent, C.dark, Act::BdSearch}};
+  buttonBar(b, coffees ? 2 : 1);
+}
+
 void drawShotDetail() {
   if (sdSel < 0 || sdSel >= static_cast<int>(sdList.size())) {
     screen = Screen::ShotList;
@@ -2422,7 +2613,7 @@ void handleAct(const Zone& z) {
       // WLAN und Textansicht werden aus dem Menü geöffnet
       if (screen == Screen::ShotDetail) screen = Screen::ShotList;
       else if (screen == Screen::ShotList) screen = sdFrom;
-      else screen = (screen == Screen::Wifi || screen == Screen::TextView) ? Screen::Menu : Screen::Main;
+      else screen = (screen == Screen::Wifi || screen == Screen::TextView || screen == Screen::Pick) ? Screen::Menu : Screen::Main;
       pendingAct = Act::None;
       break;
     case Act::PortafilterTare: {
@@ -2507,6 +2698,45 @@ void handleAct(const Zone& z) {
       if (confirmTap(z.act, z.arg)) {
         toast(app().cmdDeleteSlot(z.arg) ? TR("Profil gelöscht – Standardprofil aktiv", "Profile deleted – default profile active", "Profil supprimé – profil par défaut actif", "Perfil borrado – perfil estándar activo", "Profilo eliminato – profilo standard attivo") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
       }
+      break;
+
+    // --- brewdb ---
+    case Act::BdKey:
+      openKeyboard(KbPurpose::BrewdbKey, 0, TR("Schlüssel von brewdb.coffee", "Key from brewdb.coffee", "Clé de brewdb.coffee", "Clave de brewdb.coffee", "Chiave di brewdb.coffee"),
+                   TR("Groß- und Kleinschreibung beachten", "case-sensitive", "respecter majuscules et minuscules", "distingue mayúsculas y minúsculas", "rispetta maiuscole e minuscole"), "bdb_", sizeof(brewdb::Config::key) - 1, false);
+      break;
+    case Act::BdToggle: {
+      brewdb::Config c = brewdb::config();
+      c.enabled = !c.enabled;
+      brewdb::setConfig(c);
+      break;
+    }
+    case Act::BdRecipes:
+      if (brewdb::loadRecipes()) openPick();
+      else brewdbBusy();
+      break;
+    case Act::BdCoffees:
+      pickSearch = "";
+      if (brewdb::searchCoffees("")) openPick();
+      else brewdbBusy();
+      break;
+    case Act::BdSearch:
+      openKeyboard(KbPurpose::CoffeeSearch, 0, TR("Kaffee suchen", "Search coffee", "Chercher un café", "Buscar café", "Cerca caffè"), TR("Name oder Rösterei", "name or roaster", "nom ou torréfacteur", "nombre o tostador", "nome o torrefazione"), pickSearch, 60, false);
+      kb.back = Screen::Pick;
+      break;
+    case Act::BdGrind:
+      openKeyboard(KbPurpose::Grind, 0, TR("Mahlgrad", "Grind setting", "Mouture", "Molienda", "Macinatura"), TR("gilt für alle neuen Bezüge", "applies to all new shots", "pour toutes les nouvelles extractions", "para todas las extracciones nuevas", "per tutte le nuove erogazioni"), brewdb::setup().grind, 40, false);
+      break;
+    case Act::BdPick:
+      if (z.arg < static_cast<int>(pickList.items.size())) {
+        const uint32_t id = pickList.items[z.arg].id;
+        if (pickList.kind == brewdb::ListKind::Recipes ? brewdb::chooseRecipe(id) : brewdb::chooseCoffee(id)) screen = Screen::Menu;
+        else brewdbBusy();
+      }
+      break;
+    case Act::BdImport:
+      if (z.arg) brewdb::stopImport();
+      else if (confirmTap(z.act, z.arg) && !brewdb::startImport()) toast(TR("Keine Bezüge auf der SD-Karte", "No shots on the SD card", "Aucune extraction sur la carte SD", "Sin extracciones en la tarjeta SD", "Nessuna erogazione sulla scheda SD"));
       break;
 
     // --- Gelerntes ---
@@ -2644,6 +2874,11 @@ void handleTouch() {
     lastDrawMs = 0;
     return;
   }
+  if (screen == Screen::Pick && ev.dragDy != 0 && ev.dragY >= pickTop && ev.dragY < pickBottom) {
+    pickScroll -= ev.dragDy;
+    lastDrawMs = 0;
+    return;
+  }
   if (!ev.clicked) return;
   // Letzte passende Fläche gewinnt (später gezeichnet = oben)
   for (size_t i = zoneCount; i-- > 0;) {
@@ -2729,6 +2964,16 @@ void loop() {
     }
   }
   {
+    // Rückmeldungen von brewdb
+    static uint32_t lastSeq = 0;
+    uint32_t n;
+    const String r = brewdb::result(n);
+    if (n != lastSeq) {
+      lastSeq = n;
+      toast(r);
+    }
+  }
+  {
     // Rückmeldungen der Maschine (Rückspülen, Token, Befehle) kurz einblenden
     static String lastMachineResult;
     static bool first = true;
@@ -2761,6 +3006,7 @@ void loop() {
     case Screen::TextView:    drawTextView(); break;
     case Screen::ShotList:    drawShotList(); break;
     case Screen::ShotDetail:  drawShotDetail(); break;
+    case Screen::Pick:        drawPick(); break;
   }
   drawToast();
   highlightPress(false);

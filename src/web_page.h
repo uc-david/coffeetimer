@@ -70,7 +70,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   input[type=text], input[type=password], input[type=email] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
            background: var(--bg); color: var(--text); font-size: 15px; margin-bottom: 8px; }
   details summary { cursor: pointer; color: var(--muted); }
-  .hidden { display: none; }
+  .hidden, .off { display: none !important; }
+  nav { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; background: var(--bg); padding: 8px 0; margin-bottom: 8px; }
+  nav button { flex: 1 0 auto; min-width: 0; padding: 10px 12px; font-size: 14px; background: var(--card); color: var(--muted); }
+  nav button.sel { background: var(--accent); color: #2a1a0a; }
+  .pick td:last-child { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  .pick small, .now small { display: block; color: var(--muted); font-size: 12px; }
+  .now td:first-child { color: var(--muted); font-size: 13px; width: 90px; } .now td:last-child { width: 1%; } .now td:nth-child(2) { text-align: left; }
+  .now button, .pick button { min-width: 0; padding: 8px 12px; font-size: 13px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -88,8 +95,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <option value="de">DE</option><option value="en">EN</option><option value="fr">FR</option>
       <option value="es">ES</option><option value="it">IT</option></select></span></h1>
 
+  <div id="offline" class="offline hidden">Keine Verbindung zum Gerät …</div>
+  <nav id="nav">
+    <button data-go="shot">Bezug</button><button data-go="profile">Profile</button><button data-go="detect">Erkennung</button>
+    <button data-go="scale">Waage</button><button data-go="machine">Maschine</button><button data-go="device">Gerät</button>
+  </nav>
+
   <!-- Timer ------------------------------------------------------------- -->
-  <section class="card" id="timerCard">
+  <section class="card" id="timerCard" data-tab="shot">
     <div id="timer" class="timer" onclick="toggleBigView()" title="Antippen: Timer / Gewicht">0.0<small>s</small></div>
     <div id="weightLine" class="hidden" style="text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums">
       <span id="weight">–</span> <small id="flow" style="font-size:16px;color:var(--muted)"></small>
@@ -122,7 +135,6 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <small style="color:var(--muted)" id="teachTip">Jede Aufnahme misst zuerst 3 s Ruhe und ist unabhängig von den anderen –
       die Reihenfolge ist egal. Mühle: neue Mühle oder einer vorhandenen hinzufügen. Störgeräusch: z. B. Milchaufschäumer.</small>
-    <div id="offline" class="offline hidden">Keine Verbindung zum Gerät …</div>
   </section>
 
   <!-- Teach-Modus --------------------------------------------------------- -->
@@ -146,14 +158,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Historie ------------------------------------------------------------ -->
-  <section class="card">
+  <section class="card" data-tab="shot">
     <h2>Letzte Bezüge</h2>
     <table id="history"></table>
     <div class="row" style="margin-top:10px"><button onclick="post('/api/history/clear')">Historie löschen</button></div>
   </section>
 
   <!-- Bezüge auf der SD-Karte (Tab5) ------------------------------------------ -->
-  <section class="card hidden" id="sdCard">
+  <section class="card hidden" id="sdCard" data-tab="shot">
     <h2>Bezüge auf der SD-Karte</h2>
     <small style="color:var(--muted)" id="sdInfo"></small>
     <div id="sdDetail" class="sdDetail hidden"></div>
@@ -164,9 +176,27 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- Kaffee und Rezept (brewdb) ----------------------------------------------- -->
+  <section class="card hidden" id="bdSetup" data-tab="profile">
+    <h2>Kaffee und Rezept</h2>
+    <table class="now"><tbody>
+      <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Suchen</button></td></tr>
+      <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
+      <tr><td>Mahlgrad</td><td id="bdGrind"></td><td><button onclick="grindBrewdb()">Ändern</button></td></tr>
+    </tbody></table>
+    <div id="bdPick" class="sdDetail hidden">
+      <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
+        <input type="text" id="bdSearch" placeholder="Name oder Rösterei" autocomplete="off" style="flex:3;margin:0">
+        <button class="primary">Suchen</button></form>
+      <table id="bdList" class="pick"></table>
+      <div class="row" style="margin-top:8px"><button onclick="closeBrewdbPick()">Schließen</button></div>
+    </div>
+    <small style="color:var(--muted)">Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.</small>
+  </section>
+
   <!-- Profile ------------------------------------------------------------- -->
-  <section class="card">
-    <h2>Profile</h2>
+  <section class="card" data-tab="profile">
+    <h2>Maschine und Ort (Erkennung)</h2>
     <small style="color:var(--muted)">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
       die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
@@ -189,7 +219,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Waage ---------------------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="scale">
     <h2>Waage (Bluetooth)</h2>
     <div class="kv" id="scaleInfo"></div>
     <div class="field">
@@ -226,7 +256,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Kaffeemaschine ------------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="machine">
     <h2>Kaffeemaschine (La Marzocco, Bluetooth)</h2>
     <div class="kv" id="maInfo"></div>
     <div id="maControls" class="hidden">
@@ -292,14 +322,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- brewdb ------------------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="profile">
     <h2>Bezüge an brewdb.coffee senden</h2>
     <div class="kv" id="bdInfo"></div>
     <div class="field"><label><span><input type="checkbox" id="bdEnabled"> Jeden Bezug automatisch hochladen</span></label></div>
     <div class="field">
       <label>Schlüssel</label>
       <input type="password" id="bdKey" placeholder="bdb_…" autocomplete="off">
-      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Dort stellst du auch Kaffee, Mühle und Mahlgrad ein.
+      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte.
         Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.</small>
     </div>
     <div class="row">
@@ -313,7 +343,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Vibration ---------------------------------------------------------- -->
-  <section class="card" id="vibCard">
+  <section class="card" id="vibCard" data-tab="detect">
     <h2>Erkennung über Vibration</h2>
     <div class="kv" id="vibInfo"></div>
     <div class="meter">
@@ -341,7 +371,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Mikrofon ------------------------------------------------------------ -->
-  <section class="card">
+  <section class="card" data-tab="detect">
     <h2>Mikrofon</h2>
     <div class="field">
       <label>Verstärkung <b id="v_gain"></b></label>
@@ -354,7 +384,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Display / Energiesparen ---------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="device">
     <h2>Display</h2>
     <div class="field">
       <label>Energiesparen: Display dimmen nach</label>
@@ -373,7 +403,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Einstellungen ------------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="detect">
     <h2>Erkennung</h2>
     <div class="kv" id="profileInfo"></div>
     <div class="field" style="margin-top:8px">
@@ -411,7 +441,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- WLAN ---------------------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="device">
     <h2>WLAN</h2>
     <div class="kv" id="netInfo"></div>
     <details style="margin-top:10px">
@@ -425,7 +455,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </details>
   </section>
   <!-- Diagnose ------------------------------------------------------------ -->
-  <section class="card">
+  <section class="card" data-tab="device">
     <h2>Diagnose</h2>
     <small style="color:var(--muted)">Profil, Schwellen und Messwerte der letzten 10 Erkennungen.
       Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.</small>
@@ -438,7 +468,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Firmware-Update ----------------------------------------------------- -->
-  <section class="card">
+  <section class="card" data-tab="device">
     <h2>Firmware-Update</h2>
     <div class="kv"><span>Installiert: <b id="fwVersion">–</b></span></div>
     <div style="margin-top:10px">
@@ -535,8 +565,23 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "ohne Uhrzeit übersprungen":["skipped (no time)","ignorées (sans heure)","omitidas (sin hora)","saltate (senza ora)"],
 "Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Upload all shots from the SD card? They get the coffee, grinder and grind setting currently selected on brewdb.","Envoyer toutes les extractions de la carte SD ? Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","¿Subir todas las extracciones de la tarjeta SD? Reciben el café, el molino y la molienda configurados ahora en brewdb.","Caricare tutte le erogazioni della scheda SD? Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
 "Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Uploads all shots from the SD card; existing ones are not duplicated. They get the coffee, grinder and grind setting currently selected on brewdb.","Envoie toutes les extractions de la carte SD, sans doublons. Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Reciben el café, el molino y la molienda configurados ahora en brewdb.","Carica tutte le erogazioni della scheda SD, senza duplicati. Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
+"Maschine und Ort (Erkennung)":["Machine and place (detection)","Machine et lieu (détection)","Máquina y lugar (detección)","Macchina e luogo (rilevamento)"],
+"Kaffee und Rezept":["Coffee and recipe","Café et recette","Café y receta","Caffè e ricetta"],
+"Brühprofil":["Brew profile","Profil d’infusion","Perfil de extracción","Profilo di estrazione"],
+"Mahlgrad":["Grind setting","Mouture","Molienda","Macinatura"],
+"Suchen":["Search","Chercher","Buscar","Cerca"],
+"Wählen":["Select","Choisir","Elegir","Scegli"],
+"Ändern":["Change","Modifier","Cambiar","Modifica"],
+"Name oder Rösterei":["Name or roaster","Nom ou torréfacteur","Nombre o tostador","Nome o torrefazione"],
+"Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.":["Applies to all new shots. Each detection profile below remembers its own selection.","Pour toutes les nouvelles extractions. Chaque profil de détection ci-dessous garde son propre choix.","Para todas las extracciones nuevas. Cada perfil de detección de abajo recuerda su propia elección.","Per tutte le nuove erogazioni. Ogni profilo di rilevamento qui sotto ricorda la propria scelta."],
+"nicht gewählt":["not selected","non choisi","sin elegir","non scelto"],
+"lädt …":["loading …","chargement …","cargando …","caricamento …"],
+"Nichts gefunden":["Nothing found","Aucun résultat","Sin resultados","Nessun risultato"],
+"Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.":["Search for a coffee. Your recently used ones will be listed here later.","Cherche un café. Tes derniers cafés apparaîtront ensuite ici.","Busca un café. Después aparecerán aquí los más recientes.","Cerca un caffè. Poi qui compariranno quelli usati di recente."],
+"Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.":["No brew profiles yet. Create or save one on brewdb.coffee.","Aucun profil. Crées-en un ou ajoute un favori sur brewdb.coffee.","Aún no hay perfiles. Crea o guarda uno en brewdb.coffee.","Ancora nessun profilo. Creane o salvane uno su brewdb.coffee."],
+"Mahlgrad für alle neuen Bezüge":["Grind setting for all new shots","Mouture pour toutes les nouvelles extractions","Molienda para todas las extracciones nuevas","Macinatura per tutte le nuove erogazioni"],
 "Warten auf Versand":["Waiting to be sent","En attente d’envoi","Pendientes de envío","In attesa di invio"],
-"Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Dort stellst du auch Kaffee, Mühle und Mahlgrad ein. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Diary → Devices. That is also where you set coffee, grinder and grind setting. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Diary → Devices. C’est aussi là que tu règles café, moulin et mouture. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Diary → Devices. Allí también eliges café, molino y molienda. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Diary → Devices. Lì imposti anche caffè, macinacaffè e macinatura. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
+"Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Diary → Devices. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Diary → Devices. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Diary → Devices. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Diary → Devices. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
 "La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
 "E-Mail der La-Marzocco-App":["Email of the La Marzocco app","E-mail de l’app La Marzocco","Correo de la app La Marzocco","E-mail dell’app La Marzocco"],
 "Passwort – nur zum Ändern eintragen":["Password – only enter to change it","Mot de passe – seulement pour le modifier","Contraseña – solo para cambiarla","Password – solo per modificarla"],
@@ -1385,9 +1430,64 @@ function renderMachine(m) {
   }
   if (!m.connected) machineFilled = false;
 }
+// --- Reiter ------------------------------------------------------------------
+function showTab(name) {
+  const known = [...document.querySelectorAll('nav [data-go]')].some(b => b.dataset.go === name);
+  if (!known) name = 'shot';
+  document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('off', e.dataset.tab !== name));
+  document.querySelectorAll('nav [data-go]').forEach(b => b.classList.toggle('sel', b.dataset.go === name));
+  if (name === 'profile') fetch('/api/brewdb/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"refresh":true}' }).catch(() => {});
+}
+document.querySelectorAll('nav [data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; scrollTo(0, 0); });
+addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+
+// --- Kaffee, Brühprofil und Mahlgrad von brewdb ------------------------------------
 let brewdbLoaded = false, brewdbImporting = false;
+let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {};
+const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => v.toFixed(1) + ' g').join(' → '),
+                       o.time !== undefined ? o.time.toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
+function renderBrewdbSetup(b) {
+  $('bdSetup').classList.toggle('hidden', !(b.enabled && b.hasKey));
+  const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
+  const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
+  const html = { bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, bdTarget(s)), bdGrind: cell(s.grind, s.grinder) };
+  for (const k in html) if ($(k)._html !== html[k]) $(k).innerHTML = $(k)._html = html[k];
+  if (bdResultSeq >= 0 && b.resultSeq !== bdResultSeq && b.result) toast(b.result);
+  bdResultSeq = b.resultSeq;
+  if (bdPickKind && b.listSeq !== bdListSeq) { bdListSeq = b.listSeq; loadBrewdbList(); }
+}
+async function loadBrewdbList() {
+  try {
+    const l = await (await fetch('/api/brewdb/choices', { cache: 'no-store' })).json();
+    if (l.kind !== bdPickKind) return;
+    const empty = l.loading ? 'lädt …' : bdPickKind === 'recipe' ? 'Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.'
+      : $('bdSearch').value.trim() ? 'Nichts gefunden' : 'Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.';
+    $('bdList').innerHTML = l.items.length
+      ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.title)}<small>${esc(o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
+      : `<tr><td>${t(empty)}</td></tr>`;
+  } catch (e) { bdListSeq = -1; }  // beim nächsten Status noch einmal
+}
+const bdPost = async body => { const j = await post('/api/brewdb/setup', body); return !!(j && j.ok); };
+async function pickBrewdb(kind) {
+  $('bdSearch').value = '';
+  if (!await bdPost(kind === 'recipe' ? { load: 'recipes' } : { search: '' })) return;
+  bdPickKind = kind;
+  bdListSeq = -1;
+  $('bdList').innerHTML = '';
+  $('bdSearchForm').classList.toggle('hidden', kind === 'recipe');
+  $('bdPick').classList.remove('hidden');
+}
+function searchBrewdb() { bdPost({ search: $('bdSearch').value.trim() }); }
+function closeBrewdbPick() { bdPickKind = ''; $('bdPick').classList.add('hidden'); }
+async function chooseBrewdb(id) { if (await bdPost({ [bdPickKind]: id })) closeBrewdbPick(); }
+function grindBrewdb() {
+  const v = prompt(t('Mahlgrad für alle neuen Bezüge'), bdNow.grind || '');
+  if (v !== null) bdPost({ grind: v.trim() });
+}
 function renderBrewdb(b, sd) {
   if (!b) return;
+  renderBrewdbSetup(b);
   $('bdInfo').innerHTML = kvs('Status', esc(b.state)) + (b.pending ? kvs('Warten auf Versand', b.pending) : '') +
     (b.import.total ? kvs('Von der SD-Karte', b.import.done + ' / ' + b.import.total +
       (b.import.skipped ? ` (${b.import.skipped} ${t('ohne Uhrzeit übersprungen')})` : '')) : '');
