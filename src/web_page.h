@@ -180,9 +180,9 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card hidden" id="bdSetup" data-tab="profile">
     <h2>Kaffee und Rezept</h2>
     <table class="now"><tbody>
-      <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Suchen</button></td></tr>
-      <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
-      <tr><td>Mahlgrad</td><td id="bdGrind"></td><td><button onclick="grindBrewdb()">Ändern</button></td></tr>
+      <tr><td>1. Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
+      <tr><td>2. Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
+      <tr><td>3. Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
     </tbody></table>
     <div id="bdPick" class="sdDetail hidden">
       <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
@@ -191,7 +191,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <table id="bdList" class="pick"></table>
       <div class="row" style="margin-top:8px"><button onclick="closeBrewdbPick()">Schließen</button></div>
     </div>
-    <small style="color:var(--muted)">Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.</small>
+    <small style="color:var(--muted)">Der Kaffee bringt sein Brühprofil mit, das Brühprofil den Mahlgrad. Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.</small>
   </section>
 
   <!-- Profile ------------------------------------------------------------- -->
@@ -573,7 +573,14 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Wählen":["Select","Choisir","Elegir","Scegli"],
 "Ändern":["Change","Modifier","Cambiar","Modifica"],
 "Name oder Rösterei":["Name or roaster","Nom ou torréfacteur","Nombre o tostador","Nome o torrefazione"],
-"Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.":["Applies to all new shots. Each detection profile below remembers its own selection.","Pour toutes les nouvelles extractions. Chaque profil de détection ci-dessous garde son propre choix.","Para todas las extracciones nuevas. Cada perfil de detección de abajo recuerda su propia elección.","Per tutte le nuove erogazioni. Ogni profilo di rilevamento qui sotto ricorda la propria scelta."],
+"1. Kaffee":["1. Coffee","1. Café","1. Café","1. Caffè"],
+"2. Brühprofil":["2. Brew profile","2. Profil d’infusion","2. Perfil de extracción","2. Profilo di estrazione"],
+"3. Mahlgrad":["3. Grind setting","3. Mouture","3. Molienda","3. Macinatura"],
+"Wechseln":["Change","Changer","Cambiar","Cambia"],
+"Ins Profil":["To profile","Au profil","Al perfil","Nel profilo"],
+"wie im Brühprofil":["as in the profile","comme dans le profil","como en el perfil","come nel profilo"],
+"im Brühprofil: {0}":["in the profile: {0}","dans le profil : {0}","en el perfil: {0}","nel profilo: {0}"],
+"Der Kaffee bringt sein Brühprofil mit, das Brühprofil den Mahlgrad. Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.":["The coffee brings its brew profile, the brew profile brings the grind setting. Applies to all new shots. Each detection profile below remembers its own selection.","Le café apporte son profil d’infusion, et le profil la mouture. Pour toutes les nouvelles extractions. Chaque profil de détection ci-dessous garde son propre choix.","El café trae su perfil de extracción y el perfil la molienda. Para todas las extracciones nuevas. Cada perfil de detección de abajo recuerda su propia elección.","Il caffè porta il suo profilo di estrazione e il profilo la macinatura. Per tutte le nuove erogazioni. Ogni profilo di rilevamento qui sotto ricorda la propria scelta."],
 "nicht gewählt":["not selected","non choisi","sin elegir","non scelto"],
 "lädt …":["loading …","chargement …","cargando …","caricamento …"],
 "Nichts gefunden":["Nothing found","Aucun résultat","Sin resultados","Nessun risultato"],
@@ -1445,13 +1452,15 @@ showTab(location.hash.slice(1));
 // --- Kaffee, Brühprofil und Mahlgrad von brewdb ------------------------------------
 let brewdbLoaded = false, brewdbImporting = false;
 let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {};
-const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => v.toFixed(1) + ' g').join(' → '),
+const bdNum = v => LANG === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ',');
+const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => bdNum(v) + ' g').join(' → '),
                        o.time !== undefined ? o.time.toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
 function renderBrewdbSetup(b) {
   $('bdSetup').classList.toggle('hidden', !(b.enabled && b.hasKey));
   const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
-  const html = { bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, bdTarget(s)), bdGrind: cell(s.grind, s.grinder) };
+  const html = { bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, bdTarget(s)), bdGrind: cell(s.grind, s.recipe && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : s.recipe && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  $('bdGrindSave').classList.toggle('hidden', !(s.recipe && s.recipeMine && s.grind && s.grind !== s.recipeGrind));
   for (const k in html) if ($(k)._html !== html[k]) $(k).innerHTML = $(k)._html = html[k];
   if (bdResultSeq >= 0 && b.resultSeq !== bdResultSeq && b.result) toast(b.result);
   bdResultSeq = b.resultSeq;
@@ -1463,6 +1472,8 @@ async function loadBrewdbList() {
     if (l.kind !== bdPickKind) return;
     const empty = l.loading ? 'lädt …' : bdPickKind === 'recipe' ? 'Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.'
       : $('bdSearch').value.trim() ? 'Nichts gefunden' : 'Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.';
+    const here = o => o.coffeeId && o.coffeeId === bdNow.coffeeId ? 0 : 1;  // Brühprofile des eingestellten Kaffees zuerst
+    l.items.sort((a, b) => here(a) - here(b));
     $('bdList').innerHTML = l.items.length
       ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.title)}<small>${esc(o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
       : `<tr><td>${t(empty)}</td></tr>`;

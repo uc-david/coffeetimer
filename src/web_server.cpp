@@ -300,6 +300,9 @@ void handleStatus() {
     su["recipe"] = st.recipe;
     su["grinder"] = st.grinder;
     su["grind"] = st.grind;
+    su["coffeeId"] = st.coffeeId;
+    su["recipeGrind"] = st.recipeGrind;
+    su["recipeMine"] = st.recipeMine;
     if (!isnan(st.doseG)) su["dose"] = st.doseG;
     if (!isnan(st.yieldG)) su["yield"] = st.yieldG;
     if (!isnan(st.timeS)) su["time"] = st.timeS;
@@ -784,11 +787,13 @@ void begin() {
   server.on("/api/brewdb/setup", HTTP_POST, [] {
     JsonDocument in;
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+    brewdb::keepWarm();
     bool ok = false;
     if (in["refresh"] | false) {
       brewdb::refresh();
       ok = true;
-    } else if (in["load"].is<const char*>()) ok = brewdb::loadRecipes();
+    } else if (in["saveGrind"] | false) ok = brewdb::saveGrind();
+    else if (in["load"].is<const char*>()) ok = brewdb::loadRecipes();
     else if (in["search"].is<const char*>()) ok = brewdb::searchCoffees(in["search"].as<String>().substring(0, 60));
     else if (in["recipe"].is<uint32_t>()) ok = brewdb::chooseRecipe(in["recipe"]);
     else if (in["coffee"].is<uint32_t>()) ok = brewdb::chooseCoffee(in["coffee"]);
@@ -808,6 +813,7 @@ void begin() {
       o["id"] = c.id;
       o["title"] = c.title;
       o["sub"] = c.sub;
+      if (c.coffeeId) o["coffeeId"] = c.coffeeId;
       if (!isnan(c.doseG)) o["dose"] = c.doseG;
       if (!isnan(c.yieldG)) o["yield"] = c.yieldG;
       if (!isnan(c.timeS)) o["time"] = c.timeS;

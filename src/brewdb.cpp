@@ -30,6 +30,7 @@ constexpr const char* kUrl = "https://brewdb.coffee/api/v1";
 constexpr const char* kDir = "/brewdb";
 constexpr size_t kMaxQueue = 50;           ///< danach fällt der älteste Bezug weg
 constexpr size_t kMaxPoints = 300;         ///< mehr Punkte speichert brewdb nicht
+constexpr uint32_t kKeepWarmMs = 20000;    ///< Verbindung nach der letzten Nutzung noch offen halten
 constexpr uint32_t kStack = 12288;
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
@@ -41,7 +42,10 @@ brewdb::Config cfg_;
 
 std::atomic<State> state{State::Idle};
 std::atomic<int> httpCode{0};
-std::atomic<bool> running{false};
+std::atomic<bool> running{false};      ///< Task arbeitet gerade
+std::atomic<bool> linkOpen{false};     ///< Verbindung zu brewdb steht
+std::atomic<uint32_t> warmMs{0};       ///< zuletzt wollte jemand die Verbindung bereit haben
+bool taskAlive = false;                ///< geschützt durch mtx; wartet evtl. nur mit offener Verbindung
 std::atomic<bool> testWanted{false};
 std::atomic<size_t> waiting{0};
 std::atomic<uint32_t> sentCount{0};
@@ -61,7 +65,7 @@ brewdb::Setup setup_;                ///< geschützt durch mtx
 brewdb::ChoiceList list_;            ///< geschützt durch mtx
 String jobResult;                    ///< geschützt durch mtx
 uint32_t jobSeq = 0;                 ///< geschützt durch mtx
-std::atomic<bool> jobWaiting{false}, jobBusy{false};
+std::atomic<bool> jobWaiting{false}, jobBusy{false}, jobOk{false};
 std::atomic<uint32_t> setupMs{0};      ///< letztes Lesen der Einstellung
 std::atomic<bool> setupWanted{false};  ///< Einstellung vom Server lesen
 std::atomic<uint8_t> slot{1};          ///< aktives Erkennungsprofil (ab 1)
@@ -96,17 +100,16 @@ size_t scan(uint32_t& oldest, uint32_t& newest) {
 
 float round1(float v) { return roundf(v * 10.0f) / 10.0f; }
 
-/// Eine Anfrage. @return HTTP-Code (negativ: keine Verbindung)
-int request(const char* key, const char* path, const String* body, JsonDocument& answer) {
-  lmcloud::tlsInPsram();
+/// Offene Verbindung zu brewdb, nur im Versand-Task. Der TLS-Aufbau kostet den Tab5 rund 4 s
+/// (mehrere P-384-Signaturen), deshalb bleibt sie für Folgeanfragen bestehen.
+struct Link {
   WiFiClientSecure tls;
-  tls.useBuiltinCACertBundle();  // Zertifikat wirklich prüfen, sonst ginge der Schlüssel an jeden
   HTTPClient http;
-  http.setConnectTimeout(10000);
-  http.setTimeout(15000);
-  http.useHTTP10(true);  // keine Chunked-Antwort
-  http.setUserAgent("CoffeeTimer/1");
-  if (!http.begin(tls, String(kUrl) + path)) return HTTPC_ERROR_CONNECTION_REFUSED;
+};
+
+int requestOnce(Link& l, const char* key, const char* path, const String* body, JsonDocument& answer) {
+  HTTPClient& http = l.http;
+  if (!http.begin(l.tls, String(kUrl) + path)) return HTTPC_ERROR_CONNECTION_REFUSED;
   http.addHeader("Authorization", String("Bearer ") + key);
   http.addHeader("Accept", "application/json");
   int code;
@@ -116,8 +119,20 @@ int request(const char* key, const char* path, const String* body, JsonDocument&
   } else {
     code = http.GET();
   }
+  answer.clear();
   if (code > 0 && deserializeJson(answer, http.getString())) answer.clear();
-  http.end();
+  http.end();  // lässt die Verbindung offen, wenn der Server das erlaubt
+  if (code <= 0) l.tls.stop();
+  return code;
+}
+
+/// Eine Anfrage. @return HTTP-Code (negativ: keine Verbindung)
+int request(Link& l, const char* key, const char* path, const String* body, JsonDocument& answer) {
+  const bool reused = l.tls.connected();
+  int code = requestOnce(l, key, path, body, answer);
+  // Der Server darf eine offene Verbindung jederzeit schließen: einmal neu aufbauen. Doppelt
+  // ankommen schadet nicht, brewdb erkennt Bezüge und neue Profile wieder.
+  if (code <= 0 && reused) code = requestOnce(l, key, path, body, answer);
   return code;
 }
 
@@ -153,13 +168,16 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   setupMs = millis();
   brewdb::Setup s;
   s.known = true;
+  s.coffeeId = a["coffee_id"] | 0u;
   s.coffee = a["coffee"] | "";
   s.roaster = a["roaster"] | "";
   s.grinder = a["grinder"] | "";
-  s.grind = a["grind"] | "";
+  s.grind = brewdb::commaGrind(a["grind"] | "");
   const JsonObjectConst r = a["recipe"];
   s.recipe = r["title"] | "";
   if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
+  s.recipeGrind = brewdb::commaGrind(r["grind"] | "");
+  s.recipeMine = r["mine"] | false;
   s.doseG = r["dose"] | NAN;
   s.yieldG = r["yield"] | NAN;
   s.timeS = r["time"] | NAN;
@@ -172,7 +190,7 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
 }
 
 /// Auftrag vom Display oder der Webseite ausführen und die Meldung dazu ablegen.
-void runJob(const char* key, uint32_t gen) {
+void runJob(Link& link, const char* key, uint32_t gen) {
   Job j;
   {
     std::lock_guard<std::mutex> lock(mtx);
@@ -183,7 +201,7 @@ void runJob(const char* key, uint32_t gen) {
   }
   const uint8_t forSlot = slot;
   JsonDocument a;
-  const int code = request(key, j.path.c_str(), j.body.length() ? &j.body : nullptr, a);
+  const int code = request(link, key, j.path.c_str(), j.body.length() ? &j.body : nullptr, a);
   const bool ok = code == 200 && (a["ok"] | false) && gen == generation;
   String msg;
   std::vector<brewdb::Choice> items;
@@ -195,7 +213,8 @@ void runJob(const char* key, uint32_t gen) {
     else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
   } else if (j.kind == Job::Kind::Change) {
     takeSetup(a, forSlot);
-    msg = TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato");
+    msg = j.path == "/recipes" ? TR("Brühprofil angelegt und ausgewählt", "Brew profile created and selected", "Profil créé et sélectionné", "Perfil creado y seleccionado", "Profilo creato e selezionato")
+                               : TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato");
   } else {
     for (JsonObjectConst o : a["items"].as<JsonArrayConst>()) {
       brewdb::Choice ch;
@@ -207,10 +226,14 @@ void runJob(const char* key, uint32_t gen) {
       } else {
         ch.title = o["title"] | "";
         ch.sub = cof + "  ·  " + roaster;
-        if (ch.title.isEmpty()) ch.title = cof;
+        if (ch.title.isEmpty()) ch.title = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
         ch.doseG = o["dose"] | NAN;
         ch.yieldG = o["yield"] | NAN;
         ch.timeS = o["time"] | NAN;
+        ch.coffeeId = o["coffee_id"] | 0u;
+        ch.coffee = cof;
+        ch.grind = brewdb::commaGrind(o["grind"] | "");
+        ch.mine = o["mine"] | false;
       }
       items.push_back(ch);
     }
@@ -225,10 +248,11 @@ void runJob(const char* key, uint32_t gen) {
     jobResult = msg;
     ++jobSeq;
   }
+  jobOk = ok;
   jobBusy = false;
 }
 
-void work() {
+void work(Link& link) {
   brewdb::Config c;
   uint32_t gen;
   {
@@ -249,7 +273,7 @@ void work() {
     state = State::Ok;
   };
 
-  if (jobWaiting) runJob(c.key, gen);
+  if (jobWaiting) runJob(link, c.key, gen);
 
   if (testWanted.exchange(false) || setupWanted) {
     setupWanted = false;
@@ -260,7 +284,7 @@ void work() {
       path += urlEncode(slotName);
     }
     JsonDocument a;
-    const int code = request(c.key, path.c_str(), nullptr, a);
+    const int code = request(link, c.key, path.c_str(), nullptr, a);
     if (code != 200 || !(a["ok"] | false)) {
       setupWanted = true;  // nach der Pause noch einmal
       return fail(judge(code, a), code);
@@ -275,7 +299,7 @@ void work() {
     const String body = f ? f.readString() : String();
     f.close();
     JsonDocument a;
-    const int code = body.length() ? request(c.key, "/shots", &body, a) : 0;
+    const int code = body.length() ? request(link, c.key, "/shots", &body, a) : 0;
     // 200 = war schon da. 400/413 = Datei unbrauchbar, würde die Schlange für immer aufhalten.
     const bool ok = (code == 200 || code == 201) && (a["ok"] | false);
     const bool useless = !body.length() || (fromApi(a) && (code == 400 || code == 413));
@@ -365,6 +389,7 @@ void importNext() {
     return;
   }
   if (!count) return;  // Karte fehlt gerade
+  warmMs = millis();  // gleich kommt der nächste: Verbindung offen lassen
   std::unique_ptr<shotlog::Entry> e(new shotlog::Entry);
   struct tm t = {};
   const bool ok = shotlog::list(count - 1 - imp.done, e.get(), 1) == 1 && !isnan(e->durationS) &&
@@ -392,9 +417,33 @@ void importNext() {
 }
 
 void task(void*) {
-  work();
-  lastTryMs = millis();
-  running = false;
+  {
+    lmcloud::tlsInPsram();
+    Link link;
+    link.tls.useBuiltinCACertBundle();  // Zertifikat wirklich prüfen, sonst ginge der Schlüssel an jeden
+    link.http.setConnectTimeout(10000);
+    link.http.setTimeout(15000);
+    link.http.setReuse(true);
+    link.http.setUserAgent("CoffeeTimer/1");
+    for (;;) {
+      work(link);
+      lastTryMs = millis();
+      linkOpen = link.tls.connected();
+      running = false;
+      // Mit offener Verbindung auf den nächsten Auftrag warten. Braucht die La-Marzocco-Cloud
+      // den Speicher oder ist die Verbindung weg, ist Schluss.
+      while (!running && linkOpen && millis() - warmMs < kKeepWarmMs && !machine::fetchingCloudToken() && !machine::startingBackflush()) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        linkOpen = link.tls.connected();
+      }
+      std::lock_guard<std::mutex> lock(mtx);
+      if (!running) {
+        linkOpen = false;
+        taskAlive = false;
+        break;
+      }
+    }
+  }
   vTaskDelete(nullptr);
 }
 
@@ -407,6 +456,7 @@ void dropJob() {
   std::lock_guard<std::mutex> lock(mtx);
   if (!jobWaiting) return;
   job = Job{};
+  jobOk = false;
   jobWaiting = false;
   list_.loading = false;
   jobResult = TR("Zu wenig Speicher", "Not enough memory", "Mémoire insuffisante", "Memoria insuficiente", "Memoria insufficiente");
@@ -430,10 +480,10 @@ bool startJob(const Job& j) {
 }
 
 /// Änderung für das aktive Erkennungsprofil.
-bool change(JsonDocument& doc) {
+bool change(JsonDocument& doc, const char* path = "/setup") {
   Job j;
   j.kind = Job::Kind::Change;
-  j.path = "/setup";
+  j.path = path;
   doc["slot"] = slot.load();
   serializeJson(doc, j.body);
   return startJob(j);
@@ -492,8 +542,16 @@ void loop() {
     if (!snap.timerRunning) importNext();
     if (!waiting) return;
   }
-  running = true;
-  if (xTaskCreatePinnedToCore(task, "brewdb", kStack, nullptr, 1, nullptr, 0) != pdPASS) {
+  bool started = true;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    running = true;  // ein wartender Task macht damit weiter
+    if (!taskAlive) {
+      started = xTaskCreatePinnedToCore(task, "brewdb", kStack, nullptr, 1, nullptr, 0) == pdPASS;
+      taskAlive = started;
+    }
+  }
+  if (!started) {
     running = false;
     testWanted = false;
     dropJob();
@@ -580,6 +638,12 @@ void refresh() {
   }
 }
 
+void keepWarm() {
+  warmMs = millis();
+  // Noch keine Verbindung: die Einstellung zu lesen baut sie nebenbei auf
+  if (!linkOpen && !running && state == State::Ok && millis() - lastTryMs > 5000) setupWanted = true;
+}
+
 ChoiceList choices() {
   std::lock_guard<std::mutex> lock(mtx);
   return list_;
@@ -620,11 +684,51 @@ bool chooseCoffee(uint32_t id) {
   return change(d);
 }
 
+String commaGrind(const String& grind) {
+  String out = grind;
+  const int n = out.length();
+  const auto digit = [&](int i) { return i >= 0 && i < n && isdigit(static_cast<unsigned char>(grind[i])); };
+  for (int i = 0; i < n; ++i) {
+    if (grind[i] != '.' || !digit(i - 1) || !digit(i + 1)) continue;
+    // Nur eine einzelne Dezimalzahl: bei "2.5.1" (Umdrehung.Zahl.Klick) sind die Punkte keine Kommas
+    int a = i - 1, b = i + 1;
+    while (digit(a)) --a;
+    while (digit(b)) ++b;
+    if ((a >= 0 && grind[a] == '.') || (b < n && grind[b] == '.')) continue;
+    out.setCharAt(i, ',');
+  }
+  return out;
+}
+
 bool setGrind(const String& grind) {
   JsonDocument d;
-  d["grind"] = grind;
+  d["grind"] = commaGrind(grind);
   return change(d);
 }
+
+bool saveGrind() {
+  JsonDocument d;
+  d["save_grind"] = true;
+  return change(d);
+}
+
+bool createRecipe(const Draft& r) {
+  JsonDocument d;
+  const auto put = [&](const char* key, float v) {
+    if (isnan(v)) d[key] = nullptr;  // ausdrücklich leer, nicht aus der Vorlage
+    else d[key] = round1(v);
+  };
+  if (r.copyOf) d["copy"] = r.copyOf;
+  d["coffee"] = r.coffeeId;
+  d["title"] = r.title;
+  d["grind"] = commaGrind(r.grind);
+  put("dose", r.doseG);
+  put("yield", r.yieldG);
+  put("time", r.timeS);
+  return change(d, "/recipes");
+}
+
+bool lastOk() { return jobOk; }
 
 bool working() { return jobWaiting || jobBusy; }
 
