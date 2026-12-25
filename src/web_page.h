@@ -792,6 +792,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Profil":["Profile", "Profil", "Perfil", "Profilo"],
 "Zeit von":["Time from", "Temps de", "Tiempo de", "Tempo da"],
 "Keine Brühkurve (ohne Waage)":["No brew curve (no scale)", "Pas de courbe (sans balance)", "Sin curva (sin báscula)", "Nessuna curva (senza bilancia)"],
+"Bezug löschen":["Delete shot", "Supprimer l’extraction", "Borrar extracción", "Elimina erogazione"],
+"Bezug vom {0} von der SD-Karte löschen? Das lässt sich nicht rückgängig machen.":["Delete the shot of {0} from the SD card? This cannot be undone.", "Supprimer l’extraction du {0} de la carte SD ? Action irréversible.", "¿Borrar la extracción del {0} de la tarjeta SD? No se puede deshacer.", "Eliminare l’erogazione del {0} dalla scheda SD? L’operazione è irreversibile."],
 "Kurve als CSV":["Curve as CSV", "Courbe en CSV", "Curva como CSV", "Curva in CSV"],
 "Schließen":["Close", "Fermer", "Cerrar", "Chiudi"],
 "tariere …":["taring …", "tarage …", "tarando …", "taratura …"]}/*TX*/;
@@ -1168,6 +1170,12 @@ function renderSd() {
     `<tr class="click${e.file === sdSelFile ? ' sel' : ''}" onclick="showSdShot(${i})">` + cells(e)).join('');
 }
 function closeSdShot() { sdSelFile = ''; $('sdDetail').classList.add('hidden'); renderSd(); }
+async function deleteSdShot() {
+  const e = sdShots.find(x => x.file === sdSelFile);
+  if (!e || !confirm(t('Bezug vom {0} von der SD-Karte löschen? Das lässt sich nicht rückgängig machen.', fmtStamp(e.time)))) return;
+  const j = await post('/api/sd/delete', { file: e.file });
+  if (j && j.ok) closeSdShot();  // die Liste lädt mit dem nächsten Status neu
+}
 async function showSdShot(i) {
   const e = sdShots[i];
   if (!e) return closeSdShot();
@@ -1192,6 +1200,7 @@ async function showSdShot(i) {
   box.innerHTML = `<b>${fmtStamp(e.time)}</b><div class="kv" style="margin-top:8px">${info.join('')}</div>` +
     (pts.length > 1 ? curveSvg(pts) : `<p class="hint">${t('Keine Brühkurve (ohne Waage)')}</p>`) +
     `<div class="row"><button onclick="location.href='/api/sd/file?name=${encodeURIComponent(e.file)}&dl=1'">${t('Kurve als CSV')}</button>` +
+    `<button class="danger" onclick="deleteSdShot()">${t('Bezug löschen')}</button>` +
     `<button onclick="closeSdShot()">${t('Schließen')}</button></div>`;
   box.classList.remove('hidden');
 }

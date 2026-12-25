@@ -51,6 +51,15 @@ void ShotTimer::reset() {
   lastDurationMs_ = 0;
 }
 
+void ShotTimer::removeHistory(size_t i) {
+  if (i >= historyCount_) return;
+  auto at = [this](size_t k) -> ShotRecord& {
+    return history_[(historyHead_ + cfg::kHistorySize - 1 - k) % cfg::kHistorySize];
+  };
+  for (; i + 1 < historyCount_; ++i) at(i) = at(i + 1);  // ältere rücken auf
+  --historyCount_;
+}
+
 void ShotTimer::clearHistory() {
   historyHead_ = 0;
   historyCount_ = 0;

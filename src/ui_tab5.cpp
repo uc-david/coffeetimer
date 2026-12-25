@@ -176,7 +176,7 @@ enum class Act : uint8_t {
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
   SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
-  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload,
+  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete,
   BdKey, BdToggle, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
   RcEdit, RcMinus, RcPlus, RcSave,
   WifiScan, WifiPick, WifiOther, WifiAp,
@@ -2780,7 +2780,11 @@ void drawShotDetail() {
   text(sdDate(e.stamp), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   char buf[64];
   snprintf(buf, sizeof(buf), "%u / %u", (unsigned)(sdSel + 1), (unsigned)sdTotal);
-  text(buf, x + w, kContentTop + 24, fText, C.muted, textdatum_t::middle_right);
+  constexpr int delW = 190;
+  const bool sure = pending(Act::SdDelete, sdSel);
+  button(x + w - delW, kContentTop - 4, delW, 56, sure ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"),
+         sure ? C.err : C.raised, sure ? C.dark : C.text, Act::SdDelete, sdSel);
+  text(buf, x + w - delW - 24, kContentTop + 24, fText, C.muted, textdatum_t::middle_right);
 
   // Angaben als Kacheln: Wert groß, Bezeichnung klein
   struct Fact { const char* label; String value; };
@@ -3131,6 +3135,17 @@ void handleAct(const Zone& z) {
     case Act::SdOlder:
       if (sdSel + 1 >= static_cast<int>(sdList.size())) sdLoadMore();
       openShot(sdSel + 1);
+      break;
+    case Act::SdDelete:
+      if (sdSel < 0 || sdSel >= static_cast<int>(sdList.size()) || !confirmTap(z.act, z.arg)) break;
+      if (app().cmdDeleteShot(sdList[sdSel].curve)) {
+        sdList.erase(sdList.begin() + sdSel);
+        sdTotal = shotlog::count();
+        screen = Screen::ShotList;
+        toast(TR("Bezug gelöscht", "Shot deleted", "Extraction supprimée", "Extracción borrada", "Erogazione eliminata"));
+      } else {
+        toast(TR("Löschen gerade nicht möglich", "Cannot delete right now", "Suppression impossible pour l’instant", "No se puede borrar ahora", "Eliminazione non possibile ora"));
+      }
       break;
     case Act::SdReload:
       sdReload();

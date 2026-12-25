@@ -901,6 +901,14 @@ void begin() {
   server.on("/api/history/clear", HTTP_POST, [] { app().cmdClearHistory(); sendOk(); });
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.on("/api/sd/shots", HTTP_GET, handleSdShots);
+  // Einen Bezug von der SD-Karte löschen, Body {"file": "kurven/….csv"}
+  server.on("/api/sd/delete", HTTP_POST, [] {
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const bool ok = app().cmdDeleteShot(in["file"] | "");
+    sendOk(ok, ok ? TR("Bezug gelöscht", "Shot deleted", "Extraction supprimée", "Extracción borrada", "Erogazione eliminata")
+                  : TR("Löschen gerade nicht möglich", "Cannot delete right now", "Suppression impossible pour l’instant", "No se puede borrar ahora", "Eliminazione non possibile ora"));
+  });
   server.on("/api/sd/file", HTTP_GET, handleSdFile);
   server.on("/api/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 

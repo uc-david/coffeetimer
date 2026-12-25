@@ -179,7 +179,10 @@ Die Karte darf im Betrieb gesteckt, gezogen und gewechselt werden, das Tab5 erke
 - **Webseite:** Bereich *Letzte Bezüge*. Mit Karte kommt die Liste von dort, sonst zeigt er die Bezüge seit dem
   Start. Klick zeigt Angaben und Brühkurve,
   *Kurve als CSV* bzw. *Alle als CSV* lädt die Dateien herunter.
-- **API:** `GET /api/sd/shots?first=0&count=30` (Liste als JSON), `GET /api/sd/file?name=bezuege.csv` bzw.
+- **Löschen:** Einen Fehlbezug öffnen, dann *LÖSCHEN* (Tab5, zweimal tippen) bzw. *Bezug löschen* (Webseite).
+  Das entfernt seine Zeile aus `bezuege.csv` und die Kurvendatei. Ein schon gesendeter Bezug bleibt auf
+  brewdb.coffee und wird dort im Tagebuch gelöscht. Während eines Bezugs geht es nicht.
+- **API:** `POST /api/sd/delete` mit `{"file": "kurven/….csv"}` löscht einen Bezug, `GET /api/sd/shots?first=0&count=30` (Liste als JSON), `GET /api/sd/file?name=bezuege.csv` bzw.
   `?name=kurven/….csv` (`&dl=1` zum Herunterladen). Andere Pfade werden abgelehnt.
 
 ## Einlernen (Teach)

@@ -28,6 +28,9 @@ void sample(const StatusSnapshot& snap, uint32_t snapMs);
 /// Mit einem frischen Snapshot aufrufen: meldet den Bezug, sobald er fertig ist.
 void finish(const StatusSnapshot& snap);
 
+/// Läuft ein Bezug oder ist einer noch nicht gemeldet?
+bool busy();
+
 /// Kurve verwerfen (Reset).
 void clear();
 

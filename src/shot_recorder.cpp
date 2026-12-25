@@ -140,6 +140,8 @@ void finish(const StatusSnapshot& snap) {
   if (saveDueMs && static_cast<int32_t>(millis() - saveDueMs) >= 0) report(snap);
 }
 
+bool busy() { return curveShot || saveDueMs; }
+
 void clear() {
   curveN = 0;
   curveStepMs = kCurveMinStepMs;

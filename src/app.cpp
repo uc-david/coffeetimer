@@ -15,8 +15,11 @@
 #include <new>
 
 #include "battery.h"
+#include "brewdb.h"
 #include "machine.h"
 #include "scale.h"
+#include "shot_log.h"
+#include "shot_recorder.h"
 #include "vibration.h"
 
 App& app() {
@@ -773,6 +776,19 @@ bool App::cmdTarePortafilter(float* storedG, bool* waiting) {
 void App::cmdClearHistory() {
   Lock lock(mutex_);
   timer_.clearHistory();
+}
+
+bool App::cmdDeleteShot(const char* curve) {
+  char stamp[20];
+  if (recorder::busy() || brewdb::importStatus().running || !shotlog::remove(curve, stamp, sizeof(stamp))) return false;
+  Lock lock(mutex_);
+  // auch aus der Historie, sonst gälte er dort als noch nicht gespeichert
+  for (size_t i = timer_.historyCount(); stamp[0] && i-- > 0;) {
+    char s[20];
+    shotlog::formatStamp(timer_.history(i).endEpoch, s, sizeof(s));
+    if (!strcmp(s, stamp)) timer_.removeHistory(i);
+  }
+  return true;
 }
 
 void App::cmdApplySettings(DetectorSettings s) {

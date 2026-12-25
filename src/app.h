@@ -211,6 +211,13 @@ class App {
    */
   void cmdResetTimer(bool withScale = true);
   void cmdClearHistory();
+  /**
+   * Löscht einen gespeicherten Bezug von der SD-Karte und aus der Historie.
+   * Nicht möglich, solange ein Bezug läuft oder noch gespeichert wird und während
+   * vergangene Bezüge zu brewdb hochgeladen werden.
+   * @param curve wie shotlog::Entry::curve
+   */
+  bool cmdDeleteShot(const char* curve);
   /// Leerer Siebträger liegt auf der Waage: auf 0 tarieren und die Dosier-Anzeige
   /// starten (die Mühle tariert danach nicht noch einmal). false = keine Waage.
   /// storedG: dabei übernommenes Siebträgergewicht (NAN = keins)

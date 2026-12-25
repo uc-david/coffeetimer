@@ -98,6 +98,13 @@ size_t count();
  */
 size_t list(size_t first, Entry* out, size_t max);
 /**
+ * Löscht einen Bezug: seine Zeile in bezuege.csv und die Kurvendatei.
+ * @param curve wie Entry::curve
+ * @param stamp erhält den Zeitpunkt des gelöschten Bezugs (wie Entry::stamp)
+ * @return false, wenn es ihn nicht gibt oder das Schreiben fehlschlägt (dann bleibt alles, wie es war)
+ */
+bool remove(const char* curve, char* stamp, size_t stampSize);
+/**
  * Liest eine Brühkurve (Name relativ zu /coffeetimer, wie Entry::curve).
  * Längere Kurven werden ausgedünnt. @return Anzahl Punkte (0 = nicht lesbar)
  */

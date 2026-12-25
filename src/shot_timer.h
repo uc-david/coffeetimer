@@ -48,6 +48,9 @@ class ShotTimer {
   /// Setzt die Anzeige auf 0 (ohne Historien-Eintrag).
   void reset();
 
+  /// Entfernt den i-ten Eintrag (0 = neuester).
+  void removeHistory(size_t i);
+
   /// Löscht die Historie.
   void clearHistory();
 

@@ -23,6 +23,7 @@ void formatStamp(time_t epoch, char* out, size_t size) {
 #include <SD.h>
 #include <SPI.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -37,6 +38,7 @@ constexpr uint32_t kSpiHz = 20000000;
 constexpr const char* kDir = "/coffeetimer";
 constexpr const char* kCurveDir = "/coffeetimer/kurven";
 constexpr const char* kSummary = "/coffeetimer/bezuege.csv";
+constexpr const char* kSummaryNew = "/coffeetimer/bezuege.neu";  ///< entsteht beim Löschen eines Bezugs
 
 /// Kopfzeile von bezuege.csv. Neue Spalten nur hinten anfügen, list() zählt von vorn.
 constexpr char kHeader[] =
@@ -68,6 +70,10 @@ bool mount() {
   if (SD.cardType() == CARD_NONE) {
     SD.end();
     return false;
+  }
+  if (SD.exists(kSummaryNew)) {  // Strom weg beim Löschen eines Bezugs
+    if (SD.exists(kSummary)) SD.remove(kSummaryNew);
+    else SD.rename(kSummaryNew, kSummary);  // war schon vollständig, nur das Umbenennen fehlte
   }
   Serial.printf("[sd] Karte bereit: %llu MB\n", SD.cardSize() / (1024ULL * 1024ULL));
   return true;
@@ -196,6 +202,24 @@ size_t splitCsv(const String& line, String* out, size_t max) {
   return n + 1;
 }
 
+/// Kopiert den Bereich [from, to) ans Ende von out.
+bool copyRange(File& in, File& out, size_t from, size_t to) {
+  uint8_t buf[512];
+  if (!in.seek(from)) return false;
+  while (from < to) {
+    const size_t want = std::min(sizeof(buf), to - from);
+    if (in.read(buf, want) != static_cast<int>(want) || out.write(buf, want) != want) return false;
+    from += want;
+  }
+  return true;
+}
+
+/// Nur Kurvendateien direkt in kurven/.
+bool isCurveName(const String& n) {
+  return n.startsWith("kurven/") && n.endsWith(".csv") && n.indexOf("..") < 0 && n.indexOf('/', 7) < 0 &&
+         n.indexOf('\\') < 0;
+}
+
 float toFloat(const String& s) { return s.length() ? s.toFloat() : NAN; }
 
 }  // namespace
@@ -302,13 +326,55 @@ size_t list(size_t first, Entry* out, size_t max) {
   return n;
 }
 
+bool remove(const char* curve, char* stamp, size_t stampSize) {
+  if (stampSize) stamp[0] = 0;
+  if (!curve || !isCurveName(curve) || !check()) return false;
+  updateIndex();
+  File in = SD.open(kSummary, FILE_READ);
+  if (!in) return false;
+  const size_t size = in.size();
+  size_t from = 0, to = 0;
+  for (size_t k = lineStarts.size(); k-- > 0 && !to;) {
+    in.seek(lineStarts[k]);
+    String fld[11];
+    if (splitCsv(in.readStringUntil('\n'), fld, 11) < 11 || fld[10] != curve) continue;
+    from = lineStarts[k];
+    to = k + 1 < lineStarts.size() ? lineStarts[k + 1] : indexedSize;
+    strlcpy(stamp, fld[0].c_str(), stampSize);
+  }
+  // Erst die neue Übersicht vollständig schreiben, dann die alte ersetzen
+  bool ok = to > from;
+  if (ok) {
+    File out = SD.open(kSummaryNew, FILE_WRITE);
+    ok = out && copyRange(in, out, 0, from) && copyRange(in, out, to, size);
+    out.close();
+    if (ok) {
+      File chk = SD.open(kSummaryNew, FILE_READ);
+      ok = chk && chk.size() == size - (to - from);
+      chk.close();
+    }
+  }
+  in.close();
+  if (!ok) {
+    if (SD.exists(kSummaryNew)) SD.remove(kSummaryNew);
+    return false;
+  }
+  ok = SD.remove(kSummary) && SD.rename(kSummaryNew, kSummary);
+  indexedSize = 0;
+  lineStarts.clear();
+  ++rev;
+  if (!ok) return false;
+  const String path = String(kDir) + "/" + curve;
+  if (SD.exists(path)) SD.remove(path);
+  Serial.printf("[sd] Bezug geloescht: %s\n", curve);
+  return true;
+}
+
 fs::File openFile(const char* name) {
   if (!mounted || !name) return fs::File();
   const String n = name;
   const bool summary = n == "bezuege.csv";
-  const bool curveFile = n.startsWith("kurven/") && n.endsWith(".csv") && n.indexOf("..") < 0 &&
-                         n.indexOf('/', 7) < 0 && n.indexOf('\\') < 0;
-  if (!summary && !curveFile) return fs::File();
+  if (!summary && !isCurveName(n)) return fs::File();
   return SD.open(String(kDir) + "/" + n, FILE_READ);
 }
 
@@ -423,6 +489,7 @@ const char* lastFile() { return ""; }
 bool save(const ShotRecord&, const ShotInfo&, const Point*, size_t) { return false; }
 size_t count() { return 0; }
 size_t list(size_t, Entry*, size_t) { return 0; }
+bool remove(const char*, char*, size_t) { return false; }
 size_t readCurve(const char*, Point*, size_t) { return 0; }
 fs::File openFile(const char*) { return fs::File(); }
 }  // namespace shotlog
