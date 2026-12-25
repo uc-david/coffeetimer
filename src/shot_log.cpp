@@ -192,6 +192,7 @@ size_t list(size_t first, Entry* out, size_t max) {
     strlcpy(e.profile, fld[5].c_str(), sizeof(e.profile));
     strlcpy(e.machine, fld[6].c_str(), sizeof(e.machine));
     e.coffeeTemp = toFloat(fld[7]);
+    e.coffeeTarget = toFloat(fld[8]);
     e.fromMachine = fld[9] == "maschine";
     strlcpy(e.curve, fld[10].c_str(), sizeof(e.curve));
   }

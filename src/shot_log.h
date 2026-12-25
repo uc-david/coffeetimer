@@ -69,6 +69,7 @@ struct Entry {
   float yieldG = NAN;
   float ratio = NAN;
   float coffeeTemp = NAN;
+  float coffeeTarget = NAN;
   char profile[ProfileSlot::kNameLen] = {};
   char machine[24] = {};
   bool fromMachine = false;

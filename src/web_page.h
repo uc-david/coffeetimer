@@ -306,6 +306,10 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <button class="primary" onclick="saveBrewdb()">Übernehmen</button>
       <button onclick="removeBrewdbKey()" id="bdRemove" class="hidden">Schlüssel entfernen</button>
     </div>
+    <div class="field hidden" id="bdImport">
+      <button onclick="importBrewdb()" id="bdImportBtn">Vergangene Bezüge hochladen</button>
+      <small>Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.</small>
+    </div>
   </section>
 
   <!-- Vibration ---------------------------------------------------------- -->
@@ -525,6 +529,12 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Schlüssel entfernen":["Remove key","Supprimer la clé","Eliminar clave","Rimuovi chiave"],
 "Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.":["Remove the key? New shots will no longer be uploaded.","Supprimer la clé ? Les nouvelles extractions ne seront plus envoyées.","¿Eliminar la clave? Las nuevas extracciones ya no se subirán.","Rimuovere la chiave? Le nuove erogazioni non verranno più caricate."],
 "gespeichert – nur zum Ändern eintragen":["saved – only enter to change it","enregistrée – seulement pour la modifier","guardada – solo para cambiarla","salvata – solo per modificarla"],
+"Vergangene Bezüge hochladen":["Upload past shots","Envoyer les extractions passées","Subir extracciones anteriores","Carica le erogazioni passate"],
+"Hochladen anhalten":["Stop upload","Arrêter l’envoi","Detener la subida","Interrompi caricamento"],
+"Von der SD-Karte":["From the SD card","Depuis la carte SD","Desde la tarjeta SD","Dalla scheda SD"],
+"ohne Uhrzeit übersprungen":["skipped (no time)","ignorées (sans heure)","omitidas (sin hora)","saltate (senza ora)"],
+"Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Upload all shots from the SD card? They get the coffee, grinder and grind setting currently selected on brewdb.","Envoyer toutes les extractions de la carte SD ? Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","¿Subir todas las extracciones de la tarjeta SD? Reciben el café, el molino y la molienda configurados ahora en brewdb.","Caricare tutte le erogazioni della scheda SD? Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
+"Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Uploads all shots from the SD card; existing ones are not duplicated. They get the coffee, grinder and grind setting currently selected on brewdb.","Envoie toutes les extractions de la carte SD, sans doublons. Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Reciben el café, el molino y la molienda configurados ahora en brewdb.","Carica tutte le erogazioni della scheda SD, senza duplicati. Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
 "Warten auf Versand":["Waiting to be sent","En attente d’envoi","Pendientes de envío","In attesa di invio"],
 "Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Dort stellst du auch Kaffee, Mühle und Mahlgrad ein. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Diary → Devices. That is also where you set coffee, grinder and grind setting. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Diary → Devices. C’est aussi là que tu règles café, moulin et mouture. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Diary → Devices. Allí también eliges café, molino y molienda. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Diary → Devices. Lì imposti anche caffè, macinacaffè e macinatura. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
 "La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
@@ -900,7 +910,7 @@ function render(s) {
   if (!pfDirty && document.activeElement !== $('scPortafilter')) $('scPortafilter').value = sc.portafilterG.toFixed(1);
 
   renderMachine(s.machine);
-  renderBrewdb(s.brewdb);
+  renderBrewdb(s.brewdb, s.sd);
 
   // Vibration
   const v = s.vibration;
@@ -1375,10 +1385,15 @@ function renderMachine(m) {
   }
   if (!m.connected) machineFilled = false;
 }
-let brewdbLoaded = false;
-function renderBrewdb(b) {
+let brewdbLoaded = false, brewdbImporting = false;
+function renderBrewdb(b, sd) {
   if (!b) return;
-  $('bdInfo').innerHTML = kvs('Status', esc(b.state)) + (b.pending ? kvs('Warten auf Versand', b.pending) : '');
+  $('bdInfo').innerHTML = kvs('Status', esc(b.state)) + (b.pending ? kvs('Warten auf Versand', b.pending) : '') +
+    (b.import.total ? kvs('Von der SD-Karte', b.import.done + ' / ' + b.import.total +
+      (b.import.skipped ? ` (${b.import.skipped} ${t('ohne Uhrzeit übersprungen')})` : '')) : '');
+  brewdbImporting = b.import.running;
+  $('bdImport').classList.toggle('hidden', !(b.enabled && b.hasKey && sd && sd.available));
+  $('bdImportBtn').textContent = t(brewdbImporting ? 'Hochladen anhalten' : 'Vergangene Bezüge hochladen');
   $('bdKey').placeholder = b.hasKey ? t('gespeichert – nur zum Ändern eintragen') : 'bdb_…';
   $('bdRemove').classList.toggle('hidden', !b.hasKey);
   if (!brewdbLoaded) { $('bdEnabled').checked = b.enabled || !b.hasKey; brewdbLoaded = true; }
@@ -1388,6 +1403,10 @@ async function saveBrewdb() {
   if (key) body.key = key;
   const j = await post('/api/brewdb', body);
   if (j && j.ok) $('bdKey').value = '';
+}
+function importBrewdb() {
+  if (brewdbImporting) return post('/api/brewdb/import', { stop: true });
+  if (confirm(t('Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.'))) post('/api/brewdb/import');
 }
 function removeBrewdbKey() {
   if (confirm(t('Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.'))) post('/api/brewdb', { enabled: false, key: '' });

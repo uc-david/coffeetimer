@@ -283,6 +283,11 @@ void handleStatus() {
     bd["state"] = brewdb::stateText();
     bd["pending"] = brewdb::pending();
     bd["busy"] = brewdb::busy();
+    const brewdb::Import im = brewdb::importStatus();
+    bd["import"]["running"] = im.running;
+    bd["import"]["done"] = im.done;
+    bd["import"]["total"] = im.total;
+    bd["import"]["skipped"] = im.skipped;
   }
 
   JsonObject sd = doc["sd"].to<JsonObject>();
@@ -753,6 +758,17 @@ void begin() {
     if (c.enabled) brewdb::test();
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
                            : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
+  });
+  // Bezüge der SD-Karte hochladen: {} = starten, {"stop": true} = anhalten
+  server.on("/api/brewdb/import", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+    if (in["stop"] | false) {
+      brewdb::stopImport();
+      return sendOk(true, TR("Hochladen angehalten", "Upload stopped", "Envoi arrêté", "Subida detenida", "Caricamento interrotto"));
+    }
+    if (!brewdb::startImport()) return sendOk(false, TR("Keine Bezüge auf der SD-Karte oder brewdb ausgeschaltet", "No shots on the SD card or brewdb is switched off", "Aucune extraction sur la carte SD ou brewdb désactivé", "Sin extracciones en la tarjeta SD o brewdb desactivado", "Nessuna erogazione sulla scheda SD o brewdb disattivato"));
+    sendOk(true, TR("Bezüge werden hochgeladen …", "Uploading shots …", "Envoi des extractions …", "Subiendo extracciones …", "Caricamento delle erogazioni …"));
   });
   server.on("/api/vibration", HTTP_POST, [] {
     JsonDocument in;

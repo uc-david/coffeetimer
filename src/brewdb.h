@@ -39,6 +39,22 @@ bool validKey(const char* key);
 /// Fertigen Bezug in die Warteschlange stellen (nichts, wenn ausgeschaltet).
 void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Point* pts, size_t n);
 
+/// Stand beim Hochladen der Bezüge von der SD-Karte.
+struct Import {
+  bool running = false;
+  size_t done = 0;     ///< bearbeitet (gesendet oder übersprungen)
+  size_t total = 0;
+  size_t skipped = 0;  ///< ohne Uhrzeit oder unlesbar
+};
+/**
+ * Alle Bezüge der SD-Karte hochladen, der älteste zuerst (nur Tab5). Läuft nebenbei
+ * und nach einem Neustart weiter. Schon hochgeladene erkennt brewdb an der Kennung.
+ * @return Anzahl der Bezüge (0 = keine Karte, keine Bezüge oder brewdb ausgeschaltet)
+ */
+size_t startImport();
+void stopImport();
+Import importStatus();
+
 /// Verbindung prüfen und Wartendes sofort senden.
 void test();
 

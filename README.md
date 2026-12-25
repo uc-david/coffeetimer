@@ -132,6 +132,11 @@ Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohn
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
 sich auf brewdb jederzeit widerrufen. Spülen und zu kurze Läufe werden nicht gesendet.
 
+**Vergangene Bezüge (Tab5):** *Vergangene Bezüge hochladen* sendet alle Bezüge der SD-Karte samt Brühkurve, der
+älteste zuerst. Das läuft nebenbei und nach einem Neustart weiter. Mehrfaches Hochladen legt nichts doppelt an. Alle
+bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind, also vorher dort einstellen. Bezüge
+ohne Uhrzeit werden übersprungen.
+
 ### Bezüge auf der SD-Karte (Tab5)
 
 Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald das Endgewicht feststeht
