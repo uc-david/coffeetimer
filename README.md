@@ -193,6 +193,10 @@ Einstellbar unter *EINST. → Erkennung* bzw. auf der Webseite:
   erkannte Klasse.
 - Ist die Pumpe noch nicht eingelernt, genügt ein lautes, gleichmäßiges Geräusch – außer die KI erkennt darin eine
   gelernte Mühle bzw. ein Störgeräusch.
+- **Mühle** – gilt als laufend, wenn die KI sie erkennt (ab 60 %, halten ab 45 %), sie mindestens halb so laut wie
+  in ihrer Aufnahme ist und das 1 s anhält (Lücken bis 0,3 s); nie während die Pumpe läuft. Ein eingelerntes
+  Störgeräusch zählt weder als Pumpe noch als Mühle: Wird etwas fälschlich als Mühle erkannt, dieses Geräusch als
+  **Störgeräusch** einlernen. Klingt der Pumpenstart wie die Mühle, die Pumpe mit dem Bezugsanfang neu einlernen.
 
 **Vibration:** Gemessen wird die Vibrationsstärke über einem automatisch nachgeführten Ruhepegel. Kurze Stöße
 (Tasse abstellen) zählen nicht. Die Schwelle lässt sich auf der Webseite anhand eines Live-Balkens einstellen.
@@ -222,8 +226,9 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      wieder ganz normal tariert. Startet die Mühle innerhalb von 10 s nach ihrem Stopp erneut, gilt das als
      derselbe Mahlvorgang (keine neue Tara). Während eines Bezugs wird nie wegen der Mühle tariert.
      Als Dosis gilt der letzte ruhige Wert zwischen 3 und 40 g, frühestens 2 s nach der Tara; sie gehört zum
-     nächsten Bezug, wenn der innerhalb von 15 min folgt. Bis die Waage eine Dosier-Tara ausgeführt hat, steht
-     groß „tariere …“ statt des Gewichts.
+     nächsten Bezug, wenn der innerhalb von 15 min folgt. Wird die Mühle weniger als 5 s vor einem Bezugsstart
+     erkannt, war das der Pumpenstart (klingt kurz wie die Mühle) – die Dosis von vorher bleibt dem Bezug.
+     Bis die Waage eine Dosier-Tara ausgeführt hat, steht groß „tariere …“ statt des Gewichts.
 - **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
   ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim
   letzten Bezug mit der Tasse tariert wurde und ohne Tasse im Minus steht. Dafür zuerst die Tasse abnehmen, dann
