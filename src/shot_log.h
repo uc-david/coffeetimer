@@ -12,8 +12,8 @@
  * Gespeicherte Bezüge lassen sich wieder lesen (Liste, Kurve) – für die
  * Ansicht am Display und auf der Webseite.
  *
- * Die Karte wird beim Start und vor jedem Speichern geprüft, darf also
- * zwischendurch gewechselt werden. Ohne Karte passiert nichts.
+ * Einstecken und Herausziehen erkennt poll() im laufenden Betrieb, vor jedem
+ * Speichern wird zusätzlich geprüft. Ohne Karte passiert nichts.
  * Am CoreS3 (SD am Display-SPI) ist das Speichern nicht eingebaut.
  */
 #pragma once
@@ -41,8 +41,18 @@ struct ShotInfo {
   bool fromMachine = false;     ///< Zeit kam von der Maschine (sonst Mikrofon/Vibration)
 };
 
+/// Zeitpunkt wie in Entry::stamp. out[0] = 0 ohne gültige Uhrzeit.
+void formatStamp(time_t epoch, char* out, size_t size);
+
 /// Karte einhängen (falls eine steckt).
 void begin();
+/// Was poll() festgestellt hat.
+enum class CardEvent : uint8_t { None, Inserted, Removed, Unreadable };
+/**
+ * Regelmäßig aufrufen: hängt eine eingesteckte Karte ein und eine herausgezogene aus.
+ * Fragt höchstens alle 1,5 s nach und dauert ohne Änderung unter 1 ms.
+ */
+CardEvent poll();
 /// Karte erneut prüfen (einhängen bzw. Wechsel erkennen). @return Karte bereit
 bool check();
 /// Karte eingehängt?
@@ -50,6 +60,8 @@ bool available();
 /// Belegter und gesamter Platz in MB (0, wenn keine Karte).
 uint32_t usedMb();
 uint32_t totalMb();
+/// Ändert sich mit jedem gespeicherten Bezug und jeder neu eingehängten Karte (dann Listen neu lesen).
+uint32_t revision();
 /// Seit dem Start gespeicherte Bezüge.
 uint32_t savedCount();
 /// Pfad der zuletzt geschriebenen Kurve ("" = noch keine).
@@ -68,6 +80,7 @@ struct Entry {
   float doseG = NAN;
   float yieldG = NAN;
   float ratio = NAN;
+  float grindS = NAN;           ///< gemessene Mahldauer
   float coffeeTemp = NAN;
   float coffeeTarget = NAN;
   char profile[ProfileSlot::kNameLen] = {};

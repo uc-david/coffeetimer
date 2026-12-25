@@ -19,6 +19,10 @@ void loop();
 /// Ladestand in Prozent (0..100), -1 = unbekannt / kein Akku.
 int level();
 
+/// Messwerte dahinter: Spannung des Akkus in mV und Strom in mA (+ laden, - entladen). 0 am CoreS3.
+int voltageMv();
+int currentMa();
+
 /// true, solange der Akku geladen wird (USB angeschlossen).
 bool charging();
 

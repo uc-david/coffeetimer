@@ -177,7 +177,7 @@ enum class Act : uint8_t {
   SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
   SdShots, SdShotOpen, SdOlder, SdNewer, SdReload,
-  BdKey, BdToggle, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave,
+  BdKey, BdToggle, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
   RcEdit, RcMinus, RcPlus, RcSave,
   WifiScan, WifiPick, WifiOther, WifiAp,
   // Bildschirmtastatur
@@ -690,6 +690,23 @@ void drawBigNumber(const char* num, const char* unit, int cx, int baseline, int 
   text(unit, x + 16, baseline, fValue, C.muted, textdatum_t::baseline_left);
 }
 
+void appendf(char* buf, size_t size, const char* fmt, ...);
+
+/// Zahl mit einer Nachkommastelle und Komma (Englisch: Punkt).
+String decimal(float v) {
+  String s(v, 1);
+  if (i18n::lang() != i18n::Lang::En) s.replace(".", ",");
+  return s;
+}
+
+/// Mahldauer: eine Nachkommastelle, zwei nur wenn nötig ("8,5", "2,25").
+String grindSeconds(float v) {
+  String s(v, 2);
+  if (s.endsWith("0")) s.remove(s.length() - 1);
+  if (i18n::lang() != i18n::Lang::En) s.replace(".", ",");
+  return s;
+}
+
 // ---------------------------------------------------------------------------
 // Hauptseite
 // ---------------------------------------------------------------------------
@@ -702,9 +719,10 @@ void statusLine(const char*& txt, uint16_t& col) {
     txt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     col = C.run;
   } else if (snap.grinderOn) {
-    static char grindTxt[GrinderProfile::kNameLen + 8];
+    static char grindTxt[GrinderProfile::kNameLen + 32];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
     snprintf(grindTxt, sizeof(grindTxt), TR("%s läuft", "%s running", "%s en marche", "%s en marcha", "%s in funzione"), named ? snap.grinderNames[snap.grinderActive] : TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino"));
+    if (snap.grindMs) appendf(grindTxt, sizeof(grindTxt), "  ·  %s s", formatSeconds(snap.grindMs).c_str());
     txt = grindTxt;
     col = C.accent;
   // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
@@ -712,6 +730,11 @@ void statusLine(const char*& txt, uint16_t& col) {
     // Meldungen (gespeichert, Maschine, Tara …) stehen auf der Hauptseite hier statt unten
     txt = toastText.c_str();
     col = C.accent;
+  } else if (snap.grindMs) {  // gemahlen, der Bezug kommt noch
+    static char readyTxt[64];
+    snprintf(readyTxt, sizeof(readyTxt), TR("Bereit  ·  %s s gemahlen", "Ready  ·  ground for %s s", "Prêt  ·  moulu %s s", "Listo  ·  molido %s s", "Pronto  ·  macinato %s s"), formatSeconds(snap.grindMs).c_str());
+    txt = readyTxt;
+    col = C.ok;
   } else {
     txt = TR("Bereit", "Ready", "Prêt", "Listo", "Pronto");
     col = C.ok;
@@ -849,6 +872,41 @@ int cardMeters(int x, int y, int w) {
   return h;
 }
 
+/**
+ * Die letzten Bezüge: von der SD-Karte, wenn eine steckt, sonst die seit dem Start gemerkten.
+ * Ein Bezug, der noch nicht auf der Karte steht (Endgewicht läuft noch, Schreibfehler), steht vorn.
+ */
+const std::vector<shotlog::Entry>& recentShots() {
+  constexpr size_t kMax = 16;
+  static std::vector<shotlog::Entry> sd, out;
+  static uint32_t rev = 0;
+  if (!shotlog::available()) {
+    sd.clear();
+    rev = 0;
+  } else if (rev != shotlog::revision()) {  // nur nach Änderungen lesen, nicht bei jedem Bild
+    rev = shotlog::revision();
+    sd.resize(kMax);
+    sd.resize(shotlog::list(0, sd.data(), kMax));
+  }
+  const char* newest = "";
+  for (const shotlog::Entry& e : sd) {
+    if (strcmp(e.stamp, newest) > 0) newest = e.stamp;
+  }
+  out.clear();
+  for (size_t i = 0; i < snap.historyCount; ++i) {
+    const ShotRecord& r = snap.history[i];
+    shotlog::Entry e;
+    shotlog::formatStamp(r.endEpoch, e.stamp, sizeof(e.stamp));
+    if (!sd.empty() && strcmp(e.stamp, newest) <= 0) continue;  // steht schon auf der Karte
+    e.durationS = r.durationMs / 1000.0f;
+    e.doseG = r.doseG;
+    e.yieldG = r.weightG;
+    out.push_back(e);
+  }
+  out.insert(out.end(), sd.begin(), sd.end());
+  return out;
+}
+
 /// Karte "Letzte Bezüge" (füllt den restlichen Platz).
 void cardHistory(int x, int y, int w, int h) {
   if (h < 90) return;
@@ -858,32 +916,35 @@ void cardHistory(int x, int y, int w, int h) {
     text(TR("alle »", "all »", "toutes »", "todas »", "tutte »"), x + w - 20, y + 30, fText, C.accent, textdatum_t::middle_right);
   }
   text(TR("Letzte Bezüge", "Recent shots", "Dernières extractions", "Últimas extracciones", "Ultime erogazioni"), x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
-  if (snap.historyCount == 0) {
+  const std::vector<shotlog::Entry>& shots = recentShots();
+  if (shots.empty()) {
     text(TR("noch keine", "none yet", "aucune pour l’instant", "ninguna todavía", "ancora nessuna"), x + 20, y + 76, fText, C.faint, textdatum_t::middle_left);
     return;
   }
+  char today[20];
+  shotlog::formatStamp(time(nullptr), today, sizeof(today));
   constexpr int rowH = 42;
-  const size_t rows = std::min<size_t>(snap.historyCount, (h - 60) / rowH);
+  const size_t rows = std::min<size_t>(shots.size(), (h - 60) / rowH);
   for (size_t i = 0; i < rows; ++i) {
-    const ShotRecord& r = snap.history[i];
+    const shotlog::Entry& e = shots[i];
     const int cy = y + 76 + i * rowH;
     if (i) canvas.drawFastHLine(x + 20, cy - rowH / 2, w - 40, C.line);
-    // Uhrzeit des Bezugs (falls bekannt)
-    if (r.endEpoch > cfg::kValidEpoch) {
-      struct tm t;
-      localtime_r(&r.endEpoch, &t);
-      char hm[8];
-      strftime(hm, sizeof(hm), "%H:%M", &t);
-      text(hm, x + 20, cy, fText, C.faint, textdatum_t::middle_left);
+    // Heute die Uhrzeit, sonst das Datum (falls bekannt)
+    int M, D, hh, mm;
+    if (sscanf(e.stamp, "%*d-%d-%d %d:%d", &M, &D, &hh, &mm) == 4) {
+      char when[16];
+      if (!strncmp(e.stamp, today, 10)) snprintf(when, sizeof(when), "%02d:%02d", hh, mm);
+      else snprintf(when, sizeof(when), "%02d.%02d.", D, M);
+      text(when, x + 20, cy, fText, C.faint, textdatum_t::middle_left);
     }
-    const String secs = formatSeconds(r.durationMs) + " s";
-    text(secs, x + 210, cy, fTitle, i == 0 ? C.text : C.muted, textdatum_t::middle_right);
-    if (!isnan(r.weightG)) {
-      char buf[32];
-      if (!isnan(r.doseG) && r.doseG > 0.1f) {
-        snprintf(buf, sizeof(buf), "%.1f g  ·  1:%.1f", r.weightG, r.weightG / r.doseG);
+    char buf[32];
+    snprintf(buf, sizeof(buf), isnan(e.durationS) ? "– s" : "%.1f s", e.durationS);
+    text(buf, x + 210, cy, fTitle, i == 0 ? C.text : C.muted, textdatum_t::middle_right);
+    if (!isnan(e.yieldG)) {
+      if (!isnan(e.doseG) && e.doseG > 0.1f) {
+        snprintf(buf, sizeof(buf), "%.1f g  ·  1:%.1f", e.yieldG, e.yieldG / e.doseG);
       } else {
-        snprintf(buf, sizeof(buf), "%.1f g", r.weightG);
+        snprintf(buf, sizeof(buf), "%.1f g", e.yieldG);
       }
       text(buf, x + w - 20, cy, fText, C.muted, textdatum_t::middle_right);
     }
@@ -1010,6 +1071,7 @@ void drawMain() {
     if (bd.coffee.length()) {
       prof = bd.coffee;
       if (bd.grind.length()) prof += "  ·  " + bd.grind;
+      if (!isnan(bd.grindTimeS)) prof += "  ·  " + grindSeconds(bd.grindTimeS) + " s";
     }
     font(fText);
     text(fit(prof, kMargin + leftW - left), kMargin + leftW, sy, fText, C.muted, textdatum_t::middle_right);
@@ -1476,13 +1538,6 @@ void drawModelItems(int& y, SetGroup g, bool skipLists = false) {
 /// Profil-Plätze aus dem letzten Bild (für Umbenennen: bisheriger Name).
 SlotSummary slotList[cfg::kProfileSlots];
 
-/// Zahl mit einer Nachkommastelle und Komma (Englisch: Punkt).
-String decimal(float v) {
-  String s(v, 1);
-  if (i18n::lang() != i18n::Lang::En) s.replace(".", ",");
-  return s;
-}
-
 /// Ziel des Brühprofils: "18,0 g → 36,0 g  ·  28 s" (was bekannt ist).
 String recipeTarget(float dose, float yield, float timeS) {
   char buf[64] = "";
@@ -1529,6 +1584,23 @@ void drawBrewdb(int& y) {
     grindBtn[n++] = {TR("ÄNDERN", "CHANGE", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::BdGrind, 0, Style::Accent};
     drawButtonRow(y, TR("3. Mahlgrad", "3. Grind setting", "3. Mouture", "3. Molienda", "3. Macinatura"), grindHint.c_str(),
                   s.grind.length() ? s.grind : String(s.known ? "–" : loading), grindBtn, n, s.grind.length() ? (differs ? C.warn : C.accent) : C.muted);
+    y += rowH;
+    // Mahldauer: Einstellung der Mühle, daneben was das Mikrofon zuletzt gemessen hat
+    const auto same = [](float a, float b) { return (isnan(a) && isnan(b)) || fabsf(a - b) < 0.005f; };
+    const bool set = !isnan(s.grindTimeS), inRecipe = s.recipe.length() && !isnan(s.recipeGrindTimeS);
+    const bool timeDiffers = inRecipe && !same(s.grindTimeS, s.recipeGrindTimeS);
+    const float measured = snap.lastGrindMs ? roundf(snap.lastGrindMs / 100.0f) / 10.0f : NAN;
+    String timeHint;
+    if (timeDiffers) timeHint = String(TR("im Brühprofil: ", "in the profile: ", "dans le profil : ", "en el perfil: ", "nel profilo: ")) + grindSeconds(s.recipeGrindTimeS) + " s";
+    else if (set && inRecipe) timeHint = TR("wie im Brühprofil", "as in the profile", "comme dans le profil", "como en el perfil", "come nel profilo");
+    if (!isnan(measured)) timeHint += String(timeHint.length() ? "  ·  " : "") + TR("zuletzt gemessen: ", "last measured: ", "dernière mesure : ", "última medición: ", "ultima misura: ") + decimal(measured) + " s";
+    RowBtn timeBtn[3];
+    n = 0;
+    if (s.recipe.length() && s.recipeMine && set && !same(s.grindTimeS, s.recipeGrindTimeS)) timeBtn[n++] = {TR("INS PROFIL", "TO PROFILE", "AU PROFIL", "AL PERFIL", "NEL PROFILO"), Act::BdGrindSave, 0, Style::Plain};
+    if (!isnan(measured) && !(fabsf(measured - s.grindTimeS) < 0.08f)) timeBtn[n++] = {TR("MESSWERT", "MEASURED", "MESURE", "MEDIDA", "MISURA"), Act::BdGrindMeasured, 0, Style::Plain};
+    timeBtn[n++] = {TR("ÄNDERN", "CHANGE", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::BdGrindTime, 0, Style::Accent};
+    drawButtonRow(y, TR("4. Mahldauer", "4. Grind time", "4. Durée de mouture", "4. Tiempo de molienda", "4. Tempo di macinatura"), timeHint.c_str(),
+                  set ? grindSeconds(s.grindTimeS) + " s" : String(s.known ? "–" : loading), timeBtn, n, set ? (timeDiffers ? C.warn : C.accent) : C.muted);
     y += rowH;
   }
   drawSection(y, TR("Maschine und Ort (Erkennung)", "Machine and place (detection)", "Machine et lieu (détection)", "Máquina y lugar (detección)", "Macchina e luogo (rilevamento)"));
@@ -1820,7 +1892,7 @@ void drawMenu() {
 // ---------------------------------------------------------------------------
 // Bildschirmtastatur (Namen, WLAN, La-Marzocco-Konto)
 // ---------------------------------------------------------------------------
-enum class KbPurpose : uint8_t { SlotName, GrinderName, CloudUser, CloudPass, WifiSsid, WifiPass, BrewdbKey, CoffeeSearch, Grind, RecipeField };
+enum class KbPurpose : uint8_t { SlotName, GrinderName, CloudUser, CloudPass, WifiSsid, WifiPass, BrewdbKey, CoffeeSearch, Grind, GrindTime, RecipeField };
 
 struct KeyboardState {
   KbPurpose purpose = KbPurpose::SlotName;
@@ -1962,7 +2034,7 @@ int pickScroll = 0, pickContentH = 0;
 int pickTop = 0, pickBottom = 0;        ///< verschiebbarer Bereich (für das Wischen)
 
 /// Neues Brühprofil (Screen::Recipe)
-enum class Field : uint8_t { Title, Coffee, Dose, Yield, Time, Grind, Count };
+enum class Field : uint8_t { Title, Coffee, Dose, Yield, Time, Grind, GrindTime, Count };
 brewdb::Draft draft;
 bool draftSaving = false;  ///< wartet auf die Antwort von brewdb
 
@@ -1971,27 +2043,34 @@ float* draftNumber(Field f) {
     case Field::Dose:  return &draft.doseG;
     case Field::Yield: return &draft.yieldG;
     case Field::Time:  return &draft.timeS;
+    case Field::GrindTime: return &draft.grindTimeS;
     default:           return nullptr;
   }
+}
+
+/// Zahl mit Punkt oder Komma, leer = keine (NAN). @return false mit Hinweis, wenn sie nicht passt
+bool readNumber(String t, float hi, float& out) {
+  t.trim();
+  if (t.isEmpty()) {
+    out = NAN;
+    return true;
+  }
+  t.replace(",", ".");
+  char* end;
+  const float n = strtof(t.c_str(), &end);
+  if (*end || !(n >= 0.1f && n <= hi)) {
+    toast(TR("Bitte eine Zahl eingeben, z. B. 18,5", "Please enter a number, e.g. 18.5", "Saisis un nombre, p. ex. 18,5", "Introduce un número, p. ej. 18,5", "Inserisci un numero, es. 18,5"));
+    return false;
+  }
+  out = n;
+  return true;
 }
 
 /// Eingabe von der Tastatur übernehmen. @return false, wenn sie nicht passt
 bool setDraftField(Field f, String t) {
   t.trim();
-  if (float* v = draftNumber(f)) {
-    if (t.isEmpty()) {
-      *v = NAN;
-      return true;
-    }
-    t.replace(",", ".");
-    char* end;
-    const float n = strtof(t.c_str(), &end);
-    if (*end || !(n >= 0.1f && n <= (f == Field::Dose ? 200.0f : 600.0f))) {
-      toast(TR("Bitte eine Zahl eingeben, z. B. 18,5", "Please enter a number, e.g. 18.5", "Saisis un nombre, p. ex. 18,5", "Introduce un número, p. ej. 18,5", "Inserisci un numero, es. 18,5"));
-      return false;
-    }
-    *v = n;
-  } else if (f == Field::Title) {
+  if (float* v = draftNumber(f)) return readNumber(t, f == Field::Dose ? 200.0f : 600.0f, *v);
+  if (f == Field::Title) {
     draft.title = t;
   } else {
     draft.grind = brewdb::commaGrind(t);
@@ -2013,11 +2092,13 @@ void openRecipe(const brewdb::Choice* from) {
     draft.doseG = from->doseG;
     draft.yieldG = from->yieldG;
     draft.timeS = from->timeS;
+    draft.grindTimeS = from->mine && !other ? from->grindTimeS : s.grindTimeS;
     draft.grind = from->mine && !other ? from->grind : s.grind;  // fremder Mahlgrad gilt nicht für die eigene Mühle
   } else {
     draft.coffeeId = s.coffeeId;
     draft.coffee = s.coffee;
     draft.grind = s.grind;
+    draft.grindTimeS = s.grindTimeS;
   }
   draftSaving = false;
   screen = Screen::Recipe;
@@ -2136,6 +2217,16 @@ void kbSubmit() {
       }
       screen = kb.back;
       return;
+    case KbPurpose::GrindTime: {
+      float v;
+      if (!readNumber(t, 600.0f, v)) return;
+      if (!brewdb::setGrindTime(v)) {
+        brewdbBusy();
+        return;
+      }
+      screen = kb.back;
+      return;
+    }
     case KbPurpose::WifiPass:
       saveWifiAndRestart(kbPendingSsid, t);
       return;
@@ -2522,7 +2613,13 @@ void drawShotList() {
     text(sdDate(e.stamp), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
     font(fSmall);
     text(fit(e.profile, 360), x + 32, cy + 18, fSmall, C.muted, textdatum_t::middle_left);
-    text(sdDoseYield(e), x + w - 260, cy, fText, C.muted, textdatum_t::middle_right);
+    String values = sdDoseYield(e);
+    if (!portrait && !isnan(e.grindS)) {  // hochkant ist kein Platz, dort steht sie beim Bezug
+      char g[40];
+      snprintf(g, sizeof(g), TR("%.1f s gemahlen", "ground %.1f s", "moulu %.1f s", "molido %.1f s", "macinato %.1f s"), e.grindS);
+      values = String(g) + (values.length() ? "  ·  " : "") + values;
+    }
+    text(values, x + w - 260, cy, fText, C.muted, textdatum_t::middle_right);
     char secs[16];
     snprintf(secs, sizeof(secs), isnan(e.durationS) ? "– s" : "%.1f s", e.durationS);
     text(secs, x + w - 32, cy, fTitle, C.text, textdatum_t::middle_right);
@@ -2629,6 +2726,7 @@ const char* fieldLabel(Field f) {
     case Field::Dose:   return TR("Dosis", "Dose", "Dose", "Dosis", "Dose");
     case Field::Yield:  return TR("In der Tasse", "In the cup", "Dans la tasse", "En la taza", "In tazza");
     case Field::Time:   return TR("Bezugszeit", "Shot time", "Durée d’extraction", "Tiempo de extracción", "Tempo di erogazione");
+    case Field::GrindTime: return TR("Mahldauer", "Grind time", "Durée de mouture", "Tiempo de molienda", "Tempo di macinatura");
     default:            return TR("Mahlgrad", "Grind setting", "Mouture", "Molienda", "Macinatura");
   }
 }
@@ -2662,7 +2760,7 @@ void drawRecipe() {
       right -= 84;
       button(right, cy - bh / 2, 72, bh, "–", C.raised, C.text, Act::RcMinus, i, &fTitle);
       right -= 24;
-      value = isnan(*v) ? String() : decimal(*v) + (f == Field::Time ? " s" : " g");
+      value = isnan(*v) ? String() : f == Field::GrindTime ? grindSeconds(*v) + " s" : decimal(*v) + (f == Field::Time ? " s" : " g");
     }
     font(fBold);
     text(value.length() ? fit(value, right - x - 24 - (portrait ? 230 : 300)) : String("–"), right, cy, fBold, value.length() ? C.accent : C.muted, textdatum_t::middle_right);
@@ -2696,11 +2794,15 @@ void drawShotDetail() {
   if (!isnan(e.doseG)) facts.push_back({TR("Dosis", "Dose", "Dose", "Dosis", "Dose"), num(e.doseG, "%.1f g")});
   if (!isnan(e.yieldG)) facts.push_back({TR("Ertrag", "Yield", "Rendement", "Rendimiento", "Resa"), num(e.yieldG, "%.1f g")});
   if (!isnan(e.doseG) && !isnan(e.yieldG) && e.doseG > 0.1f) facts.push_back({TR("Verhältnis", "Ratio", "Ratio", "Proporción", "Rapporto"), num(e.yieldG / e.doseG, "1:%.2f")});
+  if (!isnan(e.grindS)) facts.push_back({TR("Mahldauer", "Grind time", "Durée de mouture", "Tiempo de molienda", "Tempo di macinatura"), num(e.grindS, "%.1f s")});
   if (!isnan(e.coffeeTemp)) facts.push_back({TR("Kaffeekessel", "Coffee boiler", "Chaudière café", "Caldera café", "Caldaia caffè"), num(e.coffeeTemp, "%.1f °C")});
-  const int fy = kContentTop + 60, fh = 96, gap = 16;
-  const int fw = (w - gap * (static_cast<int>(facts.size()) - 1)) / static_cast<int>(facts.size());
-  for (size_t i = 0; i < facts.size(); ++i) {
-    const int fx = x + static_cast<int>(i) * (fw + gap);
+  constexpr int fh = 96, gap = 16;
+  const int count = static_cast<int>(facts.size()), perRow = portrait ? std::min(3, count) : count;
+  const int fw = (w - gap * (perRow - 1)) / perRow;
+  int fy = kContentTop + 60;
+  for (int i = 0; i < count; ++i) {
+    if (i && i % perRow == 0) fy += fh + gap;
+    const int fx = x + i % perRow * (fw + gap);
     card(fx, fy, fw, fh);
     text(facts[i].label, fx + 20, fy + 26, fSmall, C.muted, textdatum_t::middle_left);
     font(fTitle);
@@ -2892,11 +2994,24 @@ void handleAct(const Zone& z) {
     case Act::BdGrind:
       openKeyboard(KbPurpose::Grind, 0, TR("Mahlgrad", "Grind setting", "Mouture", "Molienda", "Macinatura"), TR("gilt für alle neuen Bezüge", "applies to all new shots", "pour toutes les nouvelles extractions", "para todas las extracciones nuevas", "per tutte le nuove erogazioni"), brewdb::setup().grind, 40, false);
       break;
+    case Act::BdGrindTime: {
+      // Noch nichts eingestellt: mit der gemessenen Zeit anfangen
+      const float t = brewdb::setup().grindTimeS;
+      openKeyboard(KbPurpose::GrindTime, 0, TR("Mahldauer", "Grind time", "Durée de mouture", "Tiempo de molienda", "Tempo di macinatura"), TR("in Sekunden, wie an der Mühle eingestellt", "in seconds, as set on the grinder", "en secondes, comme réglé sur le moulin", "en segundos, como en el molino", "in secondi, come impostato sul macinino"),
+                   !isnan(t) ? grindSeconds(t) : snap.lastGrindMs ? decimal(snap.lastGrindMs / 1000.0f) : String(), 6, false);
+      break;
+    }
+    case Act::BdGrindMeasured:
+      if (snap.lastGrindMs && !brewdb::setGrindTime(snap.lastGrindMs / 1000.0f)) brewdbBusy();
+      break;
     case Act::BdPick:
       if (z.arg < static_cast<int>(pickList.items.size())) {
         const uint32_t id = pickList.items[z.arg].id;
         if (pickForDraft) {
-          if (id != draft.coffeeId) draft.grind = "";  // der alte Mahlgrad passt selten zum neuen Kaffee
+          if (id != draft.coffeeId) {  // der alte Mahlgrad passt selten zum neuen Kaffee
+            draft.grind = "";
+            draft.grindTimeS = NAN;
+          }
           draft.coffeeId = id;
           draft.coffee = pickList.items[z.arg].title;
           pickForDraft = false;
@@ -2932,8 +3047,8 @@ void handleAct(const Zone& z) {
         break;
       }
       const float* v = draftNumber(f);
-      openKeyboard(KbPurpose::RecipeField, z.arg, fieldLabel(f), v ? (f == Field::Time ? TR("in Sekunden", "in seconds", "en secondes", "en segundos", "in secondi") : TR("in Gramm", "in grams", "en grammes", "en gramos", "in grammi")) : "",
-                   v ? (isnan(*v) ? String() : decimal(*v)) : f == Field::Title ? draft.title : draft.grind, f == Field::Title ? 100 : v ? 6 : 40, false);
+      openKeyboard(KbPurpose::RecipeField, z.arg, fieldLabel(f), v ? (f == Field::Time || f == Field::GrindTime ? TR("in Sekunden", "in seconds", "en secondes", "en segundos", "in secondi") : TR("in Gramm", "in grams", "en grammes", "en gramos", "in grammi")) : "",
+                   v ? (isnan(*v) ? String() : f == Field::GrindTime ? grindSeconds(*v) : decimal(*v)) : f == Field::Title ? draft.title : draft.grind, f == Field::Title ? 100 : v ? 6 : 40, false);
       break;
     }
     case Act::RcMinus:
@@ -2941,7 +3056,8 @@ void handleAct(const Zone& z) {
       const Field f = static_cast<Field>(z.arg);
       float* v = draftNumber(f);
       if (!v || draftSaving) break;
-      if (isnan(*v)) *v = f == Field::Dose ? 18.0f : f == Field::Yield ? 36.0f : 28.0f;  // üblicher Startwert
+      if (isnan(*v)) *v = f == Field::Dose ? 18.0f : f == Field::Yield ? 36.0f : f == Field::GrindTime ? 8.0f : 28.0f;  // üblicher Startwert
+      else if (f == Field::GrindTime) *v = constrain(*v + (z.act == Act::RcPlus ? 0.05f : -0.05f), 0.1f, 600.0f);
       else *v = constrain(*v + (z.act == Act::RcPlus ? 0.5f : -0.5f), 0.5f, f == Field::Dose ? 200.0f : 600.0f);
       break;
     }
@@ -3167,6 +3283,23 @@ void loop() {
   snapMs = millis();
   updatePendingToggles();
   recorder::finish(snap);
+  if (!snap.timerRunning) {  // Einhängen dauert einen Moment, nicht während des Bezugs
+    switch (shotlog::poll()) {
+      case shotlog::CardEvent::Inserted:
+        if (screen == Screen::ShotList) sdReload();
+        toast(TR("SD-Karte erkannt", "SD card detected", "Carte SD détectée", "Tarjeta SD detectada", "Scheda SD rilevata"));
+        break;
+      case shotlog::CardEvent::Removed:
+        sdList.clear();
+        sdTotal = 0;
+        toast(TR("SD-Karte entfernt", "SD card removed", "Carte SD retirée", "Tarjeta SD retirada", "Scheda SD rimossa"));
+        break;
+      case shotlog::CardEvent::Unreadable:
+        toast(TR("SD-Karte nicht lesbar (FAT32?)", "SD card not readable (FAT32?)", "Carte SD illisible (FAT32 ?)", "Tarjeta SD ilegible (¿FAT32?)", "Scheda SD non leggibile (FAT32?)"));
+        break;
+      case shotlog::CardEvent::None: break;
+    }
+  }
   if (sdMessage) {
     toast(sdMessage);
     sdMessage = nullptr;
@@ -3227,7 +3360,7 @@ void loop() {
     case Screen::Recipe:      drawRecipe(); break;
   }
   if (screen == Screen::Pick || screen == Screen::Recipe ||
-      (screen == Screen::Keyboard && (kb.purpose == KbPurpose::CoffeeSearch || kb.purpose == KbPurpose::Grind || kb.purpose == KbPurpose::RecipeField))) {
+      (screen == Screen::Keyboard && (kb.purpose == KbPurpose::CoffeeSearch || kb.purpose == KbPurpose::Grind || kb.purpose == KbPurpose::GrindTime || kb.purpose == KbPurpose::RecipeField))) {
     brewdb::keepWarm();
   }
   drawToast();

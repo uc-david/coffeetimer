@@ -6,6 +6,16 @@
  */
 #include "shot_log.h"
 
+namespace shotlog {
+void formatStamp(time_t epoch, char* out, size_t size) {
+  out[0] = 0;
+  if (epoch <= cfg::kValidEpoch) return;
+  struct tm t;
+  localtime_r(&epoch, &t);
+  strftime(out, size, "%Y-%m-%d %H:%M:%S", &t);
+}
+}  // namespace shotlog
+
 #ifdef COFFEE_TAB5
 
 #include <FS.h>
@@ -28,6 +38,14 @@ constexpr const char* kDir = "/coffeetimer";
 constexpr const char* kCurveDir = "/coffeetimer/kurven";
 constexpr const char* kSummary = "/coffeetimer/bezuege.csv";
 
+/// Kopfzeile von bezuege.csv. Neue Spalten nur hinten anfügen, list() zählt von vorn.
+constexpr char kHeader[] =
+    "zeitpunkt,bezugszeit_s,dosis_g,ertrag_g,verhaeltnis,profil,maschine,kessel_c,kessel_soll_c,zeit_von,kurve,mahldauer_s\n";
+/// Vor der Mahldauer. Gleich lang, damit sie sich an Ort und Stelle ersetzen lässt.
+constexpr char kOldHeader[] =
+    "zeitpunkt,bezugszeit_s,dosis_g,ertrag_g,verhaeltnis,profil,maschine,kaffeekessel_c,kaffeekessel_soll_c,zeit_von,kurve\n";
+static_assert(sizeof(kHeader) == sizeof(kOldHeader), "Kopfzeilen müssen gleich lang sein");
+
 /// Dateiposition jeder Bezugszeile in bezuege.csv (Index für die Liste).
 std::vector<uint32_t> lineStarts;
 size_t indexedSize = 0;  ///< bis hierher ist die Datei indiziert (0 = neu aufbauen)
@@ -35,6 +53,7 @@ size_t indexedSize = 0;  ///< bis hierher ist die Datei indiziert (0 = neu aufba
 bool mounted = false;
 bool spiStarted = false;
 uint32_t saved = 0;
+uint32_t rev = 0;
 char last[96] = "";
 
 bool mount() {
@@ -50,8 +69,42 @@ bool mount() {
     SD.end();
     return false;
   }
-  Serial.printf("[sd] Karte bereit: %llu MB\n", SD.totalBytes() / (1024ULL * 1024ULL));
+  Serial.printf("[sd] Karte bereit: %llu MB\n", SD.cardSize() / (1024ULL * 1024ULL));
   return true;
+}
+
+/**
+ * Schickt der Karte einen einzelnen Befehl ohne Parameter, an der SD-Bibliothek vorbei: deren
+ * Prüfung hält ohne Karte rund eine Sekunde auf.
+ * @return erstes Antwortbyte, 0xFF = keine Karte
+ */
+uint8_t askCard(uint8_t cmd, uint8_t crc) {
+  SPI.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
+  pinMode(kPinCs, OUTPUT);
+  digitalWrite(kPinCs, HIGH);
+  for (int i = 0; i < 10; ++i) SPI.transfer(0xFF);  // mindestens 74 Takte nach dem Einschalten
+  digitalWrite(kPinCs, LOW);
+  SPI.transfer(0xFF);
+  const uint8_t packet[6] = {static_cast<uint8_t>(0x40 | cmd), 0, 0, 0, 0, crc};
+  SPI.writeBytes(packet, sizeof(packet));
+  uint8_t r = 0xFF;
+  for (int i = 0; i < 9 && (r & 0x80); ++i) r = SPI.transfer(0xFF);
+  SPI.transfer(0xFF);  // zweites Antwortbyte von SEND_STATUS
+  digitalWrite(kPinCs, HIGH);
+  SPI.transfer(0xFF);  // Karte gibt die Datenleitung frei
+  SPI.endTransaction();
+  return (r & 0x80) ? 0xFF : r;
+}
+
+/// Steckt eine (noch nicht eingehängte) Karte? GO_IDLE_STATE, die erste Antwort darf ausbleiben.
+bool cardInserted() { return askCard(0, 0x95) == 0x01 || askCard(0, 0x95) == 0x01; }
+
+/// Ist die eingehängte Karte noch da? SEND_STATUS; eine frisch gesteckte andere Karte antwortet darauf nicht.
+bool cardStillThere() {
+  for (int i = 0; i < 3; ++i) {
+    if (askCard(13, 0x0D) == 0x00) return true;
+  }
+  return false;
 }
 
 /// Nächste laufende Nummer (bleibt über Neustarts erhalten).
@@ -109,6 +162,19 @@ void updateIndex() {
   f.close();
 }
 
+/// Kopfzeile einer älteren bezuege.csv um die Mahldauer ergänzen. Die Bezüge darunter bleiben unberührt.
+void upgradeHeader() {
+  constexpr size_t len = sizeof(kOldHeader) - 1;
+  char buf[len];
+  File f = SD.open(kSummary, FILE_READ);
+  const bool old = f && f.read(reinterpret_cast<uint8_t*>(buf), len) == len && !memcmp(buf, kOldHeader, len);
+  f.close();
+  if (!old) return;
+  f = SD.open(kSummary, "r+");
+  if (f) f.write(reinterpret_cast<const uint8_t*>(kHeader), len);
+  f.close();
+}
+
 /// Zerlegt eine CSV-Zeile (Felder in "" dürfen Kommas enthalten).
 size_t splitCsv(const String& line, String* out, size_t max) {
   size_t n = 0;
@@ -136,7 +202,40 @@ float toFloat(const String& s) { return s.length() ? s.toFloat() : NAN; }
 
 namespace shotlog {
 
-void begin() { mounted = mount(); }
+void begin() {
+  mounted = mount();
+  ++rev;
+}
+
+CardEvent poll() {
+  constexpr uint32_t kPollMs = 1500;
+  constexpr uint8_t kMaxTries = 3;
+  static uint32_t lastMs = 0;
+  static uint8_t failed = 0;  // Versuche mit der steckenden Karte
+  if (millis() - lastMs < kPollMs) return CardEvent::None;
+  lastMs = millis();
+  if (mounted) {
+    failed = 0;
+    if (cardStillThere()) return CardEvent::None;
+    SD.end();
+    mounted = false;
+    Serial.println("[sd] Karte entfernt");
+    return CardEvent::Removed;
+  }
+  if (!cardInserted()) {
+    failed = 0;
+    return CardEvent::None;
+  }
+  if (failed >= kMaxTries) return CardEvent::None;  // nicht lesbar: erst nach dem Herausziehen wieder versuchen
+  indexedSize = 0;
+  lineStarts.clear();
+  mounted = mount();
+  if (mounted) {
+    ++rev;
+    return CardEvent::Inserted;
+  }
+  return ++failed == kMaxTries ? CardEvent::Unreadable : CardEvent::None;
+}
 
 bool check() {
   if (mounted) {
@@ -151,6 +250,7 @@ bool check() {
   indexedSize = 0;  // andere Karte? Index neu aufbauen
   lineStarts.clear();
   mounted = mount();
+  if (mounted) ++rev;
   return mounted;
 }
 
@@ -159,6 +259,7 @@ bool available() { return mounted; }
 uint32_t usedMb() { return mounted ? SD.usedBytes() / (1024ULL * 1024ULL) : 0; }
 uint32_t totalMb() { return mounted ? SD.totalBytes() / (1024ULL * 1024ULL) : 0; }
 
+uint32_t revision() { return rev; }
 uint32_t savedCount() { return saved; }
 
 const char* lastFile() { return last; }
@@ -180,8 +281,8 @@ size_t list(size_t first, Entry* out, size_t max) {
   for (size_t k = first; k < total && n < max; ++k) {
     f.seek(lineStarts[total - 1 - k]);
     const String line = f.readStringUntil('\n');
-    String fld[11];
-    if (splitCsv(line, fld, 11) < 11) continue;
+    String fld[12];
+    if (splitCsv(line, fld, 12) < 11) continue;  // ältere Zeilen haben keine Mahldauer
     Entry& e = out[n++];
     e = Entry{};
     strlcpy(e.stamp, fld[0].c_str(), sizeof(e.stamp));
@@ -195,6 +296,7 @@ size_t list(size_t first, Entry* out, size_t max) {
     e.coffeeTarget = toFloat(fld[8]);
     e.fromMachine = fld[9] == "maschine";
     strlcpy(e.curve, fld[10].c_str(), sizeof(e.curve));
+    e.grindS = toFloat(fld[11]);
   }
   f.close();
   return n;
@@ -264,6 +366,7 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
   if (!isnan(rec.doseG)) f.printf("# Dosis_g: %.1f\n", rec.doseG);
   if (!isnan(rec.weightG)) f.printf("# Ertrag_g: %.1f\n", rec.weightG);
   if (!isnan(ratio)) f.printf("# Verhaeltnis: 1:%.2f\n", ratio);
+  if (rec.grindMs) f.printf("# Mahldauer_s: %.1f\n", rec.grindMs / 1000.0f);
   f.printf("# Profil: %s\n", info.profile);
   if (info.machine[0]) f.printf("# Maschine: %s\n", info.machine);
   if (!isnan(info.coffeeTemp)) f.printf("# Kaffeekessel_C: %.1f\n", info.coffeeTemp);
@@ -278,18 +381,17 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
 
   // Übersicht: Kopfzeile, wenn die Datei neu ist
   const bool fresh = !SD.exists(kSummary);
+  if (!fresh) upgradeHeader();
   File s = SD.open(kSummary, FILE_APPEND);
   bool sumOk = false;
   if (s) {
-    if (fresh) {
-      s.print("zeitpunkt,bezugszeit_s,dosis_g,ertrag_g,verhaeltnis,profil,maschine,kaffeekessel_c,"
-              "kaffeekessel_soll_c,zeit_von,kurve\n");
-    }
-    s.printf("%s,%.1f,%s,%s,%s,%s,%s,%s,%s,%s,%s\n", rec.endEpoch > cfg::kValidEpoch ? stamp : "",
+    if (fresh) s.print(kHeader);
+    s.printf("%s,%.1f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n", rec.endEpoch > cfg::kValidEpoch ? stamp : "",
              rec.durationMs / 1000.0f, num(rec.doseG, 1).c_str(), num(rec.weightG, 1).c_str(),
              num(ratio, 2).c_str(), csvText(info.profile).c_str(), csvText(info.machine).c_str(),
              num(info.coffeeTemp, 1).c_str(), num(info.coffeeTarget, 1).c_str(),
-             info.fromMachine ? "maschine" : "erkennung", path + strlen(kDir) + 1);
+             info.fromMachine ? "maschine" : "erkennung", path + strlen(kDir) + 1,
+             num(rec.grindMs ? rec.grindMs / 1000.0f : NAN, 1).c_str());
     sumOk = s.getWriteError() == 0;
     s.close();
   }
@@ -299,6 +401,7 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
   }
   strlcpy(last, path, sizeof(last));
   ++saved;
+  ++rev;
   Serial.printf("[sd] Bezug gespeichert: %s (%u Punkte)\n", path, (unsigned)n);
   return true;
 }
@@ -309,10 +412,12 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
 
 namespace shotlog {
 void begin() {}
+CardEvent poll() { return CardEvent::None; }
 bool check() { return false; }
 bool available() { return false; }
 uint32_t usedMb() { return 0; }
 uint32_t totalMb() { return 0; }
+uint32_t revision() { return 0; }
 uint32_t savedCount() { return 0; }
 const char* lastFile() { return ""; }
 bool save(const ShotRecord&, const ShotInfo&, const Point*, size_t) { return false; }

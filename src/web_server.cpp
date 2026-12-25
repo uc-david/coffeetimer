@@ -86,6 +86,7 @@ void handleStatus() {
   JsonObject live = doc["live"].to<JsonObject>();
   live["rmsDb"] = s.detector.rmsDb;
   live["grinderOn"] = s.grinderOn;
+  live["grindMs"] = s.grindMs;  // für den nächsten Bezug, 0 = nicht gemahlen
   if (s.grinderOn && s.grinderActive >= 0 && s.grinderActive < s.grinderCount) {
     live["grinderName"] = s.grinderNames[s.grinderActive];
   }
@@ -117,8 +118,12 @@ void handleStatus() {
     JsonObject h = hist.add<JsonObject>();
     h["ms"] = s.history[i].durationMs;
     h["epoch"] = static_cast<uint32_t>(s.history[i].endEpoch);
+    char stamp[20];
+    shotlog::formatStamp(s.history[i].endEpoch, stamp, sizeof(stamp));
+    h["time"] = stamp;  // wie auf der SD-Karte, zum Abgleich mit deren Liste
     if (!isnan(s.history[i].weightG)) h["g"] = s.history[i].weightG;
     if (!isnan(s.history[i].doseG)) h["dose"] = s.history[i].doseG;
+    if (s.history[i].grindMs) h["grindMs"] = s.history[i].grindMs;
   }
 
   JsonObject teach = doc["teach"].to<JsonObject>();
@@ -274,6 +279,10 @@ void handleStatus() {
   JsonObject bat = doc["battery"].to<JsonObject>();
   bat["level"] = battery::level();
   bat["charging"] = battery::charging();
+  if (battery::voltageMv()) {
+    bat["mV"] = battery::voltageMv();
+    bat["mA"] = battery::currentMa();
+  }
 
   JsonObject bd = doc["brewdb"].to<JsonObject>();
   {
@@ -303,6 +312,9 @@ void handleStatus() {
     su["coffeeId"] = st.coffeeId;
     su["recipeGrind"] = st.recipeGrind;
     su["recipeMine"] = st.recipeMine;
+    if (!isnan(st.grindTimeS)) su["grindTime"] = st.grindTimeS;
+    if (!isnan(st.recipeGrindTimeS)) su["recipeGrindTime"] = st.recipeGrindTimeS;
+    if (s.lastGrindMs) su["measuredGrind"] = roundf(s.lastGrindMs / 100.0f) / 10.0f;
     if (!isnan(st.doseG)) su["dose"] = st.doseG;
     if (!isnan(st.yieldG)) su["yield"] = st.yieldG;
     if (!isnan(st.timeS)) su["time"] = st.timeS;
@@ -316,7 +328,7 @@ void handleStatus() {
 
   JsonObject sd = doc["sd"].to<JsonObject>();
   sd["available"] = shotlog::available();
-  sd["saved"] = shotlog::savedCount();  // ändert sich -> Liste neu laden
+  sd["rev"] = shotlog::revision();  // ändert sich -> Liste neu laden
 
   sendJson(doc);
 }
@@ -492,6 +504,7 @@ void handleSdShots() {
     if (!isnan(x.durationS)) o["s"] = x.durationS;
     if (!isnan(x.doseG)) o["dose"] = x.doseG;
     if (!isnan(x.yieldG)) o["g"] = x.yieldG;
+    if (!isnan(x.grindS)) o["grind"] = x.grindS;
     if (!isnan(x.coffeeTemp)) o["temp"] = x.coffeeTemp;
     o["profile"] = x.profile;
     o["machine"] = x.machine;
@@ -783,7 +796,8 @@ void begin() {
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
                            : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
   });
-  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"grind": "14"}, {"refresh": true}
+  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"grind": "14"},
+  // {"grindTime": 8.5} (0 = keine), {"saveGrind": true}, {"refresh": true}
   server.on("/api/brewdb/setup", HTTP_POST, [] {
     JsonDocument in;
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
@@ -798,6 +812,10 @@ void begin() {
     else if (in["recipe"].is<uint32_t>()) ok = brewdb::chooseRecipe(in["recipe"]);
     else if (in["coffee"].is<uint32_t>()) ok = brewdb::chooseCoffee(in["coffee"]);
     else if (in["grind"].is<const char*>()) ok = brewdb::setGrind(in["grind"].as<String>());
+    else if (in["grindTime"].is<float>()) {
+      const float t = in["grindTime"];
+      ok = t <= 600.0f && brewdb::setGrindTime(t > 0.0f ? t : NAN);
+    }
     sendOk(ok, ok ? "" : TR("brewdb ist gerade nicht bereit, bitte noch einmal versuchen", "brewdb is not ready right now, please try again", "brewdb n’est pas prêt, réessaie", "brewdb no está listo, inténtalo de nuevo", "brewdb non è pronto, riprova"));
   });
   // Ergebnis von "load" bzw. "search"

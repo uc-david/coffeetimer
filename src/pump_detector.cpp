@@ -7,6 +7,7 @@
 #include "pump_detector.h"
 
 #include <math.h>
+#include <stdio.h>
 
 namespace {
 
@@ -24,6 +25,7 @@ constexpr uint32_t kGrinderGapMs = 300;
 constexpr uint32_t kGrinderOffMs = 1500;
 /// Mindestpegel der Mühle: Mitte zwischen ihrem Hintergrund und ihrem Mahlpegel.
 constexpr float kGrinderLevel = 0.5f;
+constexpr uint32_t kMeasureMs = 200;  ///< Mahldauer während des Laufs so oft neu bestimmen
 
 }  // namespace
 
@@ -169,6 +171,9 @@ void PumpDetector::updateGrinder(uint32_t now, float rawRmsDb) {
     raw = lvl >= kGrinderLevel * (on ? kHystLevel : 1.0f) &&
           s.clsProb >= (on ? cfg::kClsHoldProb : cfg::kClsMinProb);
   }
+  // Knapp eingelernt hält die KI auch Stille für die Mühle: Im Lauf zählt zusätzlich sein eigener Pegel
+  if (on && rawRmsDb < grinderQuietDb_) raw = false;
+  trace_.add(now, rawRmsDb, raw);
 
   if (raw) {
     if (grinderSinceMs_ == 0) grinderSinceMs_ = now;
@@ -176,17 +181,39 @@ void PumpDetector::updateGrinder(uint32_t now, float rawRmsDb) {
     if (!on && now - grinderSinceMs_ >= kGrinderOnMs) {
       status_.grinderOn = true;
       status_.grinderIndex = static_cast<int8_t>(s.clsIndex);
+      measureMs_ = 0;
+      grinderQuietDb_ = -200.0f;
     }
+    if (status_.grinderOn && now - measureMs_ >= kMeasureMs) measureGrind(now, false);
   } else if (grinderSinceMs_ && now - grinderLastMs_ > (on ? kGrinderOffMs : kGrinderGapMs)) {
+    if (on) measureGrind(now, true);
     grinderSinceMs_ = 0;
     status_.grinderOn = false;
     status_.grinderIndex = -1;
   }
 }
 
+void PumpDetector::measureGrind(uint32_t now, bool finished) {
+  measureMs_ = now;
+  const GrindTrace::Result r = trace_.measure(grinderSinceMs_, grinderLastMs_);
+  // Hebt sich der Pegel nicht ab, bleibt nur, was die KI gehört hat
+  grinderRunMs_ = r.valid ? r.ms : grinderLastMs_ - grinderSinceMs_;
+  grinderEndMs_ = r.valid ? r.endMs : grinderLastMs_;
+  if (r.valid) grinderQuietDb_ = r.limitDb - 4.0f;
+  if (!finished) return;
+  int n = snprintf(report_, sizeof(report_), "%.2f s, KI %.2f s, laut %.1f, leise %.1f, Grenze %.1f dB, * = KI hoert Muehle, alle 32 ms:\n",
+                   grinderRunMs_ / 1000.0f, (grinderLastMs_ - grinderSinceMs_) / 1000.0f, r.loudDb, r.quietDb, r.limitDb);
+  for (size_t i = trace_.indexAt(grinderSinceMs_ - GrindTrace::kBeforeMs); i < trace_.count() && n + 8 < static_cast<int>(sizeof(report_)); ++i) {
+    const GrindTrace::Point& p = trace_.at(i);
+    n += snprintf(report_ + n, sizeof(report_) - n, "%d%s ", static_cast<int>(lroundf(p.db)), p.grinder ? "*" : "");
+  }
+}
+
 void PumpDetector::reset() {
   status_ = DetectorStatus{};
   grinderSinceMs_ = 0;
+  grinderRunMs_ = 0;  // abgebrochener Lauf: Dauer unbekannt
+  trace_.clear();
   steady_.reset();
   loudSinceMs_ = 0;
   activeSinceMs_ = 0;

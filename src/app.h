@@ -22,6 +22,7 @@
 
 #include "audio_features.h"
 #include "classifier.h"
+#include "grind_timer.h"
 #include "machine.h"
 #include "pump_detector.h"
 #include "settings.h"
@@ -110,6 +111,8 @@ struct StatusSnapshot {
   char grinderNames[cfg::kMaxGrinders][GrinderProfile::kNameLen] = {};
   bool grinderOn = false;         ///< eine Mühle läuft gerade
   int8_t grinderActive = -1;      ///< welche (-1 = keine)
+  uint32_t grindMs = 0;           ///< Mahldauer für den nächsten Bezug, läuft beim Mahlen mit (0 = keine)
+  uint32_t lastGrindMs = 0;       ///< zuletzt gemessene Mahldauer, bleibt nach dem Bezug stehen
 
   // Vibration (Beschleunigungssensor)
   uint8_t vibMode = 0;            ///< vibration::Mode
@@ -281,6 +284,8 @@ class App {
   /// Klangbilder je Art (Pumpe, Mühle, Störgeräusch, Ruhe) eines Trainingssatzes.
   static void countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]);
   bool grinderWasOn_ = false;
+  GrindTimer grind_;            ///< gemessene Mahldauer
+  bool grindTopUp_ = false;     ///< der laufende Mühlenlauf ist Nachmahlen
   uint32_t grinderOffMs_ = 0;   ///< letzter Stopp der Mühle (0 = noch nie)
   bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis

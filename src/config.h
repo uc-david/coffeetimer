@@ -178,6 +178,10 @@ constexpr uint32_t kDoseValidMs = 15 * 60 * 1000;
 constexpr uint32_t kGrinderSessionMs = 10000;
 /// Mühlenstart so kurz vor einem Bezugsstart ist eine Fehlerkennung (Pumpenstart) – Dosis bleibt
 constexpr uint32_t kGrinderBeforeShotMs = 5000;
+/// Mahldauer ohne Dosier-Tara: So bald nach dem letzten Mühlenlauf gilt ein weiterer als Nachmahlen.
+constexpr uint32_t kGrindTopUpMs = 60000;
+/// Länger mahlt niemand am Stück – dann war es ein Dauergeräusch.
+constexpr uint32_t kMaxGrindMs = 180000;
 
 /// KI-Erkennung: Mindest-Wahrscheinlichkeit der erkannten Klasse für den Start
 /// und – solange sie schon gilt – zum Halten (Hysterese).

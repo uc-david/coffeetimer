@@ -22,6 +22,7 @@
 
 #include "audio_features.h"
 #include "classifier.h"
+#include "grind_trace.h"
 #include "settings.h"
 
 /// Bewertung eines Frames.
@@ -116,6 +117,12 @@ class PumpDetector {
   /// Zeitpunkt (millis) des letzten aktiven Frames – Ende des Bezugs.
   uint32_t lastActiveMs() const { return lastActiveMs_; }
 
+  /// Laufender bzw. letzter Mühlenlauf: Dauer in ms (0 = keiner oder abgebrochen) und Ende in millis().
+  uint32_t grinderRunMs() const { return grinderRunMs_; }
+  uint32_t grinderEndMs() const { return grinderEndMs_; }
+  /// Pegelverlauf des letzten Laufs für den Diagnosebericht.
+  const char* grindReport() const { return report_; }
+
   // --- Gemeinsame Berechnungen (auch vom Teach-Modus genutzt) ---------------
 
   /**
@@ -167,6 +174,14 @@ class PumpDetector {
   uint32_t vibSinceMs_ = 0;
   uint32_t grinderSinceMs_ = 0;    ///< Beginn der aktuellen Mühlen-Phase (0 = keine)
   uint32_t grinderLastMs_ = 0;     ///< letzter Frame, der nach Mühle klang
+  uint32_t grinderRunMs_ = 0;      ///< Mahldauer des laufenden bzw. letzten Laufs (0 = unbekannt)
+  uint32_t grinderEndMs_ = 0;
+  float grinderQuietDb_ = -200.0f; ///< darunter ist die laufende Mühle sicher aus
+  uint32_t measureMs_ = 0;         ///< letzte Auswertung während des Laufs
+  GrindTrace trace_;
+  static constexpr size_t kReport = 256;
+  char report_[kReport * 6] = "";  ///< Pegelverlauf des letzten Laufs (Diagnose)
+  void measureGrind(uint32_t now, bool finished);
 
   SteadinessTracker steady_;
   bool autoBgInit_ = false;     ///< automatischer Hintergrund initialisiert?

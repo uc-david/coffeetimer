@@ -157,16 +157,16 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Historie ------------------------------------------------------------ -->
-  <section class="card" data-tab="shot">
+  <!-- Letzte Bezüge ohne SD-Karte ------------------------------------------ -->
+  <section class="card" id="historyCard" data-tab="shot">
     <h2>Letzte Bezüge</h2>
     <table id="history"></table>
     <div class="row" style="margin-top:10px"><button onclick="post('/api/history/clear')">Historie löschen</button></div>
   </section>
 
-  <!-- Bezüge auf der SD-Karte (Tab5) ------------------------------------------ -->
+  <!-- Letzte Bezüge von der SD-Karte (Tab5), ersetzt die Liste darüber -->
   <section class="card hidden" id="sdCard" data-tab="shot">
-    <h2>Bezüge auf der SD-Karte</h2>
+    <h2>Letzte Bezüge</h2>
     <small style="color:var(--muted)" id="sdInfo"></small>
     <div id="sdDetail" class="sdDetail hidden"></div>
     <table id="sdTable" style="margin-top:8px"></table>
@@ -183,6 +183,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <tr><td>1. Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
       <tr><td>2. Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
       <tr><td>3. Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
+      <tr><td>4. Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
     </tbody></table>
     <div id="bdPick" class="sdDetail hidden">
       <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
@@ -576,6 +577,13 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "1. Kaffee":["1. Coffee","1. Café","1. Café","1. Caffè"],
 "2. Brühprofil":["2. Brew profile","2. Profil d’infusion","2. Perfil de extracción","2. Profilo di estrazione"],
 "3. Mahlgrad":["3. Grind setting","3. Mouture","3. Molienda","3. Macinatura"],
+"4. Mahldauer":["4. Grind time","4. Durée de mouture","4. Tiempo de molienda","4. Tempo di macinatura"],
+"Mahldauer":["Grind time","Durée de mouture","Tiempo de molienda","Tempo di macinatura"],
+"Messwert":["Measured","Mesure","Medida","Misura"],
+"zuletzt gemessen: {0}":["last measured: {0}","dernière mesure : {0}","última medición: {0}","ultima misura: {0}"],
+"{0} s gemahlen":["ground {0} s","moulu {0} s","molido {0} s","macinato {0} s"],
+"Mahldauer in Sekunden, wie an der Mühle eingestellt":["Grind time in seconds, as set on the grinder","Durée de mouture en secondes, comme réglée sur le moulin","Tiempo de molienda en segundos, como en el molino","Tempo di macinatura in secondi, come impostato sul macinino"],
+"Bitte eine Zahl eingeben, z. B. 8,5":["Please enter a number, e.g. 8.5","Saisis un nombre, p. ex. 8,5","Introduce un número, p. ej. 8,5","Inserisci un numero, es. 8,5"],
 "Wechseln":["Change","Changer","Cambiar","Cambia"],
 "Ins Profil":["To profile","Au profil","Al perfil","Nel profilo"],
 "wie im Brühprofil":["as in the profile","comme dans le profil","como en el perfil","come nel profilo"],
@@ -774,10 +782,9 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Upload fehlgeschlagen":["Upload failed","Échec de l’envoi","Error al subir","Caricamento non riuscito"],
 "WLAN-Daten speichern und Gerät neu starten?":["Save Wi-Fi data and restart the device?","Enregistrer le Wi-Fi et redémarrer l’appareil ?","¿Guardar el Wi-Fi y reiniciar el dispositivo?","Salvare il Wi-Fi e riavviare il dispositivo?"],
 "Sprache":["Language","Langue","Idioma","Lingua"],
-"Bezüge auf der SD-Karte":["Shots on the SD card", "Extractions sur la carte SD", "Extracciones en la tarjeta SD", "Erogazioni sulla scheda SD"],
 "Mehr laden":["Load more", "Charger plus", "Cargar más", "Carica altre"],
 "Alle als CSV":["All as CSV", "Tout en CSV", "Todo como CSV", "Tutte in CSV"],
-"{0} Bezüge gespeichert – antippen für die Brühkurve":["{0} shots saved – tap for the brew curve", "{0} extractions enregistrées – toucher pour la courbe", "{0} extracciones guardadas – toca para ver la curva", "{0} erogazioni salvate – tocca per la curva"],
+"{0} Bezüge auf der SD-Karte – antippen für die Brühkurve":["{0} shots on the SD card – tap for the brew curve", "{0} extractions sur la carte SD – toucher pour la courbe", "{0} extracciones en la tarjeta SD – toca para ver la curva", "{0} erogazioni sulla scheda SD – tocca per la curva"],
 "Bezugszeit":["Shot time", "Durée d’extraction", "Tiempo de extracción", "Tempo di erogazione"],
 "Dosis":["Dose", "Dose", "Dosis", "Dose"],
 "Ertrag":["Yield", "Rendement", "Rendimiento", "Resa"],
@@ -899,6 +906,7 @@ function render(s) {
   else if (!s.profile.valid) txt = t('Kein Profil');
   else if (s.pumpOn) { txt = t('Pumpe läuft'); on = true; }
   else if (s.live.grinderOn) txt = t('{0} läuft', s.live.grinderName || t('Mühle'));
+  if (s.live.grindMs && !s.running && !s.pumpOn && s.teach.phase === 'idle') txt += ' · ' + (s.live.grinderOn ? fmtSec(s.live.grindMs) + ' s' : t('{0} s gemahlen', fmtSec(s.live.grindMs)));
   // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
   st.textContent = txt; st.classList.toggle('on', on);
 
@@ -1004,11 +1012,15 @@ function render(s) {
   });
 
   renderTeach(s.teach);
-  renderHistory(s.history);
-  if (s.sd) {
-    $('sdCard').classList.toggle('hidden', !s.sd.available);
-    const key = s.sd.available + ':' + s.sd.saved;  // Karte gesteckt oder neuer Bezug -> neu laden
-    if (s.sd.available && key !== sdKey) { sdKey = key; loadSd(false); }
+  // Eine Liste: von der SD-Karte, wenn eine steckt, sonst die seit dem Start gemerkten Bezüge
+  const onSd = !!(s.sd && s.sd.available);
+  $('sdCard').classList.toggle('hidden', !onSd);
+  $('historyCard').classList.toggle('hidden', onSd);
+  if (!onSd) { sdKey = ''; renderHistory(s.history); }
+  else {
+    if (String(s.sd.rev) !== sdKey) { sdKey = String(s.sd.rev); loadSd(false); }  // Karte gesteckt oder neuer Bezug
+    const k = JSON.stringify(s.history);
+    if (k !== ramKey) { ramKey = k; ramShots = s.history; renderSd(); }
   }
 
   // Profil / Netzwerk
@@ -1108,12 +1120,14 @@ function renderHistory(h) {
     if (e.dose !== undefined) {
       g = `${e.dose.toFixed(1)} g → ${g || '?'}` + (e.g !== undefined ? ` (1:${(e.g / e.dose).toFixed(1)})` : '');
     }
+    if (e.grindMs) g = [t('{0} s gemahlen', fmtSec(e.grindMs)), g].filter(Boolean).join(' · ');
     return `<tr><td>${when}</td><td style="color:var(--muted)">${g}</td><td><b>${fmtSec(e.ms)} s</b></td></tr>`;
   }).join('');
 }
 
 // --- Bezüge auf der SD-Karte ------------------------------------------------
-let sdShots = [], sdTotal = 0, sdKey = '', sdSelFile = '';
+let sdShots = [], sdTotal = 0, sdKey = '', sdSelFile = '', sdLoaded = false;
+let ramShots = [], ramKey = '';  // seit dem Start gemerkte Bezüge
 async function loadSd(more) {
   const first = more ? sdShots.length : 0;
   try {
@@ -1121,8 +1135,9 @@ async function loadSd(more) {
     const j = await r.json();
     sdTotal = j.total || 0;
     sdShots = more ? sdShots.concat(j.shots || []) : (j.shots || []);
+    sdLoaded = true;
     renderSd();
-  } catch (e) { /* nächster Versuch beim nächsten Bezug */ }
+  } catch (e) { if (!more) setTimeout(() => { sdKey = ''; }, 3000); }  // dann neuer Versuch
 }
 /** "JJJJ-MM-TT hh:mm:ss" -> lokales Datum mit Uhrzeit */
 function fmtStamp(s) {
@@ -1133,16 +1148,24 @@ function fmtStamp(s) {
 function doseYield(e) {
   let g = e.g !== undefined ? `${e.g.toFixed(1)} g` : '';
   if (e.dose !== undefined) g = `${e.dose.toFixed(1)} g → ${g || '?'}` + (e.g !== undefined ? ` (1:${(e.g / e.dose).toFixed(1)})` : '');
-  return g;
+  return [e.grind !== undefined ? t('{0} s gemahlen', e.grind.toFixed(1)) : '', g].filter(Boolean).join(' · ');
+}
+/** Bezüge, die noch nicht auf der Karte stehen (Endgewicht läuft noch, Schreibfehler) */
+function unsavedShots() {
+  const newest = sdShots.reduce((m, e) => e.time > m ? e.time : m, '');
+  return ramShots.filter(e => e.time > newest)
+    .map(e => ({ time: e.time, s: e.ms / 1000, g: e.g, dose: e.dose, grind: e.grindMs ? e.grindMs / 1000 : undefined }));
 }
 function renderSd() {
-  $('sdInfo').textContent = t('{0} Bezüge gespeichert – antippen für die Brühkurve', sdTotal);
+  if (!sdLoaded) return;
+  $('sdInfo').textContent = t('{0} Bezüge auf der SD-Karte – antippen für die Brühkurve', sdTotal);
   $('sdMore').classList.toggle('hidden', sdShots.length >= sdTotal);
   const tb = $('sdTable');
-  if (!sdShots.length) { tb.innerHTML = `<tr><td style="color:var(--muted)">${t('Noch keine Bezüge')}</td><td></td></tr>`; return; }
-  tb.innerHTML = sdShots.map((e, i) =>
-    `<tr class="click${e.file === sdSelFile ? ' sel' : ''}" onclick="showSdShot(${i})"><td>${fmtStamp(e.time)}</td>` +
-    `<td style="color:var(--muted)">${doseYield(e)}</td><td><b>${e.s !== undefined ? e.s.toFixed(1) : '?'} s</b></td></tr>`).join('');
+  const fresh = unsavedShots();
+  if (!sdShots.length && !fresh.length) { tb.innerHTML = `<tr><td style="color:var(--muted)">${t('Noch keine Bezüge')}</td><td></td></tr>`; return; }
+  const cells = e => `<td>${fmtStamp(e.time)}</td><td style="color:var(--muted)">${doseYield(e)}</td><td><b>${e.s !== undefined ? e.s.toFixed(1) : '?'} s</b></td></tr>`;
+  tb.innerHTML = fresh.map(e => '<tr>' + cells(e)).join('') + sdShots.map((e, i) =>
+    `<tr class="click${e.file === sdSelFile ? ' sel' : ''}" onclick="showSdShot(${i})">` + cells(e)).join('');
 }
 function closeSdShot() { sdSelFile = ''; $('sdDetail').classList.add('hidden'); renderSd(); }
 async function showSdShot(i) {
@@ -1161,6 +1184,7 @@ async function showSdShot(i) {
   if (e.dose !== undefined) info.push(kvs('Dosis', e.dose.toFixed(1) + ' g'));
   if (e.g !== undefined) info.push(kvs('Ertrag', e.g.toFixed(1) + ' g'));
   if (e.dose !== undefined && e.g !== undefined) info.push(kvs('Verhältnis', '1:' + (e.g / e.dose).toFixed(2)));
+  if (e.grind !== undefined) info.push(kvs('Mahldauer', e.grind.toFixed(1) + ' s'));
   if (e.temp !== undefined) info.push(kvs('Kaffeekessel', e.temp.toFixed(1) + ' °C'));
   info.push(kvs('Profil', esc(e.profile || '–')));
   if (e.machine) info.push(kvs('Maschine', esc(e.machine)));
@@ -1453,6 +1477,7 @@ showTab(location.hash.slice(1));
 let brewdbLoaded = false, brewdbImporting = false;
 let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {};
 const bdNum = v => LANG === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ',');
+const bdSec = v => { const s = v.toFixed(2).replace(/0$/, ''); return LANG === 'en' ? s : s.replace('.', ','); };  // Mahldauer: 8,5 oder 2,25
 const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => bdNum(v) + ' g').join(' → '),
                        o.time !== undefined ? o.time.toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
 function renderBrewdbSetup(b) {
@@ -1460,6 +1485,10 @@ function renderBrewdbSetup(b) {
   const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
   const html = { bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, bdTarget(s)), bdGrind: cell(s.grind, s.recipe && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : s.recipe && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = s.recipe ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
+  html.bdGrindTime = cell(gt, [rt && (gt === rt ? t('wie im Brühprofil') : t('im Brühprofil: {0}', rt)), mt && t('zuletzt gemessen: {0}', mt)].filter(Boolean).join(' · '));
+  $('bdGrindTimeSave').classList.toggle('hidden', !(s.recipe && s.recipeMine && gt && gt !== rt));
+  $('bdMeasured').classList.toggle('hidden', !mt || Math.abs(s.measuredGrind - s.grindTime) < 0.08);
   $('bdGrindSave').classList.toggle('hidden', !(s.recipe && s.recipeMine && s.grind && s.grind !== s.recipeGrind));
   for (const k in html) if ($(k)._html !== html[k]) $(k).innerHTML = $(k)._html = html[k];
   if (bdResultSeq >= 0 && b.resultSeq !== bdResultSeq && b.result) toast(b.result);
@@ -1495,6 +1524,14 @@ async function chooseBrewdb(id) { if (await bdPost({ [bdPickKind]: id })) closeB
 function grindBrewdb() {
   const v = prompt(t('Mahlgrad für alle neuen Bezüge'), bdNow.grind || '');
   if (v !== null) bdPost({ grind: v.trim() });
+}
+function grindTimeBrewdb() {
+  const old = bdNow.grindTime !== undefined ? bdNow.grindTime : bdNow.measuredGrind;
+  const v = prompt(t('Mahldauer in Sekunden, wie an der Mühle eingestellt'), old !== undefined ? bdSec(old) : '');
+  if (v === null) return;
+  const n = v.trim() ? Number(v.trim().replace(',', '.')) : 0;
+  if (v.trim() && !(n >= 0.1 && n <= 600)) return toast(t('Bitte eine Zahl eingeben, z. B. 8,5'));
+  bdPost({ grindTime: n });
 }
 function renderBrewdb(b, sd) {
   if (!b) return;

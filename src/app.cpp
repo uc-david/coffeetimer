@@ -14,6 +14,7 @@
 
 #include <new>
 
+#include "battery.h"
 #include "machine.h"
 #include "scale.h"
 #include "vibration.h"
@@ -231,6 +232,7 @@ void App::handleFrame(AudioFrame& f) {
         Serial.printf("[detect] Mühle kurz vor dem Bezug ignoriert – Dosis %.1f g bleibt\n", doseG_);
       }
       grinderTareMs_ = 0;
+      grind_.shotStarted(f.timestampMs);
       // Waage: Dosier-Tara beenden, tarieren und ggf. ihren Timer mitstarten
       scale::clearDoseOffset();
       const scale::Config sc = scale::config();
@@ -265,6 +267,7 @@ void App::handleFrame(AudioFrame& f) {
           if (f.timestampMs - doseAtMs_ < cfg::kDoseValidMs) timer_.setLatestDose(doseG_);
           doseG_ = NAN;
         }
+        if (timer_.lastStopRecorded()) timer_.setLatestGrind(grind_.take(f.timestampMs));
       }
       break;
     }
@@ -286,9 +289,17 @@ void App::handleFrame(AudioFrame& f) {
 
 void App::handleGrinder(const AudioFrame& f) {
   const bool on = detector_.status().grinderOn;
-  if (!on && grinderWasOn_) grinderOffMs_ = f.timestampMs ? f.timestampMs : 1;
+  if (!on && grinderWasOn_) {
+    grinderOffMs_ = f.timestampMs ? f.timestampMs : 1;
+    // Während eines Bezugs ist es keine Mühle (oder sie mahlt schon für einen anderen)
+    if (detector_.grinderRunMs() && !timer_.running()) {
+      grind_.finished(detector_.grinderEndMs() - detector_.grinderRunMs(), detector_.grinderEndMs(), grindTopUp_);
+      Serial.printf("[detect] Mahldauer %.1f s%s\n", grind_.pendingMs() / 1000.0f, grindTopUp_ ? " (mit Nachmahlen)" : "");
+    }
+  }
   // Erneuter Start kurz nach dem Stopp: derselbe Mahlvorgang (Erkennung flackert)
   const bool sameSession = grinderOffMs_ && f.timestampMs - grinderOffMs_ < cfg::kGrinderSessionMs;
+  if (on && !grinderWasOn_) grindTopUp_ = sameSession;
   if (on && !grinderWasOn_ && !sameSession) {
     const int8_t gi = detector_.status().grinderIndex;
     Serial.printf("[detect] %s läuft\n", gi >= 0 && gi < grinders_.count ? grinders_.names[gi] : "Mühle");
@@ -300,6 +311,8 @@ void App::handleGrinder(const AudioFrame& f) {
     const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs &&
                         !isnan(shown) && shown > -2.0f && shown <= cfg::kMaxDoseG;
     const scale::Config sc = scale::config();
+    // Mahldauer: Mit Dosier-Tara entscheidet die Waage, ob nachgemahlen wird, sonst der Abstand
+    grindTopUp_ = recent || (!(sc.grindTare && scale::connected()) && grind_.pendingMs() && grind_.sinceEndMs(f.timestampMs) < cfg::kGrindTopUpMs);
     // Läuft ein Bezug, ist es keine Mühle (oder sie stört nur): nie mitten im Bezug tarieren
     if (sc.grindTare && scale::connected() && !recent && !timer_.running()) {
       // Steht der leere Siebträger schon auf der Waage (oder wartet die Taste noch auf
@@ -399,6 +412,8 @@ void App::diagnosticsText(String& out) {
       (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
+  if (battery::voltageMv()) add("Akku: %d %%, %.2f V, %+d mA", battery::level(), battery::voltageMv() / 1000.0f, battery::currentMa());
+
   const PumpProfile& p = profile_;
   add("Profil: gueltig=%d Aufnahmen=%u SchwankungMax=%.1fdB Hintergrund %.1f dB, Pumpe(leise) %.1f dB, Qualitaet %.0f, Stoergeraeusche %u",
       p.valid, p.recordings, p.steadyThreshold, p.bgRmsDb, p.pumpRmsDb, p.quality, noise_.count);
@@ -424,8 +439,9 @@ void App::diagnosticsText(String& out) {
       snprintf(lvl, sizeof(lvl), " (Pegel %.1f / Hintergrund %.1f dB)", e.levelDb, e.bgRmsDb);
       names += (i ? ", " : "") + String(grinders_.names[i]) + lvl;
     }
-    add("Muehlen: %u [%s], erkannt %lu x, Dosier-Tara %s, Dosis %.1f g", grinders_.count,
-        names.c_str(), (unsigned long)grinderStarts_, scale::doseMode() ? "aktiv" : "aus", doseG_);
+    add("Muehlen: %u [%s], erkannt %lu x, zuletzt %.1f s gemahlen, Dosier-Tara %s, Dosis %.1f g", grinders_.count,
+        names.c_str(), (unsigned long)grinderStarts_, grind_.lastMs() / 1000.0f, scale::doseMode() ? "aktiv" : "aus", doseG_);
+    if (detector_.grindReport()[0]) out += String("  Letzter Muehlenlauf: ") + detector_.grindReport() + "\n";
   }
 
   {
@@ -490,6 +506,11 @@ void App::snapshot(StatusSnapshot& out) {
   memcpy(out.grinderNames, grinders_.names, sizeof(out.grinderNames));
   out.grinderActive = detector_.status().grinderIndex;
   out.grinderOn = detector_.status().grinderOn;
+  out.grindMs = grind_.pendingMs();
+  if (out.grinderOn && !timer_.running()) {
+    out.grindMs = (grindTopUp_ ? out.grindMs : 0) + detector_.grinderRunMs();
+  }
+  out.lastGrindMs = grind_.lastMs();
   out.clsReady = classifier_.ready();
   out.clsPumpKnown = classifier_.hasKind(classifier::Kind::Pump);
   out.clsClasses = classifier_.classCount();
@@ -744,6 +765,7 @@ bool App::cmdTarePortafilter(float* storedG, bool* waiting) {
   if (wait) scale::tareWithPortafilterWhenStable();
   else scale::tareWithPortafilter();
   doseG_ = NAN;
+  grind_.clear();
   doseTareMs_ = millis();  // Mühlenstart gilt als Nachmahlen -> keine zweite Tara
   return true;
 }

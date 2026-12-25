@@ -99,6 +99,7 @@ size_t scan(uint32_t& oldest, uint32_t& newest) {
 }
 
 float round1(float v) { return roundf(v * 10.0f) / 10.0f; }
+float round2(float v) { return roundf(v * 100.0f) / 100.0f; }  ///< Mahldauer: Mühlen lassen sich auf 0,05 s einstellen
 
 /// Offene Verbindung zu brewdb, nur im Versand-Task. Der TLS-Aufbau kostet den Tab5 rund 4 s
 /// (mehrere P-384-Signaturen), deshalb bleibt sie für Folgeanfragen bestehen.
@@ -173,10 +174,12 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.roaster = a["roaster"] | "";
   s.grinder = a["grinder"] | "";
   s.grind = brewdb::commaGrind(a["grind"] | "");
+  s.grindTimeS = a["grind_time"] | NAN;
   const JsonObjectConst r = a["recipe"];
   s.recipe = r["title"] | "";
   if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
   s.recipeGrind = brewdb::commaGrind(r["grind"] | "");
+  s.recipeGrindTimeS = r["grind_time"] | NAN;
   s.recipeMine = r["mine"] | false;
   s.doseG = r["dose"] | NAN;
   s.yieldG = r["yield"] | NAN;
@@ -233,6 +236,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.coffeeId = o["coffee_id"] | 0u;
         ch.coffee = cof;
         ch.grind = brewdb::commaGrind(o["grind"] | "");
+        ch.grindTimeS = o["grind_time"] | NAN;
         ch.mine = o["mine"] | false;
       }
       items.push_back(ch);
@@ -322,7 +326,7 @@ void work(Link& link) {
 }
 
 /// Bezug als Datei in die Warteschlange legen. @return false bei Schreibfehler
-bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, float yield, float temp, const char* machineName,
+bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, float yield, float temp, uint32_t grindMs, const char* machineName,
              const shotlog::Point* pts, size_t n) {
   JsonDocument doc;
   doc["id"] = id;
@@ -332,6 +336,7 @@ bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, 
   if (!isnan(dose)) doc["dose_g"] = round1(dose);
   if (!isnan(yield)) doc["yield_g"] = round1(yield);
   if (!isnan(temp)) doc["temp_c"] = round1(temp);
+  if (grindMs) doc["grind_ms"] = grindMs;
   if (machineName[0]) doc["machine"] = machineName;
   if (pts && n > 1) {
     JsonArray arr = doc["curve"].to<JsonArray>();
@@ -404,7 +409,7 @@ void importNext() {
     std::unique_ptr<shotlog::Point[]> pts(new (std::nothrow) shotlog::Point[kRead]);
     const size_t n = pts ? shotlog::readCurve(e->curve, pts.get(), kRead) : 0;
     if (!enqueue(id, ended, lroundf(e->durationS * 1000.0f), e->doseG, e->yieldG,
-                 isnan(e->coffeeTarget) ? e->coffeeTemp : e->coffeeTarget, e->machine, pts.get(), n)) {
+                 isnan(e->coffeeTarget) ? e->coffeeTemp : e->coffeeTarget, isnan(e->grindS) ? 0 : lroundf(e->grindS * 1000.0f), e->machine, pts.get(), n)) {
       imp.running = false;  // Flash voll: nicht endlos weiter versuchen
       saveImport();
       return;
@@ -605,7 +610,7 @@ void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Po
     id = r;
   }
   enqueue(id, rec.endEpoch, rec.durationMs, rec.doseG, rec.weightG, isnan(info.coffeeTarget) ? info.coffeeTemp : info.coffeeTarget,
-          info.machine, pts, n);
+          rec.grindMs, info.machine, pts, n);
 }
 
 size_t startImport() {
@@ -706,6 +711,13 @@ bool setGrind(const String& grind) {
   return change(d);
 }
 
+bool setGrindTime(float seconds) {
+  JsonDocument d;
+  if (isnan(seconds)) d["grind_time"] = nullptr;
+  else d["grind_time"] = round2(seconds);
+  return change(d);
+}
+
 bool saveGrind() {
   JsonDocument d;
   d["save_grind"] = true;
@@ -725,6 +737,8 @@ bool createRecipe(const Draft& r) {
   put("dose", r.doseG);
   put("yield", r.yieldG);
   put("time", r.timeS);
+  if (isnan(r.grindTimeS)) d["grind_time"] = nullptr;
+  else d["grind_time"] = round2(r.grindTimeS);
   return change(d, "/recipes");
 }
 

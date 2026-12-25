@@ -14,6 +14,7 @@
 #include "machine.h"
 #include "scale.h"
 #include "settings.h"
+#include "shot_log.h"
 #include "ui.h"
 #include "vibration.h"
 
@@ -246,7 +247,7 @@ int buildItems(SetItem* out, SetGroup group) {
   if (snap.noiseCount > 0) all[n++] = SetItem::Noise;
   all[n++] = SetItem::Language;
   all[n++] = SetItem::ScreenOff;
-  all[n++] = SetItem::ClearHistory;
+  if (!shotlog::available()) all[n++] = SetItem::ClearHistory;  // mit SD-Karte kommt die Liste von dort
   all[n++] = SetItem::ResetProfile;
 
   if (noiseSel >= snap.noiseCount) noiseSel = 0;

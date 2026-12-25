@@ -19,6 +19,7 @@ struct ShotRecord {
   time_t endEpoch = 0;      ///< Uhrzeit des Endes (0 = unbekannt, kein NTP)
   float weightG = NAN;      ///< Gewicht in der Tasse (Waage), NAN = keine Waage
   float doseG = NAN;        ///< gewogenes Kaffeemehl (Dosier-Tara), NAN = unbekannt
+  uint32_t grindMs = 0;     ///< gemessene Laufzeit der Mühle, 0 = nicht gemessen
 };
 
 class ShotTimer {
@@ -41,6 +42,8 @@ class ShotTimer {
   void setLatestWeight(float g);
   /// Setzt die Kaffeemehl-Dosis des neuesten Historien-Eintrags.
   void setLatestDose(float g);
+  /// Setzt die gemessene Mahldauer des neuesten Historien-Eintrags.
+  void setLatestGrind(uint32_t ms);
 
   /// Setzt die Anzeige auf 0 (ohne Historien-Eintrag).
   void reset();

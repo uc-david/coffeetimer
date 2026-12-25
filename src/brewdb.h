@@ -52,6 +52,7 @@ struct Choice {
   // nur Brühprofile:
   uint32_t coffeeId = 0;
   String coffee, grind;
+  float grindTimeS = NAN;
   bool mine = false;
 };
 
@@ -60,7 +61,7 @@ struct Draft {
   uint32_t copyOf = 0;    ///< Vorlage (0 = ohne)
   uint32_t coffeeId = 0;
   String title, coffee, grind;
-  float doseG = NAN, yieldG = NAN, timeS = NAN;
+  float doseG = NAN, yieldG = NAN, timeS = NAN, grindTimeS = NAN;
 };
 
 /// Was auf brewdb für das aktive Erkennungsprofil eingestellt ist.
@@ -71,6 +72,8 @@ struct Setup {
   String recipe;        ///< Name des Brühprofils ("" = keins)
   float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil
   String grinder, grind;
+  float grindTimeS = NAN;        ///< an der Mühle eingestellte Mahldauer
+  float recipeGrindTimeS = NAN;  ///< Mahldauer im Brühprofil
   String recipeGrind;       ///< Mahlgrad im Brühprofil (weicht evtl. vom eingestellten ab)
   bool recipeMine = false;  ///< eigenes Brühprofil, darf geändert werden
   String slotCoffee[cfg::kProfileSlots];  ///< Kaffee je Erkennungsprofil
@@ -100,9 +103,10 @@ bool searchCoffees(const String& text);  ///< leer = zuletzt verwendete
 bool chooseRecipe(uint32_t id);
 bool chooseCoffee(uint32_t id);
 bool setGrind(const String& grind);
+bool setGrindTime(float seconds);  ///< NAN = keine
 /// "4.6" -> "4,6": Eingabe mit Punkt oder Komma, gespeichert und gezeigt wird das Komma. "2.5.1" bleibt.
 String commaGrind(const String& grind);
-bool saveGrind();  ///< eingestellten Mahlgrad ins eigene Brühprofil übernehmen
+bool saveGrind();  ///< Mahlgrad und Mahldauer ins eigene Brühprofil übernehmen
 /// Legt ein privates Brühprofil auf brewdb an und wählt es aus.
 bool createRecipe(const Draft& d);
 /// Hat der letzte Auftrag geklappt?

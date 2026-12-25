@@ -25,7 +25,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 - **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
 - **Webseite** mit allen Einstellungen, Historie, Profil-Export/-Import, Diagnosebericht und Firmware-Update.
-- **Akkuanzeige**, Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
+- **Akkuanzeige** (am Tab5 aus Spannung und Strom geschätzt, auch beim Laden), Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
 
 ## Hardware
 
@@ -100,12 +100,13 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
-  mit Uhrzeit, Gewicht und Verhältnis – antippen öffnet alle Bezüge der SD-Karte. Unten **TEACH** · **RESET** · **MENÜ**.
+  mit Uhrzeit bzw. Datum, Gewicht und Verhältnis. Steckt eine SD-Karte, kommen sie von dort (auch nach einem
+  Neustart), antippen öffnet alle. Unten **TEACH** · **RESET** · **MENÜ**.
 - **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Waage, Maschine, SD-Karte,
   Firmware), *Profile* (wählen, umbenennen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
   Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
   Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Sprache, Display dimmen,
-  Historie, WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
+  Historie (nur ohne SD-Karte), WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
   Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
   Finger verschieben. Lösch-Aktionen erst nach zweitem Tippen („SICHER?“).
 - **Schalter**, die die Maschine umstellen (Ein/Standby, Dampfkessel …), zeigen „schaltet …“, bis die Maschine
@@ -122,7 +123,7 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
 ### Bezüge automatisch an brewdb.coffee senden
 
 Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [brewdb.coffee](https://brewdb.coffee) laden: Zeit, Dosis,
-Gewicht in der Tasse, eingestellte Temperatur, Maschine und mit Waage die Brühkurve.
+Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und mit Waage die Brühkurve.
 
 1. Auf brewdb.coffee anmelden, *Tagebuch → Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
@@ -133,9 +134,11 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine und mit Waage die Brühk
       Kaffees, *ALLE* auch die übrigen. Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
    3. **Mahlgrad** nachstellen. Weicht er vom Brühprofil ab, steht das dabei; *INS PROFIL* übernimmt ihn dorthin.
       Punkt und Komma gehen beide, gespeichert wird das Komma.
+   4. **Mahldauer**, die an der Mühle eingestellt ist. *MESSWERT* übernimmt die zuletzt gemessene Zeit, *INS PROFIL*
+      schreibt Mahlgrad und Mahldauer ins Brühprofil.
 
    **Neues Brühprofil am Tab5:** *Brühprofil → WÄHLEN*, dann bei einem vorhandenen *KOPIEREN* oder unten *NEU*. Name,
-   Kaffee, Dosis, Ertrag, Zeit und Mahlgrad anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
+   Kaffee, Dosis, Ertrag, Zeit, Mahlgrad und Mahldauer anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
    Das Profil ist auf brewdb zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
 
 Die Auswahl gilt für alle neuen Bezüge. Jedes Erkennungsprofil (Maschine, Ort) merkt sich seine eigene: Wer das
@@ -158,11 +161,14 @@ Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald 
 (ca. 5 s nach dem Pumpenstopp). Läufe unter der Mindestdauer (z. B. Spülen) zählen nicht.
 
 - `/coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv`: oben die Daten des Bezugs als `#`-Zeilen
-  (Bezugszeit, Dosis, Ertrag, Verhältnis, Profil, Maschine, Kesseltemperatur), darunter die Brühkurve
+  (Bezugszeit, Dosis, Ertrag, Verhältnis, Mahldauer, Profil, Maschine, Kesseltemperatur), darunter die Brühkurve
   `zeit_s,gewicht_g,durchfluss_g_s` (mit Waage)
-- `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation
+- `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation.
+  Die gemessene Mahldauer steht hinten. Eine ältere Datei bekommt die Spalte beim nächsten Bezug, ihre
+  Kessel-Spalten heißen dann `kessel_c` und `kessel_soll_c`
 
-Die Karte darf gewechselt werden; *Menü → Gerät → SD-Karte → PRÜFEN* zeigt, ob sie erkannt wird.
+Die Karte darf im Betrieb gesteckt, gezogen und gewechselt werden, das Tab5 erkennt es nach etwa zwei Sekunden
+(nicht während eines Bezugs). *Menü → Gerät → SD-Karte → PRÜFEN* prüft sofort.
 
 **Ansehen:**
 
@@ -170,7 +176,8 @@ Die Karte darf gewechselt werden; *Menü → Gerät → SD-Karte → PRÜFEN* ze
   (neueste zuerst) zeigt Datum, Profil, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
   ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Profil,
   Maschine und die Brühkurve; **« NEUER** / **ÄLTER »** blättert.
-- **Webseite:** Bereich *Bezüge auf der SD-Karte* (nur mit Karte): Liste, Klick zeigt Angaben und Brühkurve,
+- **Webseite:** Bereich *Letzte Bezüge*. Mit Karte kommt die Liste von dort, sonst zeigt er die Bezüge seit dem
+  Start. Klick zeigt Angaben und Brühkurve,
   *Kurve als CSV* bzw. *Alle als CSV* lädt die Dateien herunter.
 - **API:** `GET /api/sd/shots?first=0&count=30` (Liste als JSON), `GET /api/sd/file?name=bezuege.csv` bzw.
   `?name=kurven/….csv` (`&dl=1` zum Herunterladen). Andere Pfade werden abgelehnt.
@@ -262,6 +269,11 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      nächsten Bezug, wenn der innerhalb von 15 min folgt. Wird die Mühle weniger als 5 s vor einem Bezugsstart
      erkannt, war das der Pumpenstart (klingt kurz wie die Mühle) – die Dosis von vorher bleibt dem Bezug.
      Bis die Waage eine Dosier-Tara ausgeführt hat, steht groß „tariere …“ statt des Gewichts.
+- **Mahldauer messen** (auch ohne Waage, mit eingelernter Mühle): Das Gerät stoppt, wie lange die Mühle zu hören ist,
+  ab etwa 1 s Laufzeit. Die Zeit läuft in der Statuszeile mit und gehört wie die Dosis zum nächsten Bezug innerhalb von
+  15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf brewdb.coffee. Nachmahlen wird addiert: mit
+  Mühlen-Tara, solange die Waage Kaffeemehl zeigt, sonst bis 60 s nach dem letzten Lauf. Mahlen während eines
+  laufenden Bezugs wird nicht gemessen. Die Zeit kommt vom Geräusch und kann von der Anzeige der Mühle leicht abweichen.
 - **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
   ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim
   letzten Bezug mit der Tasse tariert wurde und ohne Tasse im Minus steht. Dafür zuerst die Tasse abnehmen, dann
@@ -382,6 +394,8 @@ und die Antwort auf den letzten Befehl.
 | `src/classifier.*` | KI-Erkennung: auf dem Gerät trainierter Klassifikator (LDA) |
 | `src/vibration.*` | Vibrationserkennung (Beschleunigungssensor) |
 | `src/shot_timer.*` | Timer und Historie |
+| `src/grind_trace.h` | Mahldauer aus dem Pegelverlauf |
+| `src/grind_timer.h` | gemessene Mahldauer für den nächsten Bezug |
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
 | `src/machine.*` | La-Marzocco-Maschine über Bluetooth (Bezugsmeldungen, Status, Steuerung) |
@@ -402,6 +416,7 @@ und die Antwort auf den letzten Befehl.
 | `src/datetime.*` | Uhrzeit und RTC |
 | `src/ota.*` | Firmware-Update über WLAN |
 | `src/battery.*` | Akkustand |
+| `src/battery_gauge.h` | Ladestand des Tab5 aus Spannung und Strom |
 
 ## Lizenz
 
