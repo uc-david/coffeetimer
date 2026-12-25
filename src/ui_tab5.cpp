@@ -36,6 +36,7 @@
 
 #include "app.h"
 #include "battery.h"
+#include "brewdb.h"
 #include "datetime.h"
 #include "fonts_tab5.h"
 #include "i18n.h"
@@ -44,6 +45,7 @@
 #include "scale.h"
 #include "settings.h"
 #include "shot_log.h"
+#include "shot_recorder.h"
 #include "ui_model.h"
 #include "vibration.h"
 
@@ -890,127 +892,20 @@ void cardHistory(int x, int y, int w, int h) {
 // Brühkurve: Gewicht und Durchfluss über die Bezugszeit
 // ---------------------------------------------------------------------------
 using CurvePoint = shotlog::Point;  ///< Bezugszeit (ms), Gewicht (g), Durchfluss (g/s)
-/// Jeder Messwert der Waage (meist 10/s) wird ein Punkt: 120 s ohne Ausdünnen.
-constexpr size_t kCurveMax = 1200;
-constexpr uint32_t kCurveMinStepMs = 50;   ///< dichter als 20 Punkte/s nicht
-constexpr uint32_t kCurveFlowMs = 1000;    ///< Zeitfenster für den Durchfluss
-/// Fällt das Gewicht zwischen zwei Messwerten um mehr, wurde tariert.
-constexpr float kCurveTareDropG = 2.0f;
-/// Steigt es schneller (g/s), ist es kein Kaffee: Tara aus dem Minus, Tasse aufgestellt …
-constexpr float kCurveMaxFlowGs = 20.0f;
-CurvePoint curve[kCurveMax];
-size_t curveN = 0;
-uint32_t curveStepMs = kCurveMinStepMs;  ///< Mindestabstand (verdoppelt sich beim Ausdünnen)
-bool curveShot = false;       ///< Bezug läuft (Aufzeichnung aktiv)
-uint32_t curveStartMs = 0;    ///< millis() bei Bezugszeit 0
-uint32_t curveLastMs = 0;     ///< Empfangszeit des zuletzt übernommenen Messwerts
-uint32_t snapMs = 0;          ///< millis() beim letzten Snapshot (für die Bezugszeit)
-
-void clearCurve() {
-  curveN = 0;
-  curveStepMs = kCurveMinStepMs;
-}
-
-// --- Aufzeichnung auf der SD-Karte -------------------------------------------------
-shotlog::ShotInfo shotInfo;   ///< Angaben vom Beginn des laufenden/letzten Bezugs
-uint32_t saveDueMs = 0;       ///< dann speichern (Endgewicht steht fest); 0 = nichts offen
-ShotRecord histMark;          ///< neuester Historien-Eintrag vor dem Bezug
-size_t histMarkCount = 0;
+uint32_t snapMs = 0;  ///< millis() beim letzten Snapshot (für die Bezugszeit)
 /// Toast nach dem Speichern (erst im nächsten Bild, toast() ist weiter unten definiert)
 const char* sdMessage = nullptr;
 
-/// Bezug speichern, sobald er in der Historie steht (zu kurze Läufe zählen nicht).
-void saveShot() {
-  saveDueMs = 0;
-  if (snap.historyCount == 0) return;
-  const ShotRecord& r = snap.history[0];
-  if (snap.historyCount == histMarkCount && r.durationMs == histMark.durationMs && r.endEpoch == histMark.endEpoch) {
-    return;  // kein neuer Eintrag
-  }
-  if (shotlog::save(r, shotInfo, curve, curveN)) sdMessage = TR("Bezug auf der SD-Karte gespeichert", "Shot saved to the SD card", "Extraction enregistrée sur la carte SD", "Extracción guardada en la tarjeta SD", "Erogazione salvata sulla scheda SD");
+/// Fertiger Bezug (Endgewicht steht fest): auf die SD-Karte und in die Warteschlange für brewdb.
+void onShotFinished(const ShotRecord& r, const shotlog::ShotInfo& info, const CurvePoint* pts, size_t n) {
+  brewdb::add(r, info, pts, n);
+  if (shotlog::save(r, info, pts, n)) sdMessage = TR("Bezug auf der SD-Karte gespeichert", "Shot saved to the SD card", "Extraction enregistrée sur la carte SD", "Extracción guardada en la tarjeta SD", "Erogazione salvata sulla scheda SD");
   else if (shotlog::available()) sdMessage = TR("SD-Karte: Speichern fehlgeschlagen", "SD card: saving failed", "Carte SD : échec de l’enregistrement", "Tarjeta SD: error al guardar", "Scheda SD: salvataggio non riuscito");
-}
-
-/// Beim Bezugsstart: Angaben festhalten, die sich danach ändern können.
-void startShotRecord() {
-  if (saveDueMs) saveShot();  // vorheriger Bezug noch offen -> jetzt speichern
-  histMarkCount = snap.historyCount;
-  histMark = snap.historyCount ? snap.history[0] : ShotRecord{};
-  shotInfo = shotlog::ShotInfo{};
-  strlcpy(shotInfo.profile, snap.profileName, sizeof(shotInfo.profile));
-  if (snap.machineConnected) {
-    const machine::Status& m = snap.machine;
-    strlcpy(shotInfo.machine, m.model[0] ? m.model : m.name, sizeof(shotInfo.machine));
-    shotInfo.coffeeTemp = m.coffeeTemp;
-    shotInfo.coffeeTarget = m.coffeeTarget;
-  }
-  shotInfo.fromMachine = snap.shotFromMachine;
-}
-
-void addCurvePoint(uint32_t t, float g) {
-  if (curveN) {
-    const CurvePoint& last = curve[curveN - 1];
-    // Tara während des Bezugs (z. B. automatisch beim Pumpenstart) oder Tasse
-    // aufgestellt: bisherige Punkte mitverschieben, damit die Kurve ohne Sprung
-    // weiterläuft (sonst ein riesiger Durchfluss am Anfang).
-    const float dtS = std::max(0.05f, (t - last.t) / 1000.0f);
-    if (g < last.g - kCurveTareDropG || g > last.g + std::max(kCurveTareDropG, kCurveMaxFlowGs * dtS)) {
-      const float shift = g - last.g;
-      for (size_t i = 0; i < curveN; ++i) curve[i].g += shift;
-    }
-    if (t < last.t + curveStepMs) return;
-  } else if (t > 0) {
-    curve[curveN++] = {0, g, 0.0f};  // Kurve beginnt bei Bezugszeit 0
-  }
-  if (curveN >= kCurveMax) {  // voll: jeden zweiten Punkt verwerfen
-    for (size_t i = 0; i < kCurveMax / 2; ++i) curve[i] = curve[2 * i];
-    curveN = kCurveMax / 2;
-    curveStepMs *= 2;
-  }
-  // Durchfluss: Steigung gegenüber dem Punkt ~1 s davor
-  float flow = 0.0f;
-  size_t j = curveN;
-  while (j > 0 && t - curve[j - 1].t <= kCurveFlowMs) --j;
-  if (j < curveN) {
-    const CurvePoint& ref = curve[j];
-    if (t - ref.t >= 200) flow = std::max(0.0f, (g - ref.g) * 1000.0f / (t - ref.t));
-  }
-  curve[curveN++] = {t, g, flow};
-}
-
-/// Läuft bei jedem Durchlauf der Hauptschleife. Übernimmt alle Messwerte der
-/// Waage mit ihrer Empfangszeit – unabhängig davon, wie lange das Zeichnen dauert.
-void sampleCurve() {
-  if (!snap.timerRunning) {
-    // Bezug zu Ende: speichern, wenn das Endgewicht (Nachtropfen) feststeht
-    if (curveShot) saveDueMs = millis() + cfg::kWeightSettleMs + 1500;
-    curveShot = false;
-    return;
-  }
-  if (!curveShot) {  // neuer Bezug
-    curveShot = true;
-    startShotRecord();
-    clearCurve();
-    // Der Timer startet rückdatiert (Erkennung braucht einen Moment): schon
-    // empfangene Messwerte ab Bezugszeit 0 mitnehmen.
-    curveStartMs = snapMs - snap.timerMs;
-    curveLastMs = curveStartMs - 1;
-  }
-  if (!snap.scaleEnabled) return;
-  scale::WeightSample s[16];
-  size_t n;
-  do {
-    n = scale::samplesSince(curveLastMs, s, 16);
-    for (size_t i = 0; i < n; ++i) {
-      addCurvePoint(s[i].ms - curveStartMs, s[i].g);
-      curveLastMs = s[i].ms;
-    }
-  } while (n == 16);
 }
 
 /// Kurve anzeigen? Mit Waage während des Bezugs und danach bis zum Reset.
 bool curveVisible() {
-  return snap.scaleEnabled && (curveN >= 2 || (snap.timerRunning && snap.scaleConnected));
+  return snap.scaleEnabled && (recorder::size() >= 2 || (snap.timerRunning && snap.scaleConnected));
 }
 
 /// Rundet auf das nächste Vielfache von step auf (mindestens minimum).
@@ -1087,7 +982,7 @@ void drawCurve(int x, int y, int w, int h, const CurvePoint* curve, size_t curve
   }
 }
 
-void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, curve, curveN); }
+void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::points(), recorder::size()); }
 
 void drawMain() {
   // --- Status und Profil -------------------------------------------------------------
@@ -2322,7 +2217,7 @@ int sdScroll = 0, sdContentH = 0;
 int sdTop = 0, sdBottom = 0;            ///< verschiebbarer Bereich (für das Wischen)
 int sdSel = -1;                         ///< geöffneter Eintrag
 Screen sdFrom = Screen::Main;           ///< dahin führt ZURÜCK aus der Liste
-CurvePoint sdCurve[kCurveMax];
+CurvePoint sdCurve[recorder::kMaxPoints];
 size_t sdCurveN = 0;
 
 void sdLoadMore() {
@@ -2350,7 +2245,7 @@ void openShotList(Screen from) {
 void openShot(int i) {
   if (i < 0 || i >= static_cast<int>(sdList.size())) return;
   sdSel = i;
-  sdCurveN = shotlog::readCurve(sdList[i].curve, sdCurve, kCurveMax);
+  sdCurveN = shotlog::readCurve(sdList[i].curve, sdCurve, recorder::kMaxPoints);
   screen = Screen::ShotDetail;
 }
 
@@ -2515,7 +2410,7 @@ void handleAct(const Zone& z) {
         screen = Screen::ResetMenu;
       } else {
         app().cmdResetTimer();
-        clearCurve();
+        recorder::clear();
       }
       break;
     case Act::Menu:
@@ -2549,8 +2444,8 @@ void handleAct(const Zone& z) {
     case Act::LearnPump:    app().cmdStartTeach(TeachMode::Pump);    screen = Screen::Teach; break;
     case Act::LearnGrinder: app().cmdStartTeach(TeachMode::Grinder); screen = Screen::Teach; break;
     case Act::LearnNoise:   app().cmdStartTeach(TeachMode::Noise);   screen = Screen::Teach; break;
-    case Act::ResetAll:   app().cmdResetTimer();      clearCurve(); screen = Screen::Main; break;
-    case Act::ResetTimer: app().cmdResetTimer(false); clearCurve(); screen = Screen::Main; break;
+    case Act::ResetAll:   app().cmdResetTimer();      recorder::clear(); screen = Screen::Main; break;
+    case Act::ResetTimer: app().cmdResetTimer(false); recorder::clear(); screen = Screen::Main; break;
     case Act::ResetTare:  scale::tare();              screen = Screen::Main; break;
     case Act::ResetScale:
       scale::timerStop();
@@ -2804,11 +2699,12 @@ void begin() {
   if (!canvas.createSprite(kPanelW, kPanelH)) Serial.println("[ui] Zeichenpuffer konnte nicht angelegt werden");
   applyRotation();
   Serial.printf("[ui] Tab5 %dx%d, Rotation %u\n", (int)M5.Display.width(), (int)M5.Display.height(), rotation);
+  recorder::begin(onShotFinished);
 }
 
 void loop() {
   handleTouch();
-  sampleCurve();  // Brühkurve unabhängig von der Bildrate aufzeichnen
+  recorder::sample(snap, snapMs);  // Brühkurve unabhängig von der Bildrate aufzeichnen
 
   const uint32_t now = millis();
   const uint32_t interval = power() == Power::Awake ? kDrawIntervalMs : cfg::kDisplayDimIntervalMs;
@@ -2818,7 +2714,7 @@ void loop() {
   app().snapshot(snap);
   snapMs = millis();
   updatePendingToggles();
-  if (saveDueMs && static_cast<int32_t>(millis() - saveDueMs) >= 0) saveShot();
+  recorder::finish(snap);
   if (sdMessage) {
     toast(sdMessage);
     sdMessage = nullptr;

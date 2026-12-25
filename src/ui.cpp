@@ -14,12 +14,14 @@
 
 #include "app.h"
 #include "battery.h"
+#include "brewdb.h"
 #include "datetime.h"
 #include "i18n.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
 #include "settings.h"
+#include "shot_recorder.h"
 #include "ui_model.h"
 #include "vibration.h"
 
@@ -888,6 +890,7 @@ void begin() {
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   canvas.createSprite(kW, kH);
+  recorder::begin(brewdb::add);  // Bezüge an brewdb.coffee senden (falls eingerichtet)
 }
 
 void loop() {
@@ -900,6 +903,8 @@ void loop() {
   lastDrawMs = now;
 
   app().snapshot(snap);
+  recorder::sample(snap, millis());
+  recorder::finish(snap);
   updatePower();
   if (power() == Power::Off) return;
 

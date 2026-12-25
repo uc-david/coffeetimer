@@ -363,6 +363,13 @@ void* tlsCalloc(size_t n, size_t size) {
   return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 void tlsFree(void* p) { heap_caps_free(p); }
+}  // namespace
+
+void lmcloud::tlsInPsram() {
+  if (psramFound()) mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
+}
+
+namespace {
 
 String jsonString(const char* key1, const char* val1, const char* key2, const char* val2) {
   JsonDocument doc;
@@ -393,7 +400,7 @@ bool ready(const char* user, const char* password, const char* what, String& mes
     message = String(what) + TR(": Uhrzeit noch nicht gestellt", ": clock not set yet", " : heure pas encore réglée", ": hora aún no ajustada", ": ora non ancora impostata");
     return false;
   }
-  if (psramFound()) mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
+  lmcloud::tlsInPsram();
   return true;
 }
 

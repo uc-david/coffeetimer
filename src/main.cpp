@@ -26,12 +26,15 @@
  *   scale           optionale Bluetooth-Waage (Felicita, Acaia, Bookoo, Decent)
  *   machine         optionale La-Marzocco-Maschine über Bluetooth (Bezug, Status, Steuerung)
  *   ble_bus         gemeinsamer Bluetooth-Stack für Waage und Maschine
+ *   shot_recorder   Brühkurve und Angaben des laufenden Bezugs
+ *   brewdb          Bezüge an brewdb.coffee senden (optional)
  *   settings        Persistenz (Profile im LittleFS, kleine Werte im NVS)
  */
 #include <M5Unified.h>
 
 #include "app.h"
 #include "battery.h"
+#include "brewdb.h"
 #include "datetime.h"
 #include "machine.h"
 #include "net_manager.h"
@@ -74,6 +77,7 @@ void setup() {
   WifiSettings wifi;
   settings::loadWifi(wifi);
   net::begin(wifi);
+  brewdb::begin();
   web::begin();
   ota::begin();
 }
@@ -86,6 +90,7 @@ void loop() {
   app().loop();  // verzögertes Speichern der Einstellungen
   ui::loop();
   net::loop();
+  brewdb::loop();
   web::loop();
   ota::loop();
   delay(5);

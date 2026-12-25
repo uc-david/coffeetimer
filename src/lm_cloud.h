@@ -51,4 +51,8 @@ Result fetchBleToken(const char* user, const char* password, const char* bleName
  */
 Result startBackflush(const char* user, const char* password, const char* bleName, String& message);
 
+/// Speicher für verschlüsselte Verbindungen aus dem PSRAM nehmen (intern ist es
+/// neben Bluetooth zu knapp). Vor jeder TLS-Verbindung aufrufen, mehrfach erlaubt.
+void tlsInPsram();
+
 }  // namespace lmcloud

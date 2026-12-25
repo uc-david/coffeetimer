@@ -17,6 +17,7 @@
 
 #include "app.h"
 #include "battery.h"
+#include "brewdb.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
@@ -273,6 +274,16 @@ void handleStatus() {
   JsonObject bat = doc["battery"].to<JsonObject>();
   bat["level"] = battery::level();
   bat["charging"] = battery::charging();
+
+  JsonObject bd = doc["brewdb"].to<JsonObject>();
+  {
+    const brewdb::Config bc = brewdb::config();
+    bd["enabled"] = bc.enabled;
+    bd["hasKey"] = bc.key[0] != '\0';  // der Schlüssel selbst verlässt das Gerät nicht
+    bd["state"] = brewdb::stateText();
+    bd["pending"] = brewdb::pending();
+    bd["busy"] = brewdb::busy();
+  }
 
   JsonObject sd = doc["sd"].to<JsonObject>();
   sd["available"] = shotlog::available();
@@ -723,6 +734,26 @@ void begin() {
     sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   // Erkennungsquelle: Body {"mode": 0|1|2, "thresholdDb": x}
+  // brewdb.coffee: {"enabled", "key"}; leerer Schlüssel = entfernen, fehlender = behalten
+  server.on("/api/brewdb", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+    brewdb::Config c = brewdb::config();
+    c.enabled = in["enabled"] | c.enabled;
+    if (in["key"].is<const char*>()) {
+      String k = in["key"].as<String>();
+      k.trim();
+      if (k.length() && !brewdb::validKey(k.c_str())) {
+        return sendOk(false, TR("Das ist kein Schlüssel von brewdb (er beginnt mit bdb_)", "This is not a brewdb key (it starts with bdb_)", "Ce n’est pas une clé brewdb (elle commence par bdb_)", "No es una clave de brewdb (empieza por bdb_)", "Non è una chiave brewdb (inizia con bdb_)"));
+      }
+      strlcpy(c.key, k.c_str(), sizeof(c.key));
+    }
+    if (!c.key[0]) c.enabled = false;
+    brewdb::setConfig(c);
+    if (c.enabled) brewdb::test();
+    sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
+                           : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
+  });
   server.on("/api/vibration", HTTP_POST, [] {
     JsonDocument in;
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));

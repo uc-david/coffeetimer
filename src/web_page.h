@@ -291,6 +291,23 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       Linea Micra; Linea Mini (R) und GS3 mit Bluetooth sollten ebenso funktionieren.</small>
   </section>
 
+  <!-- brewdb ------------------------------------------------------------- -->
+  <section class="card">
+    <h2>Bezüge an brewdb.coffee senden</h2>
+    <div class="kv" id="bdInfo"></div>
+    <div class="field"><label><span><input type="checkbox" id="bdEnabled"> Jeden Bezug automatisch hochladen</span></label></div>
+    <div class="field">
+      <label>Schlüssel</label>
+      <input type="password" id="bdKey" placeholder="bdb_…" autocomplete="off">
+      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Dort stellst du auch Kaffee, Mühle und Mahlgrad ein.
+        Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.</small>
+    </div>
+    <div class="row">
+      <button class="primary" onclick="saveBrewdb()">Übernehmen</button>
+      <button onclick="removeBrewdbKey()" id="bdRemove" class="hidden">Schlüssel entfernen</button>
+    </div>
+  </section>
+
   <!-- Vibration ---------------------------------------------------------- -->
   <section class="card" id="vibCard">
     <h2>Erkennung über Vibration</h2>
@@ -502,6 +519,14 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Maschine verwenden (Bluetooth)":["Use machine (Bluetooth)","Utiliser la machine (Bluetooth)","Usar máquina (Bluetooth)","Usa macchina (Bluetooth)"],
 "Bezugszeit von der Maschine (statt Mikrofon/Vibration)":["Shot time from the machine (instead of microphone/vibration)","Durée d’extraction depuis la machine (au lieu du micro/vibration)","Tiempo de extracción de la máquina (en vez de micrófono/vibración)","Tempo di erogazione dalla macchina (invece di microfono/vibrazione)"],
 "Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie. Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.":["The timer starts and stops exactly with the brew valve. Flushing and backflushing are not stored in the history. If the machine is not connected, detection via microphone/vibration applies again automatically.","Le minuteur démarre et s’arrête exactement avec la valve d’infusion. Rinçages et rétrolavages ne vont pas dans l’historique. Si la machine n’est pas connectée, la détection par micro/vibration reprend automatiquement.","El temporizador arranca y para exactamente con la válvula de extracción. Purgas y retrolavados no van al historial. Si la máquina no está conectada, vuelve a usarse la detección por micrófono/vibración.","Il timer parte e si ferma esattamente con la valvola di erogazione. Flussaggi e controlavaggi non finiscono nella cronologia. Se la macchina non è collegata torna automaticamente il rilevamento tramite microfono/vibrazione."],
+"Bezüge an brewdb.coffee senden":["Send shots to brewdb.coffee","Envoyer les extractions à brewdb.coffee","Enviar extracciones a brewdb.coffee","Invia le erogazioni a brewdb.coffee"],
+"Jeden Bezug automatisch hochladen":["Upload every shot automatically","Envoyer chaque extraction automatiquement","Subir cada extracción automáticamente","Carica ogni erogazione automaticamente"],
+"Schlüssel":["Key","Clé","Clave","Chiave"],
+"Schlüssel entfernen":["Remove key","Supprimer la clé","Eliminar clave","Rimuovi chiave"],
+"Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.":["Remove the key? New shots will no longer be uploaded.","Supprimer la clé ? Les nouvelles extractions ne seront plus envoyées.","¿Eliminar la clave? Las nuevas extracciones ya no se subirán.","Rimuovere la chiave? Le nuove erogazioni non verranno più caricate."],
+"gespeichert – nur zum Ändern eintragen":["saved – only enter to change it","enregistrée – seulement pour la modifier","guardada – solo para cambiarla","salvata – solo per modificarla"],
+"Warten auf Versand":["Waiting to be sent","En attente d’envoi","Pendientes de envío","In attesa di invio"],
+"Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Dort stellst du auch Kaffee, Mühle und Mahlgrad ein. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Diary → Devices. That is also where you set coffee, grinder and grind setting. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Diary → Devices. C’est aussi là que tu règles café, moulin et mouture. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Diary → Devices. Allí también eliges café, molino y molienda. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Diary → Devices. Lì imposti anche caffè, macinacaffè e macinatura. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
 "La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
 "E-Mail der La-Marzocco-App":["Email of the La Marzocco app","E-mail de l’app La Marzocco","Correo de la app La Marzocco","E-mail dell’app La Marzocco"],
 "Passwort – nur zum Ändern eintragen":["Password – only enter to change it","Mot de passe – seulement pour le modifier","Contraseña – solo para cambiarla","Password – solo per modificarla"],
@@ -875,6 +900,7 @@ function render(s) {
   if (!pfDirty && document.activeElement !== $('scPortafilter')) $('scPortafilter').value = sc.portafilterG.toFixed(1);
 
   renderMachine(s.machine);
+  renderBrewdb(s.brewdb);
 
   // Vibration
   const v = s.vibration;
@@ -1348,6 +1374,23 @@ function renderMachine(m) {
     machineFilled = m.coffeeTarget !== undefined;
   }
   if (!m.connected) machineFilled = false;
+}
+let brewdbLoaded = false;
+function renderBrewdb(b) {
+  if (!b) return;
+  $('bdInfo').innerHTML = kvs('Status', esc(b.state)) + (b.pending ? kvs('Warten auf Versand', b.pending) : '');
+  $('bdKey').placeholder = b.hasKey ? t('gespeichert – nur zum Ändern eintragen') : 'bdb_…';
+  $('bdRemove').classList.toggle('hidden', !b.hasKey);
+  if (!brewdbLoaded) { $('bdEnabled').checked = b.enabled || !b.hasKey; brewdbLoaded = true; }
+}
+async function saveBrewdb() {
+  const body = { enabled: $('bdEnabled').checked }, key = $('bdKey').value.trim();
+  if (key) body.key = key;
+  const j = await post('/api/brewdb', body);
+  if (j && j.ok) $('bdKey').value = '';
+}
+function removeBrewdbKey() {
+  if (confirm(t('Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.'))) post('/api/brewdb', { enabled: false, key: '' });
 }
 function saveMachine() {
   const body = { enabled: $('maEnabled').checked, shotSource: $('maShotSource').checked };

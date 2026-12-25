@@ -119,6 +119,19 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   Profile exportieren/importieren gehen nur über die Webseite.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
 
+### Bezüge automatisch an brewdb.coffee senden
+
+Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [brewdb.coffee](https://brewdb.coffee) laden: Zeit, Dosis,
+Gewicht in der Tasse, eingestellte Temperatur, Maschine und mit Waage die Brühkurve.
+
+1. Auf brewdb.coffee anmelden, *Tagebuch → Geräte* öffnen und einen Schlüssel erzeugen.
+2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
+3. Auf brewdb beim Gerät Kaffee, Mühle und Mahlgrad einstellen. Das gilt für alle neuen Bezüge.
+
+Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
+Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
+sich auf brewdb jederzeit widerrufen. Spülen und zu kurze Läufe werden nicht gesendet.
+
 ### Bezüge auf der SD-Karte (Tab5)
 
 Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald das Endgewicht feststeht
@@ -359,6 +372,8 @@ und die Antwort auf den letzten Befehl.
 | `src/ui_tab5.cpp` | Display und Touch am Tab5 (1280×720) |
 | `src/i18n.*` | Sprachen: Auswahl, Speicherung, `TR("de", "en", "fr", "es", "it")` |
 | `src/ui_model.*` | gemeinsame Logik beider Oberflächen: Einstellungsmenü, Energiesparen |
+| `src/brewdb.*` | Bezüge zwischenspeichern und an brewdb.coffee senden |
+| `src/shot_recorder.*` | Brühkurve und Angaben des laufenden Bezugs (beide Geräte) |
 | `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern und wieder lesen (Tab5) |
 | `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
