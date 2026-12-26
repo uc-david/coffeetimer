@@ -114,6 +114,7 @@ int rightX = 848, rightW = 408;  ///< Hauptseite: Kartenspalte (hochkant volle B
 int paneX = 348, paneW = 908;    ///< Menü: Liste
 int paneTop = 148, paneBottom = 704;
 int rowH = 92;             ///< Menü: Zeilenhöhe
+int plainRowH = 92;        ///< Zeile ohne Bedienelemente
 
 void applyLayout(uint8_t rot) {
   portrait = (rot & 1) == 0;
@@ -129,12 +130,14 @@ void applyLayout(uint8_t rot) {
     paneX = kMargin;
     paneTop = kContentTop + kTabRows * (kTabH + 8) + 20;
     paneBottom = barY - 16;
-    rowH = 150;  // Bezeichnung oben, Bedienelemente darunter
+    rowH = 168;  // Bezeichnung oben, Bedienelemente darunter
+    plainRowH = 100;
   } else {
     paneX = kMargin + kSideW + 24;
     paneTop = kContentTop + 64;  // unter der Überschrift
     paneBottom = scrH - 16;
     rowH = 92;
+    plainRowH = 92;
   }
   paneW = scrW - kMargin - paneX;
 }
@@ -1401,11 +1404,11 @@ enum class RowLook : uint8_t { Card, Head, Part };
 RowLook rowLook = RowLook::Card;
 uint16_t rowHeadCol = 0;  ///< Schriftfarbe des Kopfs
 
-RowFrame rowFrame(int y) {
+RowFrame rowFrame(int y, int h = rowH) {
   const int x = paneX, w = paneW;
-  if (rowLook == RowLook::Card) card(x, y, w, rowH - 10);
+  if (rowLook == RowLook::Card) card(x, y, w, h - 10);
   else if (rowLook == RowLook::Part) canvas.drawFastHLine(x + 24, y - 5, w - 48, C.line);
-  const int ctlCy = portrait ? y + rowH - 10 - 46 : y + (rowH - 10) / 2;
+  const int ctlCy = portrait ? y + h - 10 - 44 : y + (h - 10) / 2;  // hochkant: Tasten (60 hoch) beginnen unter dem Hinweis
   return {x, y, w, ctlCy, x + w - 18};
 }
 
@@ -1413,8 +1416,8 @@ RowFrame rowFrame(int y) {
 void rowLabels(const RowFrame& r, const char* labelLong, const char* label, const char* hint) {
   const int labelW = portrait ? r.w - 48 : r.right - r.x - 40;
   const bool head = rowLook == RowLook::Head;
-  const int ly = portrait ? r.y + 32 : head && !*hint ? r.ctlCy : r.ctlCy - 15;
-  const int hy = portrait ? r.y + 64 : r.ctlCy + 19;
+  const int ly = portrait ? r.y + 28 : head && !*hint ? r.ctlCy : r.ctlCy - 15;
+  const int hy = portrait ? r.y + 60 : r.ctlCy + 19;
   SmoothFont& f = head ? fTitle : rowLook == RowLook::Part ? fText : fBold;
   font(f);
   const char* l = canvas.textWidth(labelLong) <= labelW ? labelLong : label;
@@ -1519,8 +1522,8 @@ struct RowBtn {
  * optionalen Wert davor. Danger-Buttons fragen nach (confirmTap) und zeigen dann TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?").
  */
 void drawButtonRow(int y, const char* label, const char* hint, const String& value, const RowBtn* b, int n,
-                   uint16_t valueCol) {
-  RowFrame r = rowFrame(y);
+                   uint16_t valueCol, int h = rowH) {
+  RowFrame r = rowFrame(y, h);
   constexpr int bh = 60, gap = 12;
   for (int i = n - 1; i >= 0; --i) {
     const bool danger = b[i].style == Style::Danger;
@@ -1540,9 +1543,16 @@ void drawButtonRow(int y, const char* label, const char* hint, const String& val
     button(r.right, r.ctlCy - bh / 2, w, bh, conf ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : b[i].label, bg, fg, b[i].act, b[i].arg);
     r.right -= gap;
   }
+  if (value.length() && portrait) {  // neben der Bezeichnung, unten brauchen die Tasten den Platz
+    font(fBold);
+    const int room = r.w - 48;
+    const String l = fit(label, room * 2 / 3);
+    text(fit(value, room - canvas.textWidth(l) - 20), r.x + r.w - 24, r.y + 28, fBold, valueCol, textdatum_t::middle_right);
+    return rowLabels(r, l.c_str(), l.c_str(), hint);
+  }
   if (value.length()) {
     font(fBold);
-    const int maxW = portrait ? r.right - r.x - 24 : std::max(100, r.right - r.x - 260);
+    const int maxW = std::max(100, r.right - r.x - 260);
     const String v = fit(value, maxW);
     text(v, r.right - 4, r.ctlCy, fBold, valueCol, textdatum_t::middle_right);
     font(fBold);
@@ -1552,8 +1562,9 @@ void drawButtonRow(int y, const char* label, const char* hint, const String& val
 }
 
 /// Zeile nur mit Text und Wert (Information).
-void drawInfoRow(int y, const char* label, const char* hint, const String& value, uint16_t valueCol) {
-  drawButtonRow(y, label, hint, value, nullptr, 0, valueCol);
+void drawInfoRow(int& y, const char* label, const char* hint, const String& value, uint16_t valueCol) {
+  drawButtonRow(y, label, hint, value, nullptr, 0, valueCol, plainRowH);
+  y += plainRowH;
 }
 
 /// Einträge des Menümodells einer Gruppe; skipLists: Mühlen/Störgeräusche (Tab5 zeigt sie einzeln).
@@ -1632,7 +1643,6 @@ void drawBrew(int& y) {
     drawInfoRow(y, TR("Setup, Kaffee und Brühprofil", "Setup, coffee and brew profile", "Setup, café et profil", "Setup, café y perfil", "Setup, caffè e profilo"),
                 c.key[0] ? TR("kommen von brewdb.coffee, die Verbindung ist ausgeschaltet", "come from brewdb.coffee, the connection is switched off", "viennent de brewdb.coffee, la connexion est désactivée", "vienen de brewdb.coffee, la conexión está desactivada", "arrivano da brewdb.coffee, la connessione è disattivata")
                          : TR("kommen von brewdb.coffee, dafür unten den Schlüssel eintragen", "come from brewdb.coffee, enter the key below", "viennent de brewdb.coffee, saisis la clé ci-dessous", "vienen de brewdb.coffee, introduce la clave abajo", "arrivano da brewdb.coffee, inserisci la chiave qui sotto"), "", C.muted);
-    y += rowH;
   } else {
     brewdb::refresh();
     brewdb::keepWarm();
@@ -1695,7 +1705,6 @@ void drawBrew(int& y) {
     const String target = recipeTarget(s.doseG, s.yieldG, s.timeS);
     if (target.length()) {
       drawInfoRow(y, TR("Ziel", "Target", "Objectif", "Objetivo", "Obiettivo"), "", target, C.accent);
-      y += rowH;
     }
   }
   drawBrewdbLink(y);
@@ -1735,12 +1744,16 @@ void drawSlotRow(int& y, uint8_t i, bool active, const char* name, bool named, b
   y += rowH;
 }
 
+bool gearLearned(uint8_t i, bool grinder) { return grinder ? slotList[i].gear.grinderLinked : !slotList[i].isDefault; }
+/// Tasten gibt es nur am aktiven Setup oder zum Löschen einer Aufnahme.
+int gearRowH(uint8_t i, bool active, bool grinder) { return active || gearLearned(i, grinder) ? rowH : plainRowH; }
+
 /// Maschine oder Mühle eines Setups mit ihren Aufnahmen. Sie gelten in jedem Setup mit diesem Gerät.
 void drawGearRow(int& y, uint8_t i, bool active, bool grinder) {
   const SlotSummary& sl = slotList[i];
   const uint32_t id = grinder ? sl.gear.grinderId : sl.gear.machineId;
   if (!id) return;
-  const bool learned = grinder ? sl.gear.grinderLinked : !sl.isDefault;
+  const bool learned = gearLearned(i, grinder);
   char hint[160];
   snprintf(hint, sizeof(hint), "%s  ·  ", grinder ? TR("Mühle", "grinder", "moulin", "molino", "macinino") : TR("Maschine", "machine", "machine", "máquina", "macchina"));
   if (!learned) appendf(hint, sizeof(hint), "%s", grinder && sl.grinderCount ? TR("welche gelernte Mühle ist das? ZUORDNEN", "which learned grinder is it? ASSIGN", "quel moulin appris est-ce ? ASSOCIER", "¿qué molino aprendido es? ASIGNAR", "quale macinino appreso è? ASSEGNA")
@@ -1757,12 +1770,12 @@ void drawGearRow(int& y, uint8_t i, bool active, bool grinder) {
   if (active) b[n++] = {TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), grinder ? Act::LearnGrinder : Act::LearnPump, 0, learned || n ? Style::Plain : Style::Accent};
   if (learned) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GearForget, i * 2 + grinder, Style::Danger};
   drawButtonRow(y, grinder ? sl.gear.grinder : sl.gear.machine, hint, "", b, n, C.accent);
-  y += rowH;
+  y += gearRowH(i, active, grinder);
 }
 
 /// Gemeinsame Karte für ein Setup mit so vielen Zeilen; das aktive ist umrandet.
-void drawSetupCard(int y, int rows, bool active) {
-  const int h = rows * rowH - 10;
+void drawSetupCard(int y, int h, bool active) {
+  h -= 10;
   if (active) {
     card(paneX, y, paneW, h, C.accent);
     canvas.fillSmoothRoundRect(paneX + 3, y + 3, paneW - 6, h - 6, kRadius - 3, C.card);
@@ -1776,14 +1789,13 @@ void drawSetupCard(int y, int rows, bool active) {
 /// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle, Sieb (leer = unbekannt).
 void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice, const String& basket) {
   const settings::GearLink& g = slotList[i].gear;
-  drawSetupCard(y, 1 + (g.machineId != 0) + (g.grinderId != 0) + (basket.length() != 0), active);
+  drawSetupCard(y, rowH + (g.machineId ? gearRowH(i, active, false) : 0) + (g.grinderId ? gearRowH(i, active, true) : 0) + (basket.length() ? plainRowH : 0), active);
   drawSlotRow(y, i, active, name, false, twice);
   rowLook = RowLook::Part;
   drawGearRow(y, i, active, false);
   drawGearRow(y, i, active, true);
   if (basket.length()) {  // nichts einzulernen, gehört nur zum Setup
     drawInfoRow(y, basket.c_str(), TR("Sieb", "basket", "panier", "filtro", "filtro"), "", C.muted);
-    y += rowH;
   }
   rowLook = RowLook::Card;
   y += 14;
@@ -1830,7 +1842,7 @@ void drawSetups(int& y) {
                                    : machine ? TR("Maschine schon eingelernt", "machine already learned", "machine déjà apprise", "máquina ya aprendida", "macchina già appresa")
                                    : grinder ? TR("Mühle schon eingelernt", "grinder already learned", "moulin déjà appris", "molino ya aprendido", "macinino già appreso")
                                              : TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso")) + (g.sub.length() ? "  ·  " + g.sub : String());
-        drawSetupCard(y, 1, false);
+        drawSetupCard(y, rowH, false);
         drawButtonRow(y, g.name.c_str(), hint.c_str(), "", b, 1, C.accent);
         rowLook = RowLook::Card;
         y += rowH + 14;
@@ -1854,11 +1866,9 @@ void drawSetups(int& y) {
   }
   if (on) {
     drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine, Mühle und Sieb auf brewdb.coffee unter Geräte anlegen", "create machine, grinder and basket on brewdb.coffee under Devices", "crée machine, moulin et panier sur brewdb.coffee sous Devices", "crea máquina, molino y filtro en brewdb.coffee en Devices", "crea macchina, macinino e filtro su brewdb.coffee in Devices"), "brewdb", C.muted);
-    y += rowH;
   }
   drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("Aufnahmen exportieren und importieren geht nur über die Webseite", "exporting and importing recordings only works via the web page", "l’export et l’import se font uniquement via la page web", "exportar e importar solo es posible desde la web", "esportare e importare è possibile solo dalla pagina web"),
               TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
-  y += rowH;
 }
 
 /// Reiter "Gelernt": Mühlen und Störgeräusche einzeln, KI, Pumpe zurücksetzen.
@@ -1902,7 +1912,6 @@ void drawLearned(int& y) {
   if (!snap.grinderCount && !snap.noiseCount) {
     drawInfoRow(y, TR("Keine Mühlen oder Störgeräusche", "No grinders or noises", "Aucun moulin ni bruit", "Sin molinos ni ruidos", "Nessun macinino o rumore"), TR("oben mit EINLERNEN aufnehmen", "record them with TEACH above", "à enregistrer avec APPRENDRE ci-dessus", "grábalos arriba con APRENDER", "registrali sopra con IMPARA"),
                 "", C.muted);
-    y += rowH;
   }
   char hint[112], value[40];
   if (snap.clsReady) {
@@ -1914,7 +1923,6 @@ void drawLearned(int& y) {
     snprintf(hint, sizeof(hint), TR("jede Teach-Aufnahme trainiert die KI", "every teach recording trains the AI", "chaque apprentissage entraîne l’IA", "cada grabación entrena la IA", "ogni registrazione addestra l’IA"));
   }
   drawInfoRow(y, TR("KI-Erkennung", "AI detection", "Détection IA", "Detección IA", "Rilevamento IA"), hint, value, snap.clsReady ? C.ok : C.warn);
-  y += rowH;
   drawModelItems(y, SetGroup::Learned, true);
 }
 
@@ -1927,7 +1935,6 @@ void drawScaleTab(int& y) {
     if (snap.scaleBattery >= 0) appendf(hint, sizeof(hint), TR("  ·  Akku %d %%", "  ·  battery %d %%", "  ·  batterie %d %%", "  ·  batería %d %%", "  ·  batteria %d %%"), snap.scaleBattery);
     appendf(hint, sizeof(hint), "  ·  %s", scale::deviceAddress().c_str());
     drawInfoRow(y, scale::deviceName().c_str(), hint, TR("verbunden", "connected", "connecté", "conectado", "collegato"), C.ok);
-    y += rowH;
   }
 }
 
@@ -1943,7 +1950,6 @@ void drawMachineTab(int& y) {
     if (result.length()) appendf(hint, sizeof(hint), TR("  ·  zuletzt: %s", "  ·  last: %s", "  ·  dernier : %s", "  ·  último: %s", "  ·  ultimo: %s"), result.c_str());
     const char* now = m.brewing ? (m.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Bezug", "Shot", "Extraction", "Extracción", "Erogazione")) : machine::modeText(m.mode);
     drawInfoRow(y, m.name[0] ? m.name : TR("Maschine", "Machine", "Machine", "Máquina", "Macchina"), hint, now, m.waterOk == 0 ? C.err : C.accent);
-    y += rowH;
   }
   const machine::Config c = machine::config();
   const char* hint = machine::cloudLoginRejected() ? TR("abgelehnt – nur E-Mail + Passwort, keine Google-/Apple-Anmeldung", "rejected – email + password only, no Google/Apple sign-in", "refusé – e-mail + mot de passe uniquement, pas de connexion Google/Apple", "rechazado – solo correo + contraseña, sin inicio con Google/Apple", "rifiutato – solo e-mail + password, niente accesso Google/Apple")
