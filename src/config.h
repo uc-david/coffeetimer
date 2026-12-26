@@ -15,8 +15,18 @@
 
 namespace cfg {
 
-/// Firmware-Version (wird auf Webseite und Info-Screen angezeigt).
-constexpr const char* kFirmwareVersion = "2.1 (" __DATE__ ")";
+/// Version der Firmware. tools/release.py liest sie von hier; vor jeder Veröffentlichung erhöhen.
+#define COFFEE_VERSION "2.2"
+constexpr const char* kVersion = COFFEE_VERSION;
+/// Mit Datum, wie Webseite und Info-Screen sie anzeigen.
+constexpr const char* kFirmwareVersion = COFFEE_VERSION " (" __DATE__ ")";
+
+/// Gerätetyp für das Online-Update (GitHub und brewdb).
+#ifdef COFFEE_TAB5
+constexpr const char* kBoard = "tab5";
+#else
+constexpr const char* kBoard = "cores3";
+#endif
 
 // ---------------------------------------------------------------------------
 // Audio-Erfassung und Merkmale

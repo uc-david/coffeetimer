@@ -10,6 +10,7 @@
 
 #include <algorithm>
 
+#include "fw_update.h"
 #include "i18n.h"
 #include "machine.h"
 #include "scale.h"
@@ -122,6 +123,9 @@ uint8_t machineSel = 0;       ///< gewählte Maschine aus der Suche (zum Koppeln
 SetItem confirmItem = SetItem::Profile;
 uint32_t confirmUntil = 0;    ///< Ausführen erst nach zweitem Tippen bis zu diesem Zeitpunkt
 
+const char* firmwareNote = nullptr;  ///< warum das Update gerade nicht geht
+uint32_t firmwareNoteMs = 0;
+
 /// Stufen der Mikrofon-Verstärkung (feiner im unteren Bereich).
 constexpr uint8_t kGainSteps[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64};
 /// Stufen für die Smart-Standby-Zeit der Maschine (Minuten).
@@ -161,6 +165,11 @@ void runAction(SetItem it) {
     case SetItem::MachineBound: machine::unbind(); break;
     case SetItem::MachineForget: machine::forget(); break;
     case SetItem::MachineBackflush: machine::startBackflush(); break;
+    case SetItem::Firmware:
+      if (fwupdate::available()) firmwareNote = fwupdate::install();
+      else firmwareNote = fwupdate::check() ? nullptr : TR("Kein WLAN", "No Wi-Fi", "Pas de Wi-Fi", "Sin Wi-Fi", "Nessun Wi-Fi");
+      firmwareNoteMs = millis();
+      break;
     default: break;
   }
 }
@@ -184,7 +193,7 @@ SetGroup itemGroup(SetItem it) {
       return SetGroup::Machine;
     case SetItem::Grinder: case SetItem::Noise: case SetItem::ResetProfile:
       return SetGroup::Learned;
-    case SetItem::Language: case SetItem::ScreenOff: case SetItem::ClearHistory:
+    case SetItem::Language: case SetItem::ScreenOff: case SetItem::ClearHistory: case SetItem::Firmware:
       return SetGroup::Device;
   }
   return SetGroup::Device;
@@ -251,6 +260,7 @@ int buildItems(SetItem* out, SetGroup group) {
   all[n++] = SetItem::Language;
   all[n++] = SetItem::ScreenOff;
   if (!shotlog::available()) all[n++] = SetItem::ClearHistory;  // mit SD-Karte kommt die Liste von dort
+  all[n++] = SetItem::Firmware;
   all[n++] = SetItem::ResetProfile;
 
   if (noiseSel >= snap.noiseCount) noiseSel = 0;
@@ -301,6 +311,7 @@ const char* itemLabel(SetItem it) {
     case SetItem::Language:     return TR("Sprache", "Language", "Langue", "Idioma", "Lingua");
     case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
     case SetItem::ClearHistory: return TR("Historie", "History", "Historique", "Historial", "Cronologia");
+    case SetItem::Firmware:     return "Firmware";
     case SetItem::ResetProfile: return TR("Profil zurücks.", "Reset profile", "Réinit. profil", "Restabl. perfil", "Reset profilo");
   }
   return "";
@@ -344,6 +355,7 @@ const char* itemLabelLong(SetItem it) {
     case SetItem::Language:     return TR("Sprache", "Language", "Langue", "Idioma", "Lingua");
     case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
     case SetItem::ClearHistory: return TR("Letzte Bezüge", "Recent shots", "Dernières extractions", "Últimas extracciones", "Ultime erogazioni");
+    case SetItem::Firmware:     return "Firmware";
     case SetItem::ResetProfile: return TR("Profil zurücksetzen", "Reset profile", "Réinitialiser le profil", "Restablecer perfil", "Reimposta profilo");
   }
   return "";
@@ -387,6 +399,12 @@ const char* itemHint(SetItem it) {
     case SetItem::Language:     return "Deutsch · English · Français · Español · Italiano";
     case SetItem::ScreenOff:    return TR("ohne Bedienung abdunkeln, danach aus", "dim when idle, then off", "assombrir sans utilisation, puis éteindre", "atenuar sin uso y luego apagar", "oscura se inattivo, poi spegni");
     case SetItem::ClearHistory: return TR("Liste der Bezüge leeren", "clear the shot list", "vider la liste des extractions", "vaciar la lista de extracciones", "svuota l’elenco erogazioni");
+    case SetItem::Firmware: {
+      if (firmwareNote && millis() - firmwareNoteMs < 5000) return firmwareNote;
+      static char text[128];  // gilt bis zum nächsten Bild
+      strlcpy(text, fwupdate::stateText().c_str(), sizeof(text));
+      return text;
+    }
     case SetItem::ResetProfile: return TR("gelernte Pumpe dieses Profils löschen", "delete the learned pump of this profile", "supprimer la pompe apprise de ce profil", "borrar la bomba aprendida de este perfil", "elimina la pompa appresa di questo profilo");
   }
   return "";
@@ -514,6 +532,11 @@ String itemValue(SetItem it) {
       else snprintf(buf, sizeof(buf), TR("nie", "never", "jamais", "nunca", "mai"));
       break;
     case SetItem::ClearHistory: snprintf(buf, sizeof(buf), TR("%u Einträge", "%u entries", "%u entrées", "%u entradas", "%u voci"), (unsigned)snap.historyCount); break;
+    case SetItem::Firmware:
+      if (fwupdate::busy()) strlcpy(buf, "…", sizeof(buf));
+      else if (fwupdate::available()) snprintf(buf, sizeof(buf), "%s → %s", cfg::kVersion, fwupdate::latest().c_str());
+      else strlcpy(buf, cfg::kVersion, sizeof(buf));
+      break;
     case SetItem::ResetProfile: snprintf(buf, sizeof(buf), snap.profileDefault ? TR("Standard", "default", "par défaut", "estándar", "standard") : TR("gelernt", "learned", "appris", "aprendido", "appreso")); break;
   }
   return buf;
@@ -522,7 +545,8 @@ String itemValue(SetItem it) {
 bool hasValue(SetItem it) {
   return it != SetItem::ClearHistory && it != SetItem::ResetProfile && it != SetItem::ScaleSearch &&
          it != SetItem::ScaleBound && it != SetItem::MachineToken && it != SetItem::MachineSearch &&
-         it != SetItem::MachineBound && it != SetItem::MachineForget && it != SetItem::MachineBackflush;
+         it != SetItem::MachineBound && it != SetItem::MachineForget && it != SetItem::MachineBackflush &&
+         it != SetItem::Firmware;
 }
 
 bool isToggle(SetItem it) {
@@ -557,14 +581,16 @@ bool hasAction(SetItem it) {
          (it == SetItem::ScaleBound && (scale::config().boundAddr[0] || scale::connected())) ||
          it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
          (it == SetItem::MachineBound && machine::config().boundAddr[0]) || it == SetItem::MachineForget ||
-         (it == SetItem::MachineBackflush && !machine::startingBackflush());
+         (it == SetItem::MachineBackflush && !machine::startingBackflush()) ||
+         (it == SetItem::Firmware && !fwupdate::busy());
 }
 
 bool isHarmless(SetItem it) {
   // Kopplung lösen (ScaleBound) bewusst mit Rückfrage
   return it == SetItem::ScalePortafilter || it == SetItem::ScaleSearch || it == SetItem::ScaleChoose ||
          (it == SetItem::ScaleBound && !scale::config().boundAddr[0]) ||  // MERKEN
-         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose;
+         it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
+         (it == SetItem::Firmware && !fwupdate::available());  // nur nachfragen
 }
 
 const char* actionLabel(SetItem it) {
@@ -579,6 +605,7 @@ const char* actionLabel(SetItem it) {
     case SetItem::MachineBound:     return TR("LÖSEN", "UNPAIR", "DISSOCIER", "DESVINCULAR", "SCOLLEGA");
     case SetItem::MachineToken:     return TR("HOLEN", "FETCH", "OBTENIR", "OBTENER", "OTTIENI");
     case SetItem::MachineBackflush: return TR("STARTEN", "START", "LANCER", "INICIAR", "AVVIA");
+    case SetItem::Firmware:         return fwupdate::available() ? "UPDATE" : TR("PRÜFEN", "CHECK", "VÉRIFIER", "COMPROBAR", "VERIFICA");
     default:                        return TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA");
   }
 }

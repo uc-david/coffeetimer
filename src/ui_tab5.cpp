@@ -1733,7 +1733,7 @@ void drawMachineTab(int& y) {
   y += rowH;
 }
 
-/// Reiter "Gerät": Display, Historie, WLAN, Diagnose, Ausrichtung, Farben, Firmware.
+/// Reiter "Gerät": Display, Historie, Firmware, WLAN, Diagnose, Ausrichtung, Farben.
 void drawDeviceTab(int& y) {
   drawModelItems(y, SetGroup::Device);
   {
@@ -1772,9 +1772,6 @@ void drawDeviceTab(int& y) {
                Act::Rotate);
   y += rowH;
   drawCycleRow(y, TR("Farbschema", "Colour scheme", "Thème de couleurs", "Esquema de colores", "Schema colori"), TR("Farben der Anzeige", "display colours", "couleurs de l’affichage", "colores de la pantalla", "colori del display"), themeName(theme), Act::Theme);
-  y += rowH;
-  drawInfoRow(y, TR("Firmware", "Firmware", "Firmware", "Firmware", "Firmware"), TR("Update: Datei über die Webseite oder PlatformIO über WLAN", "update: file via the web page or PlatformIO over Wi-Fi", "mise à jour : fichier via la page web ou PlatformIO par Wi-Fi", "actualización: archivo desde la web o PlatformIO por Wi-Fi", "aggiornamento: file dalla pagina web o PlatformIO via Wi-Fi"), cfg::kFirmwareVersion,
-              C.muted);
   y += rowH;
 }
 

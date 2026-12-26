@@ -20,6 +20,7 @@
  *   web_server      Webseite und JSON-API
  *   net_manager     WLAN / Access-Point / mDNS / NTP
  *   ota             Firmware-Update über WLAN (PlatformIO / Webseite)
+ *   fw_update       Online-Update: neue Firmware von GitHub laden und prüfen
  *   battery         Akkustand für Display und Webseite
  *   vibration       Pumpenerkennung über den Beschleunigungssensor (optional)
  *   datetime        Uhrzeit/Datum, eingebaute RTC (per NTP gestellt)
@@ -36,6 +37,7 @@
 #include "battery.h"
 #include "brewdb.h"
 #include "datetime.h"
+#include "fw_update.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "ota.h"
@@ -80,6 +82,7 @@ void setup() {
   brewdb::begin();
   web::begin();
   ota::begin();
+  fwupdate::begin();
 }
 
 void loop() {
@@ -93,5 +96,6 @@ void loop() {
   brewdb::loop();
   web::loop();
   ota::loop();
+  fwupdate::loop();
   delay(5);
 }

@@ -8,3 +8,6 @@
 *.code-workspace
 profile_backup*/
 .DS_Store
+
+# Gebaute Releases (tools/release.py)
+dist/

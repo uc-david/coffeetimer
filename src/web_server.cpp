@@ -18,6 +18,7 @@
 #include "app.h"
 #include "battery.h"
 #include "brewdb.h"
+#include "fw_update.h"
 #include "machine.h"
 #include "net_manager.h"
 #include "scale.h"
@@ -164,6 +165,13 @@ void handleStatus() {
   netObj["ap"] = net::apActive();
 
   doc["firmware"] = cfg::kFirmwareVersion;
+  JsonObject up = doc["update"].to<JsonObject>();
+  up["state"] = fwupdate::stateText();
+  up["busy"] = fwupdate::busy();
+  if (fwupdate::available()) {
+    up["version"] = fwupdate::latest();
+    up["notes"] = fwupdate::notes();
+  }
   doc["lang"] = i18n::code(i18n::lang());
 
   JsonObject sc = doc["scale"].to<JsonObject>();
@@ -914,6 +922,15 @@ void begin() {
                   : TR("Löschen gerade nicht möglich", "Cannot delete right now", "Suppression impossible pour l’instant", "No se puede borrar ahora", "Eliminazione non possibile ora"));
   });
   server.on("/api/sd/file", HTTP_GET, handleSdFile);
+  server.on("/api/firmware/check", HTTP_POST, [] {
+    if (!fwupdate::check()) sendOk(false, TR("Kein WLAN", "No Wi-Fi", "Pas de Wi-Fi", "Sin Wi-Fi", "Nessun Wi-Fi"));
+    else sendOk();
+  });
+  server.on("/api/firmware/install", HTTP_POST, [] {
+    const char* reason = fwupdate::install();
+    if (reason) sendOk(false, reason);
+    else sendOk(true, TR("Update wird geladen. Das Gerät ist dabei nicht erreichbar und startet danach neu.", "Downloading the update. The device is unreachable meanwhile and restarts afterwards.", "Téléchargement de la mise à jour. L’appareil est injoignable pendant ce temps, puis redémarre.", "Descargando la actualización. El dispositivo no responde mientras tanto y luego se reinicia.", "Download dell’aggiornamento. Il dispositivo non è raggiungibile nel frattempo, poi si riavvia."));
+  });
   server.on("/api/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 
   // Dateigröße wird vom Browser als Header mitgeschickt (für die Fortschrittsanzeige).

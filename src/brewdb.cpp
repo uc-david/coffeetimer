@@ -19,6 +19,7 @@
 #include <mutex>
 
 #include "app.h"
+#include "fw_update.h"
 #include "i18n.h"
 #include "lm_cloud.h"
 #include "machine.h"
@@ -34,6 +35,9 @@ constexpr uint32_t kKeepWarmMs = 20000;    ///< Verbindung nach der letzten Nutz
 constexpr uint32_t kStack = 12288;
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
+
+constexpr uint32_t kFirmwareMs = 900000;       ///< so oft fragen, ob auf brewdb ein Update freigegeben ist
+constexpr uint32_t kFirmwareWaitMs = 120000;   ///< freigegeben, aber Gerät noch nicht bereit
 
 enum class State : uint8_t { Idle, Ok, BadKey, Blocked, Network, Server, NoMemory };
 
@@ -70,6 +74,8 @@ std::atomic<uint32_t> setupMs{0};      ///< letztes Lesen der Einstellung
 std::atomic<bool> setupWanted{false};  ///< Einstellung vom Server lesen
 std::atomic<uint8_t> slot{1};          ///< aktives Erkennungsprofil (ab 1)
 String slotName;                       ///< geschützt durch mtx
+std::atomic<bool> firmwareWanted{false};             ///< nach freigegebenem Update fragen
+std::atomic<uint32_t> firmwareMs{0}, firmwareEveryMs{60000};  ///< letzte Frage danach und Abstand
 brewdb::Import imp;                  ///< Hochladen von der SD-Karte, nur im loop-Task
 
 /// Dateinamen sind laufende Nummern, damit die Reihenfolge erhalten bleibt.
@@ -256,6 +262,25 @@ void runJob(Link& link, const char* key, uint32_t gen) {
   jobBusy = false;
 }
 
+/// Version melden und nachsehen, ob der Benutzer auf brewdb ein Update freigegeben hat. Klappt das
+/// nicht, bleibt es folgenlos: Bezüge gehen vor, in 15 Minuten wird wieder gefragt.
+void askFirmware(Link& link, const char* key) {
+  const String path = String("/firmware?board=") + cfg::kBoard + "&version=" + cfg::kVersion;
+  JsonDocument a;
+  const auto approved = [&](const String& p) {
+    return String(request(link, key, p.c_str(), nullptr, a) == 200 && (a["ok"] | false) ? a["install"] | "" : "");
+  };
+  const String version = approved(path);
+  firmwareEveryMs = version.length() ? kFirmwareWaitMs : kFirmwareMs;
+  firmwareMs = millis();
+  // Mit start=1 ist die Freigabe verbraucht. Erst dann wird installiert, sonst lüde das Gerät eine
+  // Version, die nicht startet, immer wieder.
+  if (version.length() && fwupdate::readyFor(version.c_str()) && approved(path + "&start=1") == version) {
+    Serial.printf("[brewdb] Update auf %s freigegeben\n", version.c_str());
+    fwupdate::installApproved();
+  }
+}
+
 void work(Link& link) {
   brewdb::Config c;
   uint32_t gen;
@@ -323,6 +348,7 @@ void work(Link& link) {
       Serial.printf("[brewdb] Bezug %lu verworfen (HTTP %d)\n", (unsigned long)oldest, code);
     }
   }
+  if (gen == generation && !jobWaiting && firmwareWanted.exchange(false)) askFirmware(link, c.key);
 }
 
 /// Bezug als Datei in die Warteschlange legen. @return false bei Schreibfehler
@@ -524,6 +550,7 @@ void loop() {
     lastSlotMs = millis();
     static StatusSnapshot snap;
     app().snapshot(snap);
+    if (!snap.timerRunning && millis() - firmwareMs >= firmwareEveryMs) firmwareWanted = true;
     std::lock_guard<std::mutex> lock(mtx);
     if (snap.activeSlot + 1 != slot || slotName != snap.profileName) {
       if (snap.activeSlot + 1 != slot) setup_.known = false;
@@ -533,15 +560,15 @@ void loop() {
       retryMs = 0;
     }
   }
-  if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running)) return;
+  if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running && !firmwareWanted)) return;
   {
     std::lock_guard<std::mutex> lock(mtx);
     if (!cfg_.enabled || !cfg_.key[0]) return;
   }
   if (!testWanted && !jobWaiting && retryMs && millis() - lastTryMs < retryMs) return;
   // Die Zertifikatsprüfung braucht die Uhrzeit. Neben der La-Marzocco-Cloud wird es eng im Speicher.
-  if (!net::connected() || time(nullptr) < cfg::kValidEpoch || machine::fetchingCloudToken() || machine::startingBackflush()) return;
-  if (!waiting && !testWanted && !setupWanted && !jobWaiting) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
+  if (!net::connected() || time(nullptr) < cfg::kValidEpoch || machine::fetchingCloudToken() || machine::startingBackflush() || fwupdate::active()) return;
+  if (!waiting && !testWanted && !setupWanted && !jobWaiting && !firmwareWanted) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
     static StatusSnapshot snap;
     app().snapshot(snap);
     if (!snap.timerRunning) importNext();

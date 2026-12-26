@@ -44,7 +44,7 @@ enum class SetItem {
   Profile, Source, VibThreshold, Level, OnDelay, OffDelay, MinShot, MicGain, Scale, ScaleSearch, ScaleChoose,
   ScaleBound, ScaleAutoTare, ScaleTimer, ScaleGrindTare, ScalePortafilter, Machine, MachineShot, MachinePower,
   MachineSteam, MachineCoffee, MachineSteamLevel, MachineStandby, MachineStandbyMin, MachineStandbyAfterBrew,
-  MachineBackflush, MachineToken, MachineSearch, MachineChoose, MachineBound, MachineForget, Grinder, Noise, Language, ScreenOff, ClearHistory, ResetProfile
+  MachineBackflush, MachineToken, MachineSearch, MachineChoose, MachineBound, MachineForget, Grinder, Noise, Language, ScreenOff, ClearHistory, Firmware, ResetProfile
 };
 
 /// Gruppen (Tab5: Reiter links im Menü).

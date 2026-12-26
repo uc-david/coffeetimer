@@ -473,7 +473,12 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card" data-tab="device">
     <h2>Firmware-Update</h2>
     <div class="kv"><span>Installiert: <b id="fwVersion">–</b></span></div>
-    <div style="margin-top:10px">
+    <p id="upState" role="status" style="margin:8px 0;color:var(--muted)"></p>
+    <p id="upNotes" class="hidden" style="margin:8px 0;white-space:pre-line"></p>
+    <div class="row"><button id="upCheck" onclick="post('/api/firmware/check')">Nach Update suchen</button>
+      <button class="primary hidden" id="upInstall" onclick="installUpdate()">Update installieren</button></div>
+    <small style="color:var(--muted)">Kommt von GitHub und wird vor der Installation geprüft. Es wird nichts von allein installiert.</small>
+    <div style="margin-top:14px">
       <input type="file" id="fwFile" accept=".bin" style="width:100%;margin-bottom:8px;color:var(--muted)">
       <div class="progress hidden" id="fwProgWrap"><i id="fwProg"></i></div>
       <div class="row"><button class="primary" id="fwBtn" onclick="uploadFirmware()">Firmware hochladen</button></div>
@@ -653,6 +658,10 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Bericht laden":["Load report","Charger le rapport","Cargar informe","Carica rapporto"],
 "Kopieren":["Copy","Copier","Copiar","Copia"],
 "Firmware-Update":["Firmware update","Mise à jour du firmware","Actualización de firmware","Aggiornamento firmware"],
+"Nach Update suchen":["Check for update","Rechercher une mise à jour","Buscar actualización","Cerca aggiornamenti"],
+"Update installieren":["Install update","Installer la mise à jour","Instalar actualización","Installa aggiornamento"],
+"Kommt von GitHub und wird vor der Installation geprüft. Es wird nichts von allein installiert.":["Comes from GitHub and is verified before installation. Nothing is installed on its own.","Provient de GitHub et est vérifiée avant l’installation. Rien n’est installé tout seul.","Viene de GitHub y se verifica antes de instalar. No se instala nada por sí solo.","Arriva da GitHub e viene verificato prima dell’installazione. Nulla viene installato da solo."],
+"Version {0} installieren? Das Gerät startet danach neu.":["Install version {0}? The device restarts afterwards.","Installer la version {0} ? L’appareil redémarre ensuite.","¿Instalar la versión {0}? El dispositivo se reinicia después.","Installare la versione {0}? Il dispositivo si riavvia dopo."],
 "Installiert:":["Installed:","Installé :","Instalado:","Installato:"],
 "Firmware hochladen":["Upload firmware","Envoyer le firmware","Subir firmware","Carica firmware"],
 "Datei:":["File:","Fichier :","Archivo:","File:"],
@@ -1050,6 +1059,12 @@ function render(s) {
     kvs('Netz', esc(s.net.name)) + kvs('IP', esc(s.net.ip));
 
   $('fwVersion').textContent = s.firmware || '–';
+  $('upState').textContent = s.update.state;
+  $('upNotes').textContent = s.update.notes || '';
+  $('upNotes').classList.toggle('hidden', !s.update.notes);
+  $('upCheck').disabled = $('upInstall').disabled = s.update.busy;
+  $('upInstall').classList.toggle('hidden', !s.update.version);
+  updateVersion = s.update.version;
   if (!settingsLoaded) { loadSettings(set); settingsLoaded = true; }
 }
 
@@ -1649,6 +1664,10 @@ async function copyDiag() {
   toast(t('Bericht kopiert'));
 }
 /** Lädt firmware.bin hoch (XHR wegen Fortschrittsanzeige). */
+let updateVersion;
+function installUpdate() {
+  if (confirm(t('Version {0} installieren? Das Gerät startet danach neu.', updateVersion))) post('/api/firmware/install');
+}
 function uploadFirmware() {
   const f = $('fwFile').files[0];
   if (!f) { toast(t('Bitte zuerst firmware.bin auswählen')); return; }

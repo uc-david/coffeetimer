@@ -25,6 +25,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 - **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
 - **Webseite** mit allen Einstellungen, Historie, Profil-Export/-Import, Diagnosebericht und Firmware-Update.
+- **Online-Update:** neue Versionen direkt am Gerät, auf seiner Webseite oder über brewdb.coffee installieren.
 - **Akkuanzeige** (am Tab5 aus Spannung und Strom geschätzt, auch beim Laden), Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
 
 ## Hardware
@@ -374,12 +375,41 @@ und die Antwort auf den letzten Befehl.
 
 ## Firmware-Update über WLAN
 
+### Online-Update
+
+Das Gerät fragt einmal am Tag bei GitHub nach, ob es eine neuere Version gibt. **Installiert wird nur, was du freigibst:**
+
+- **Am Display:** *EINST. → Firmware* (Tab5: Reiter *Gerät*), **PRÜFEN** fragt sofort nach, **UPDATE** installiert.
+- **Auf der Webseite des Geräts:** Karte *Firmware-Update*.
+- **Auf brewdb.coffee:** *Tagebuch → Geräte →* dein Gerät. Das Gerät fragt etwa alle 15 Minuten nach und installiert,
+  sobald es nichts zu tun hat. Die Freigabe gilt für einen Versuch.
+
+Während des Ladens zeigt das Display den Fortschritt, danach startet das Gerät neu. Ohne Ladegerät braucht es mindestens
+30 % Akku. Profile und Einstellungen bleiben erhalten.
+
+Jede Version ist signiert. Passt die Signatur nicht zum Schlüssel in der laufenden Firmware, installiert das Gerät nichts.
+Stürzt eine neue Version in den ersten 30 Sekunden ab, startet wieder die bisherige. Das passiert auch, wenn du das Gerät
+in dieser Zeit ausschaltest.
+
+Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei seine Internet-Adresse. Weitere Daten sendet es nicht.
+
+### Eigene Firmware aufspielen
+
 - **Webseite:** bauen, dann unter *Firmware-Update* die Datei `.pio/build/m5stack-cores3/firmware.bin`
   (Tab5: `.pio/build/m5stack-tab5/firmware.bin`) hochladen.
 - **PlatformIO:** `pio run -e m5stack-cores3-ota -t upload` (Tab5: `-e m5stack-tab5-ota`). Funktioniert `coffeetimer.local` nicht, die IP
   angeben: `--upload-port 192.168.x.y` (oder `upload_port` in `platformio.ini` anpassen).
 - Das Update landet im zweiten App-Slot und wird erst nach erfolgreicher Prüfung aktiv. Profile und
   Einstellungen bleiben erhalten.
+
+### Neue Version veröffentlichen
+
+1. Einmalig `tools/release.py --init-key`: legt das Schlüsselpaar an. Der private Schlüssel liegt in
+   `~/.config/coffeetimer/firmware-key.pem`, **nie im Repo**. Unbedingt sichern: Ohne ihn nehmen die Geräte keine
+   Online-Updates mehr an und brauchen einmal USB.
+2. `COFFEE_VERSION` in `src/config.h` erhöhen, committen, pushen.
+3. `tools/release.py --de "Neuerungen" --en "What's new"` baut und signiert beide Firmwares nach `dist/`. Mit `--publish`
+   entsteht daraus das GitHub-Release (braucht `gh`).
 
 ## Fehlersuche
 
@@ -421,7 +451,10 @@ und die Antwort auf den letzten Befehl.
 | `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |
 | `src/net_manager.*` | WLAN, Access-Point, mDNS, NTP |
 | `src/datetime.*` | Uhrzeit und RTC |
-| `src/ota.*` | Firmware-Update über WLAN |
+| `src/ota.*` | Firmware-Update über WLAN (PlatformIO) |
+| `src/fw_update.*`, `src/fw_manifest.h` | Online-Update: neue Version von GitHub laden, prüfen, installieren |
+| `src/update_key.h` | öffentlicher Schlüssel für Online-Updates |
+| `tools/release.py` | Firmware bauen, signieren und veröffentlichen |
 | `src/battery.*` | Akkustand |
 | `src/battery_gauge.h` | Ladestand des Tab5 aus Spannung und Strom |
 

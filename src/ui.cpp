@@ -723,8 +723,13 @@ void drawSettings() {
     canvas.drawString(itemValue(items[i]), kW - 10, y + kSetRowH / 2);
   }
 
-  // Blätter-Leiste
-  if (pages > 1) {
+  // Blätter-Leiste; beim Firmware-Update steht dort dessen Zustand
+  if (items[setSelected] == SetItem::Firmware) {
+    canvas.setFont(kFontSmall);
+    canvas.setTextColor(kColAccent);
+    canvas.setTextDatum(textdatum_t::middle_center);
+    canvas.drawString(itemHint(SetItem::Firmware), kW / 2, kSetPagerY + 9);
+  } else if (pages > 1) {
     char buf[48];
     snprintf(buf, sizeof(buf), TR("<   Seite %d/%d   >", "<   Page %d/%d   >", "<   Page %d/%d   >", "<   Página %d/%d   >", "<   Pagina %d/%d   >"), setPage + 1, pages);
     canvas.setFont(kFontSmall);
