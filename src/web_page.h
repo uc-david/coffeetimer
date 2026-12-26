@@ -314,6 +314,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="row">
         <button onclick="searchMachines()" id="maSearchBtn">Maschinen suchen</button>
         <button onclick="unbindMachine()" id="maUnbind" class="hidden">Kopplung lösen</button>
+        <button class="danger hidden" onclick="forgetMachine()" id="maForget">Maschine vergessen</button>
       </div>
       <table id="maFound" style="margin-top:6px"></table>
     </div>
@@ -528,6 +529,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Gekoppelte Waage":["Paired scale","Balance appairée","Báscula emparejada","Bilancia associata"],
 "Waagen suchen":["Search for scales","Chercher des balances","Buscar básculas","Cerca bilance"],
 "Diese Waage merken":["Remember this scale","Mémoriser cette balance","Recordar esta báscula","Memorizza questa bilancia"],
+"Maschine vergessen":["Forget machine","Oublier la machine","Olvidar la máquina","Dimentica la macchina"],
+"Maschine vergessen? Kopplung, Token und La-Marzocco-Konto samt Passwort werden vom Gerät gelöscht.":["Forget the machine? Pairing, token and La Marzocco account including password will be deleted from the device.","Oublier la machine ? L’appairage, le jeton et le compte La Marzocco avec son mot de passe seront supprimés de l’appareil.","¿Olvidar la máquina? Se borrarán del dispositivo el emparejamiento, el token y la cuenta La Marzocco con su contraseña.","Dimenticare la macchina? Associazione, token e account La Marzocco con password verranno eliminati dal dispositivo."],
 "Kopplung lösen":["Unpair","Dissocier","Desvincular","Scollega"],
 "Gekoppelt verbindet sich der Coffee Timer nur noch mit dieser einen Waage (z. B. wenn mehrere in Reichweite sind). Ohne Kopplung wird die erste passende Waage genommen.":["When paired, the Coffee Timer only connects to this one scale (e.g. if several are in range). Without pairing the first matching scale is used.","Une fois appairé, le Coffee Timer ne se connecte qu’à cette balance (p. ex. si plusieurs sont à portée). Sans appairage, la première balance compatible est utilisée.","Con emparejamiento, el Coffee Timer solo se conecta a esta báscula (p. ej. si hay varias cerca). Sin él se usa la primera báscula compatible.","Se associato, il Coffee Timer si collega solo a questa bilancia (es. se ce ne sono più a portata). Senza associazione viene usata la prima bilancia compatibile."],
 "Waage verwenden (Bluetooth)":["Use scale (Bluetooth)","Utiliser la balance (Bluetooth)","Usar báscula (Bluetooth)","Usa bilancia (Bluetooth)"],
@@ -1439,6 +1442,7 @@ function renderMachine(m) {
   const bound = m.boundAddr || '';
   $('maBound').textContent = bound ? `${m.boundName || t('Maschine')} (${bound})` : t('keine – erste passende Maschine');
   $('maUnbind').classList.toggle('hidden', !bound);
+  $('maForget').classList.toggle('hidden', !bound && !m.hasToken && !m.cloudUser);
   $('maSearchBtn').disabled = !!m.searching;
   $('maSearchBtn').textContent = t(m.searching ? 'Suche läuft …' : 'Maschinen suchen');
   const list = m.found || [];
@@ -1598,6 +1602,13 @@ function bindMachine(i) {
   if (f) post('/api/machine/bind', { addr: f.addr, name: f.name });
 }
 function unbindMachine() { post('/api/machine/unbind'); }
+async function forgetMachine() {
+  if (!confirm(t('Maschine vergessen? Kopplung, Token und La-Marzocco-Konto samt Passwort werden vom Gerät gelöscht.'))) return;
+  const j = await post('/api/machine/forget');
+  if (!j || !j.ok) return;
+  $('maCloudPass').value = '';
+  machineLoaded = false;  // Formular mit dem nächsten Status neu füllen
+}
 function machinePower() {
   const on = !lastMachine.on;
   if (!on && !confirm(t('Maschine in den Standby schalten?'))) return;

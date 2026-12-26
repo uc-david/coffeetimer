@@ -159,6 +159,7 @@ void runAction(SetItem it) {
       break;
     }
     case SetItem::MachineBound: machine::unbind(); break;
+    case SetItem::MachineForget: machine::forget(); break;
     case SetItem::MachineBackflush: machine::startBackflush(); break;
     default: break;
   }
@@ -179,6 +180,7 @@ SetGroup itemGroup(SetItem it) {
     case SetItem::MachineStandbyMin: case SetItem::MachineStandbyAfterBrew: case SetItem::MachineBackflush:
     case SetItem::MachineToken:
     case SetItem::MachineSearch: case SetItem::MachineChoose: case SetItem::MachineBound:
+    case SetItem::MachineForget:
       return SetGroup::Machine;
     case SetItem::Grinder: case SetItem::Noise: case SetItem::ResetProfile:
       return SetGroup::Learned;
@@ -243,6 +245,7 @@ int buildItems(SetItem* out, SetGroup group) {
     if (!machine::found().empty()) all[n++] = SetItem::MachineChoose;
     all[n++] = SetItem::MachineBound;
   }
+  if (machine::remembered()) all[n++] = SetItem::MachineForget;
   if (snap.grinderCount > 0) all[n++] = SetItem::Grinder;
   if (snap.noiseCount > 0) all[n++] = SetItem::Noise;
   all[n++] = SetItem::Language;
@@ -291,6 +294,7 @@ const char* itemLabel(SetItem it) {
     case SetItem::MachineToken: return TR("Token", "Token", "Jeton", "Token", "Token");
     case SetItem::MachineSearch: return TR("Masch. suchen", "Find machine", "Chercher mach.", "Buscar máq.", "Cerca macch.");
     case SetItem::MachineChoose: return TR("Masch. wählen", "Choose machine", "Choisir mach.", "Elegir máq.", "Scegli macch.");
+    case SetItem::MachineForget: return TR("Masch. vergessen", "Forget machine", "Oublier mach.", "Olvidar máq.", "Dimentica macch.");
     case SetItem::MachineBound: return TR("Masch. gekoppelt", "Paired machine", "Mach. appairée", "Máq. emparejada", "Macch. associata");
     case SetItem::Grinder:      return TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino");
     case SetItem::Noise:        return TR("Störgeräusch", "Noise", "Bruit parasite", "Ruido", "Rumore");
@@ -333,6 +337,7 @@ const char* itemLabelLong(SetItem it) {
     case SetItem::MachineToken: return TR("Bluetooth-Token", "Bluetooth token", "Jeton Bluetooth", "Token Bluetooth", "Token Bluetooth");
     case SetItem::MachineSearch: return TR("Maschinen suchen", "Search for machines", "Chercher des machines", "Buscar máquinas", "Cerca macchine");
     case SetItem::MachineChoose: return TR("Gefundene Maschine", "Found machine", "Machine trouvée", "Máquina encontrada", "Macchina trovata");
+    case SetItem::MachineForget: return TR("Maschine vergessen", "Forget machine", "Oublier la machine", "Olvidar la máquina", "Dimentica la macchina");
     case SetItem::MachineBound: return TR("Gekoppelte Maschine", "Paired machine", "Machine appairée", "Máquina emparejada", "Macchina associata");
     case SetItem::Grinder:      return TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino");
     case SetItem::Noise:        return TR("Störgeräusch", "Noise", "Bruit parasite", "Ruido", "Rumore");
@@ -375,6 +380,7 @@ const char* itemHint(SetItem it) {
     case SetItem::MachineToken: return TR("mit Cloud-Konto (Webseite) oder Pairing-Modus", "with cloud account (web page) or pairing mode", "avec compte cloud (page web) ou mode appairage", "con cuenta en la nube (web) o modo emparejamiento", "con account cloud (pagina web) o modalità abbinamento");
     case SetItem::MachineSearch: return TR("Maschine einschalten, dann suchen", "switch on the machine, then search", "allumer la machine, puis chercher", "encender la máquina y buscar", "accendi la macchina, poi cerca");
     case SetItem::MachineChoose: return TR("mit -/+ wählen, dann koppeln", "choose with -/+, then pair", "choisir avec -/+, puis appairer", "elegir con -/+ y emparejar", "scegli con -/+, poi associa");
+    case SetItem::MachineForget: return TR("löscht Kopplung, Token und Konto (Passwort)", "deletes pairing, token and account (password)", "supprime appairage, jeton et compte (mot de passe)", "borra emparejamiento, token y cuenta (contraseña)", "elimina associazione, token e account (password)");
     case SetItem::MachineBound: return TR("nur mit dieser Maschine verbinden", "connect only to this machine", "se connecter uniquement à cette machine", "conectar solo con esta máquina", "collega solo questa macchina");
     case SetItem::Grinder:      return TR("mit -/+ wählen, dann löschen", "choose with -/+, then delete", "choisir avec -/+, puis supprimer", "elegir con -/+ y borrar", "scegli con -/+, poi elimina");
     case SetItem::Noise:        return TR("mit -/+ wählen, dann löschen", "choose with -/+, then delete", "choisir avec -/+, puis supprimer", "elegir con -/+ y borrar", "scegli con -/+, poi elimina");
@@ -491,6 +497,7 @@ String itemValue(SetItem it) {
       }
       break;
     }
+    case SetItem::MachineForget: buf[0] = '\0'; break;
     case SetItem::MachineBound: {
       const machine::Config c = machine::config();
       snprintf(buf, sizeof(buf), "%.18s", c.boundAddr[0] ? (c.boundName[0] ? c.boundName : c.boundAddr) : TR("keine", "none", "aucune", "ninguna", "nessuna"));
@@ -515,7 +522,7 @@ String itemValue(SetItem it) {
 bool hasValue(SetItem it) {
   return it != SetItem::ClearHistory && it != SetItem::ResetProfile && it != SetItem::ScaleSearch &&
          it != SetItem::ScaleBound && it != SetItem::MachineToken && it != SetItem::MachineSearch &&
-         it != SetItem::MachineBound && it != SetItem::MachineBackflush;
+         it != SetItem::MachineBound && it != SetItem::MachineForget && it != SetItem::MachineBackflush;
 }
 
 bool isToggle(SetItem it) {
@@ -549,7 +556,7 @@ bool hasAction(SetItem it) {
          it == SetItem::ScaleChoose ||
          (it == SetItem::ScaleBound && (scale::config().boundAddr[0] || scale::connected())) ||
          it == SetItem::MachineToken || it == SetItem::MachineSearch || it == SetItem::MachineChoose ||
-         (it == SetItem::MachineBound && machine::config().boundAddr[0]) ||
+         (it == SetItem::MachineBound && machine::config().boundAddr[0]) || it == SetItem::MachineForget ||
          (it == SetItem::MachineBackflush && !machine::startingBackflush());
 }
 

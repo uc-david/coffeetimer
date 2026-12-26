@@ -332,6 +332,8 @@ können gleichzeitig verbunden sein.
      die Antwort der Maschine.
 3. Danach verbindet sich der Coffee Timer automatisch und bei Abbruch neu. Stehen mehrere Maschinen in
    Reichweite: *Maschinen suchen* → *Koppeln*.
+4. **Neu einrichten:** *Maschine vergessen* (Webseite, *EINST.* bzw. Tab5 *Menü → Maschine*) löscht nach einer Rückfrage
+   Kopplung, Token und La-Marzocco-Konto samt Passwort und schaltet die Anbindung aus. Danach wieder bei 1. beginnen.
 
 | Funktion | Webseite | Display |
 |---|---|---|

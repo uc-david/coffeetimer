@@ -720,6 +720,10 @@ void begin() {
     machine::unbind();
     sendOk(true, TR("Kopplung gelöst – erste passende Maschine wird verwendet", "Unpaired – the first matching machine will be used", "Dissociée – la première machine compatible sera utilisée", "Desvinculada – se usará la primera máquina compatible", "Scollegata – verrà usata la prima macchina compatibile"));
   });
+  server.on("/api/machine/forget", HTTP_POST, [] {
+    machine::forget();
+    sendOk(true, TR("Maschine vergessen", "Machine forgotten", "Machine oubliée", "Máquina olvidada", "Macchina dimenticata"));
+  });
   server.on("/api/machine/cloud-token", HTTP_POST, [] {
     const machine::Config c = machine::config();
     if (!c.enabled) return sendOk(false, TR("Maschine zuerst einschalten", "Enable the machine first", "Activer d’abord la machine", "Activa primero la máquina", "Attiva prima la macchina"));

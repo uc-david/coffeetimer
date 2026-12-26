@@ -717,7 +717,9 @@ void cloudTask(void*) {
   cloudLoginBad = r == lmcloud::Result::BadLogin;
   if (r == lmcloud::Result::Ok) {
     machine::Config now = machine::config();
-    if (token.length() >= machine::kTokenLen) {
+    if (strcmp(now.cloudUser, c.cloudUser) != 0) {  // Maschine inzwischen vergessen bzw. Konto geändert
+      message = TR("Token verworfen – das Konto wurde inzwischen geändert", "Token discarded – the account was changed meanwhile", "Jeton ignoré – le compte a été modifié entre-temps", "Token descartado – la cuenta cambió entretanto", "Token scartato – l’account è cambiato nel frattempo");
+    } else if (token.length() >= machine::kTokenLen) {
       message = TR("Token aus der Cloud ist zu lang", "Token from the cloud is too long", "Le jeton du cloud est trop long", "El token de la nube es demasiado largo", "Il token dal cloud è troppo lungo");
     } else if (token == now.token) {
       if (state.load() == machine::State::AuthFailed) message += TR(" – unverändert, Maschine lehnt ihn ab", " – unchanged, machine rejects it", " – inchangé, la machine le refuse", " – sin cambios, la máquina lo rechaza", " – invariato, la macchina lo rifiuta");
@@ -1002,6 +1004,23 @@ void unbind() {
   Config c = config();
   c.boundAddr[0] = c.boundName[0] = '\0';
   setConfig(c);
+}
+
+void forget() {
+  setConfig(Config{});  // ausgeschaltet: der Maschinen-Task trennt die Verbindung selbst
+  cloudRequested = false;
+  backflushRequested = false;
+  portENTER_CRITICAL(&mux);
+  foundCount = 0;
+  seenName[0] = '\0';
+  st.name[0] = st.addr[0] = st.model[0] = '\0';
+  portEXIT_CRITICAL(&mux);
+  setResult(TR("Maschine vergessen", "Machine forgotten", "Machine oubliée", "Máquina olvidada", "Macchina dimenticata"));
+}
+
+bool remembered() {
+  const Config c = config();
+  return c.boundAddr[0] || c.token[0] || c.cloudUser[0];
 }
 
 void readToken() {

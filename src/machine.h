@@ -115,6 +115,13 @@ std::vector<Found> found();
 void bind(const char* addr, const char* name);
 void unbind();
 /**
+ * Maschine vergessen: trennt die Verbindung, löscht Kopplung, Token und Konto und
+ * schaltet die Anbindung aus. Danach wird sie wie beim ersten Mal eingerichtet.
+ */
+void forget();
+/// Ist etwas gespeichert, das forget() löschen würde?
+bool remembered();
+/**
  * Liest den Token von der Maschine (sie muss dazu im Pairing-Modus sein) und
  * speichert ihn. Läuft im Maschinen-Task; Ergebnis über lastResult().
  */
