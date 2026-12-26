@@ -171,7 +171,11 @@ nur auf brewdb.
 
 Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
-sich auf brewdb jederzeit widerrufen. Spülen und zu kurze Läufe werden nicht gesendet.
+sich auf brewdb jederzeit ersetzen (*Geräte → Gerät → Neuer Schlüssel*), Einstellungen und Bezüge bleiben dabei am Gerät. Spülen und zu kurze Läufe werden nicht gesendet.
+
+**Ausschalten:** *Verbindung zu brewdb* unter *Gerät* oder *Brühen* (Webseite: *Brühen*). Das Gerät sendet und holt dann dort
+nichts, auch keine freigegebenen Updates. Der Schlüssel bleibt gespeichert. Erkennung, Timer, Waage und der Wechsel der Setups
+laufen weiter. Neue Bezüge stehen nur auf der SD-Karte und lassen sich nach dem Einschalten so nachholen:
 
 **Vergangene Bezüge (Tab5):** *Vergangene Bezüge hochladen* sendet alle Bezüge der SD-Karte samt Brühkurve, der
 älteste zuerst. Das läuft nebenbei und nach einem Neustart weiter. Mehrfaches Hochladen legt nichts doppelt an. Jeder

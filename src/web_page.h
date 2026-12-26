@@ -331,9 +331,10 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   <!-- brewdb ------------------------------------------------------------- -->
   <section class="card" data-tab="brew">
-    <h2>Bezüge an brewdb.coffee senden</h2>
+    <h2>Verbindung zu brewdb.coffee</h2>
     <div class="kv" id="bdInfo"></div>
-    <div class="field"><label><span><input type="checkbox" id="bdEnabled"> Jeden Bezug automatisch hochladen</span></label></div>
+    <div class="field hidden" id="bdSwitch"><label><span><input type="checkbox" id="bdEnabled" onchange="post('/api/brewdb', { enabled: this.checked })"> Eingeschaltet</span></label>
+      <small>Ausgeschaltet sendet und holt das Gerät nichts, der Schlüssel bleibt gespeichert. Neue Bezüge werden dann nicht vorgemerkt.</small></div>
     <div class="field">
       <label>Schlüssel</label>
       <input type="password" id="bdKey" placeholder="bdb_…" autocomplete="off">
@@ -601,8 +602,9 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Maschine verwenden (Bluetooth)":["Use machine (Bluetooth)","Utiliser la machine (Bluetooth)","Usar máquina (Bluetooth)","Usa macchina (Bluetooth)"],
 "Bezugszeit von der Maschine (statt Mikrofon/Vibration)":["Shot time from the machine (instead of microphone/vibration)","Durée d’extraction depuis la machine (au lieu du micro/vibration)","Tiempo de extracción de la máquina (en vez de micrófono/vibración)","Tempo di erogazione dalla macchina (invece di microfono/vibrazione)"],
 "Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie. Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.":["The timer starts and stops exactly with the brew valve. Flushing and backflushing are not stored in the history. If the machine is not connected, detection via microphone/vibration applies again automatically.","Le minuteur démarre et s’arrête exactement avec la valve d’infusion. Rinçages et rétrolavages ne vont pas dans l’historique. Si la machine n’est pas connectée, la détection par micro/vibration reprend automatiquement.","El temporizador arranca y para exactamente con la válvula de extracción. Purgas y retrolavados no van al historial. Si la máquina no está conectada, vuelve a usarse la detección por micrófono/vibración.","Il timer parte e si ferma esattamente con la valvola di erogazione. Flussaggi e controlavaggi non finiscono nella cronologia. Se la macchina non è collegata torna automaticamente il rilevamento tramite microfono/vibrazione."],
-"Bezüge an brewdb.coffee senden":["Send shots to brewdb.coffee","Envoyer les extractions à brewdb.coffee","Enviar extracciones a brewdb.coffee","Invia le erogazioni a brewdb.coffee"],
-"Jeden Bezug automatisch hochladen":["Upload every shot automatically","Envoyer chaque extraction automatiquement","Subir cada extracción automáticamente","Carica ogni erogazione automaticamente"],
+"Verbindung zu brewdb.coffee":["Connection to brewdb.coffee","Connexion à brewdb.coffee","Conexión con brewdb.coffee","Connessione a brewdb.coffee"],
+"Eingeschaltet":["Switched on","Activée","Activada","Attiva"],
+"Ausgeschaltet sendet und holt das Gerät nichts, der Schlüssel bleibt gespeichert. Neue Bezüge werden dann nicht vorgemerkt.":["When switched off, the device sends and fetches nothing; the key stays saved. New shots are not queued.","Désactivée, l’appareil n’envoie et ne récupère rien ; la clé reste enregistrée. Les nouvelles extractions ne sont pas mises en attente.","Desactivada, el dispositivo no envía ni recibe nada; la clave sigue guardada. Las nuevas extracciones no se ponen en cola.","Se disattivata, il dispositivo non invia né riceve nulla; la chiave resta salvata. Le nuove erogazioni non vengono messe in coda."],
 "Schlüssel":["Key","Clé","Clave","Chiave"],
 "Schlüssel entfernen":["Remove key","Supprimer la clé","Eliminar clave","Rimuovi chiave"],
 "Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.":["Remove the key? New shots will no longer be uploaded.","Supprimer la clé ? Les nouvelles extractions ne seront plus envoyées.","¿Eliminar la clave? Las nuevas extracciones ya no se subirán.","Rimuovere la chiave? Le nuove erogazioni non verranno più caricate."],
@@ -1578,7 +1580,7 @@ addEventListener('hashchange', () => showTab(location.hash.slice(1)));
 showTab(location.hash.slice(1));
 
 // --- Kaffee, Brühprofil und Mahlgrad von brewdb ------------------------------------
-let brewdbLoaded = false, brewdbImporting = false;
+let brewdbImporting = false;
 let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {}, bdSetupsKey;
 const bdNum = v => LANG === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ',');
 const bdSec = v => { const s = v.toFixed(2).replace(/0$/, ''); return LANG === 'en' ? s : s.replace('.', ','); };  // Mahldauer: 8,5 oder 2,25
@@ -1652,7 +1654,8 @@ function renderBrewdb(b, sd) {
   $('bdImportBtn').textContent = t(brewdbImporting ? 'Hochladen anhalten' : 'Vergangene Bezüge hochladen');
   $('bdKey').placeholder = b.hasKey ? t('gespeichert – nur zum Ändern eintragen') : 'bdb_…';
   $('bdRemove').classList.toggle('hidden', !b.hasKey);
-  if (!brewdbLoaded) { $('bdEnabled').checked = b.enabled || !b.hasKey; brewdbLoaded = true; }
+  $('bdSwitch').classList.toggle('hidden', !b.hasKey);
+  $('bdEnabled').checked = b.enabled || !b.hasKey;  // ein erster Schlüssel schaltet ein
 }
 async function saveBrewdb() {
   const body = { enabled: $('bdEnabled').checked }, key = $('bdKey').value.trim();

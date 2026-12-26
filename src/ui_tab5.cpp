@@ -1585,17 +1585,32 @@ void drawSection(int& y, const char* label) {
   y += 52;
 }
 
+/// Hauptschalter für brewdb: ausgeschaltet sendet und holt das Gerät dort nichts, der Schlüssel bleibt gespeichert.
+void drawBrewdbSwitch(int& y) {
+  const brewdb::Config c = brewdb::config();
+  RowFrame r = rowFrame(y);
+  if (c.key[0]) {
+    r.right -= 96;
+    toggleSwitch(r.right, r.ctlCy - 26, c.enabled);
+    addZone(r.right - 8, y, 96 + 26, rowH - 10, Act::BdToggle);
+    r.right -= 16;
+  }
+  constexpr int aw = 170;
+  r.right -= aw;
+  button(r.right, r.ctlCy - 30, aw, 60, TR("SCHLÜSSEL", "KEY", "CLÉ", "CLAVE", "CHIAVE"), c.key[0] ? C.raised : C.accent, c.key[0] ? C.text : C.dark, Act::BdKey);
+  r.right -= 16;
+  const String hint = !c.key[0] ? String(TR("Schlüssel auf brewdb.coffee erzeugen: Geräte", "create a key on brewdb.coffee: Devices", "crée une clé sur brewdb.coffee : Devices", "crea una clave en brewdb.coffee: Devices", "crea una chiave su brewdb.coffee: Devices"))
+                      : c.enabled ? brewdb::stateText()
+                                  : String(TR("ausgeschaltet, neue Bezüge werden nicht gesendet", "switched off, new shots are not sent", "désactivé, les extractions ne sont pas envoyées", "desactivado, las extracciones no se envían", "disattivato, le erogazioni non vengono inviate"));
+  rowLabels(r, TR("Verbindung zu brewdb", "Connection to brewdb", "Connexion à brewdb", "Conexión con brewdb", "Connessione a brewdb"), "brewdb", hint.c_str());
+  y += rowH;
+}
+
 /// Verbindung zu brewdb: Schlüssel, Ein/Aus, Nachladen von der SD-Karte.
 void drawBrewdbLink(int& y) {
   const brewdb::Config c = brewdb::config();
   drawSection(y, "brewdb.coffee");
-  RowBtn b[2];
-  int n = 0;
-  if (c.key[0]) b[n++] = {c.enabled ? TR("AUSSCHALTEN", "TURN OFF", "DÉSACTIVER", "DESACTIVAR", "DISATTIVA") : TR("EINSCHALTEN", "TURN ON", "ACTIVER", "ACTIVAR", "ATTIVA"), Act::BdToggle, 0, c.enabled ? Style::Plain : Style::Accent};
-  b[n++] = {TR("SCHLÜSSEL", "KEY", "CLÉ", "CLAVE", "CHIAVE"), Act::BdKey, 0, c.key[0] ? Style::Plain : Style::Accent};
-  const String st = c.key[0] ? brewdb::stateText() : String(TR("Schlüssel auf brewdb.coffee erzeugen: Geräte", "create a key on brewdb.coffee: Devices", "crée une clé sur brewdb.coffee : Devices", "crea una clave en brewdb.coffee: Devices", "crea una chiave su brewdb.coffee: Devices"));
-  drawButtonRow(y, TR("Bezüge hochladen", "Upload shots", "Envoyer les extractions", "Subir extracciones", "Carica erogazioni"), st.c_str(), "", b, n, C.accent);
-  y += rowH;
+  drawBrewdbSwitch(y);
   if (c.enabled && c.key[0] && shotlog::available()) {
     const brewdb::Import im = brewdb::importStatus();
     char v[24] = "";
@@ -1615,7 +1630,8 @@ void drawBrew(int& y) {
     drawButtonRow(y, "Setup", "", snap.profileName, setupBtn, 1, C.accent);
     y += rowH;
     drawInfoRow(y, TR("Setup, Kaffee und Brühprofil", "Setup, coffee and brew profile", "Setup, café et profil", "Setup, café y perfil", "Setup, caffè e profilo"),
-                TR("kommen von brewdb.coffee, dafür unten den Schlüssel eintragen", "come from brewdb.coffee, enter the key below", "viennent de brewdb.coffee, saisis la clé ci-dessous", "vienen de brewdb.coffee, introduce la clave abajo", "arrivano da brewdb.coffee, inserisci la chiave qui sotto"), "", C.muted);
+                c.key[0] ? TR("kommen von brewdb.coffee, die Verbindung ist ausgeschaltet", "come from brewdb.coffee, the connection is switched off", "viennent de brewdb.coffee, la connexion est désactivée", "vienen de brewdb.coffee, la conexión está desactivada", "arrivano da brewdb.coffee, la connessione è disattivata")
+                         : TR("kommen von brewdb.coffee, dafür unten den Schlüssel eintragen", "come from brewdb.coffee, enter the key below", "viennent de brewdb.coffee, saisis la clé ci-dessous", "vienen de brewdb.coffee, introduce la clave abajo", "arrivano da brewdb.coffee, inserisci la chiave qui sotto"), "", C.muted);
     y += rowH;
   } else {
     brewdb::refresh();
@@ -1954,6 +1970,7 @@ void drawDeviceTab(int& y) {
                   net::connected() ? C.ok : C.warn);
     y += rowH;
   }
+  drawBrewdbSwitch(y);
   {
     const RowBtn b[] = {{TR("ANZEIGEN", "SHOW", "AFFICHER", "MOSTRAR", "MOSTRA"), Act::DiagOpen, 0, Style::Plain}};
     drawButtonRow(y, TR("Diagnosebericht", "Diagnostic report", "Rapport de diagnostic", "Informe de diagnóstico", "Rapporto diagnostico"), TR("Erkennung, Schwellen und Messwerte der letzten 10 Erkennungen", "detection, thresholds and readings of the last 10 detections", "détection, seuils et mesures des 10 dernières détections", "detección, umbrales y medidas de las 10 últimas detecciones", "rilevamento, soglie e misure degli ultimi 10 rilevamenti"), "", b, 1,
