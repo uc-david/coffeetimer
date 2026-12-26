@@ -265,7 +265,7 @@ void begin() {
 
 void defaultSlot(uint8_t slot, ProfileSlot& out) {
   resetInPlace(out);
-  snprintf(out.name, sizeof(out.name), TR("Profil %u", "Profile %u", "Profil %u", "Perfil %u", "Profilo %u"), (unsigned)(slot + 1));
+  snprintf(out.name, sizeof(out.name), "Setup %u", (unsigned)(slot + 1));
 
   // Standardprofil: erkannt wird jedes gleichmäßige Geräusch deutlich über
   // dem (automatisch nachgeführten) Hintergrund.

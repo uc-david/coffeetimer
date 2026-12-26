@@ -339,16 +339,10 @@ void handleStatus() {
     su["setupId"] = st.setupId;
     su["setupName"] = st.setupName;
     su["setupSub"] = st.setupSub;
-    su["basketId"] = st.basketId;
     su["recipeElsewhere"] = st.recipeElsewhere;
-    for (const brewdb::Gear& g : st.baskets) {
-      JsonObject o = su["baskets"].add<JsonObject>();
-      o["id"] = g.id;
-      o["name"] = g.name;
-    }
     // Ändert sich, sobald die Liste der Setups neu geladen werden muss
     String key;
-    for (const brewdb::Gear& g : st.setups) key += String(g.id) + g.name + "|";
+    for (const brewdb::Gear& g : st.setups) key += String(g.id) + g.name + g.sub + "|";
     static SlotSummary slots[cfg::kProfileSlots];
     uint8_t active;
     app().slots(slots, active);
@@ -662,7 +656,7 @@ void begin() {
   // Klartext eines Profils (zum Ansehen im Browser)
   server.on("/api/profiles/text", HTTP_GET, [] {
     String text;
-    if (!app().slotText(server.arg("slot").toInt(), text)) return sendOk(false, TR("Ungültiger Profil-Platz", "Invalid profile slot", "Emplacement de profil invalide", "Espacio de perfil no válido", "Slot profilo non valido"));
+    if (!app().slotText(server.arg("slot").toInt(), text)) return sendOk(false, TR("Dieses Setup gibt es nicht", "This setup does not exist", "Ce setup n’existe pas", "Este setup no existe", "Questo setup non esiste"));
     server.send(200, "text/plain; charset=utf-8", text);
   });
   server.on("/api/profiles/select", HTTP_POST, [] {
@@ -906,7 +900,7 @@ void begin() {
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
                            : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
   });
-  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"basket": id}, {"setup": id}, {"grind": "14"},
+  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"setup": id}, {"grind": "14"},
   // {"grindTime": 8.5} (0 = keine), {"saveGrind": true}, {"refresh": true}
   server.on("/api/brewdb/setup", HTTP_POST, [] {
     JsonDocument in;
@@ -921,7 +915,6 @@ void begin() {
     else if (in["search"].is<const char*>()) ok = brewdb::searchCoffees(in["search"].as<String>().substring(0, 60));
     else if (in["recipe"].is<uint32_t>()) ok = brewdb::chooseRecipe(in["recipe"]);
     else if (in["coffee"].is<uint32_t>()) ok = brewdb::chooseCoffee(in["coffee"]);
-    else if (in["basket"].is<uint32_t>()) ok = brewdb::chooseBasket(in["basket"]);
     else if (in["setup"].is<uint32_t>()) {
       const brewdb::SetupChoice r = brewdb::chooseSetup(in["setup"]);
       if (r == brewdb::SetupChoice::Full) return sendOk(false, TR("Alle Plätze sind belegt, bitte zuerst ein Setup löschen", "All slots are in use, please delete a setup first", "Tous les emplacements sont pris, supprime d’abord un setup", "Todos los espacios están ocupados, borra primero un setup", "Tutti gli slot sono occupati, elimina prima un setup"));

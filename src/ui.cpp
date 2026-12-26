@@ -661,7 +661,7 @@ void drawInfo() {
 
   if (snap.setupId) snprintf(buf, sizeof(buf), "%s", snap.profileName);
   else snprintf(buf, sizeof(buf), "%u: %s", snap.activeSlot + 1, snap.profileName);
-  line(snap.setupId ? "Setup" : TR("Profil", "Profile", "Profil", "Perfil", "Profilo"), buf, snap.profileDefault ? kColWarn : kColOk);
+  line("Setup", buf, snap.profileDefault ? kColWarn : kColOk);
   if (snap.profileDefault) {
     line(TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), TR("Standard (ohne Teach)", "default (no teach)", "par défaut (sans appr.)", "estándar (sin aprend.)", "standard (senza appr.)"), kColWarn);
   } else {

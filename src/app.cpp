@@ -462,7 +462,7 @@ void App::diagnosticsText(String& out) {
   if (battery::voltageMv()) add("Akku: %d %%, %.2f V, %+d mA", battery::level(), battery::voltageMv() / 1000.0f, battery::currentMa());
 
   const PumpProfile& p = profile_;
-  add("Profil: gueltig=%d Aufnahmen=%u SchwankungMax=%.1fdB Hintergrund %.1f dB, Pumpe(leise) %.1f dB, Qualitaet %.0f, Stoergeraeusche %u",
+  add("Erkennung: gueltig=%d Aufnahmen=%u SchwankungMax=%.1fdB Hintergrund %.1f dB, Pumpe(leise) %.1f dB, Qualitaet %.0f, Stoergeraeusche %u",
       p.valid, p.recordings, p.steadyThreshold, p.bgRmsDb, p.pumpRmsDb, p.quality, noise_.count);
   const DetectorSettings& s = settings_;
   add("Schwellen: Pegel=%.2f KI=%.2f (halten %.2f) Ein=%ums Aus=%ums MinBezug=%.0fs", s.levelThreshold,
@@ -713,12 +713,12 @@ bool App::cmdSaveTeach(bool add, String* note) {
       incoming.pumpRmsDb += offset;
       PumpDetector::mergeProfile(profile_, incoming);
       learnFromTeachLocked(classifier::Kind::Pump, 0, false);
-      msg = TR("Profil ergänzt", "Profile extended", "Profil complété", "Perfil ampliado", "Profilo integrato");
+      msg = TR("Aufnahme ergänzt", "Recording added", "Enregistrement ajouté", "Grabación añadida", "Registrazione aggiunta");
     } else {
       // Ersetzen: Pegel aus der Aufnahme, bisherige Pumpen-Aufnahmen der KI ersetzen.
       profile_ = r.profile;
       learnFromTeachLocked(classifier::Kind::Pump, 0, true);
-      msg = TR("Profil gespeichert", "Profile saved", "Profil enregistré", "Perfil guardado", "Profilo salvato");
+      msg = TR("Aufnahme gespeichert", "Recording saved", "Enregistrement sauvegardé", "Grabación guardada", "Registrazione salvata");
     }
     // Ausschaltverzögerung nur verlängern (Pause in der Aufnahme) – und melden.
     if (r.suggestedOffDelayMs > settings_.offDelayMs) settings_.offDelayMs = r.suggestedOffDelayMs;
@@ -1108,7 +1108,7 @@ bool App::slotText(uint8_t slot, String& out) {
   };
 
   out = "";
-  add("Profil %u: %s%s", slot + 1, s.name, slot == activeSlot_ ? "  (aktiv)" : "");
+  add("Setup %u: %s%s", slot + 1, s.name, slot == activeSlot_ ? "  (aktiv)" : "");
   add("Firmware %s", cfg::kFirmwareVersion);
 
   const PumpProfile& p = s.pump;

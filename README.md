@@ -20,11 +20,11 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
   Ende des Bezugs selbst (Timer exakt mit dem Brühventil), zeigt Betriebsart, Kessel-Temperaturen und Wassertank
   und lässt sich schalten: Ein/Standby, Dampfkessel, Kaffee-Temperatur, Dampfstufe, Smart-Standby; Rückspülen über
   die La-Marzocco-Cloud.
-- **Bis zu 3 Mühlen** und 3 Störgeräusche je Profil, **5 Profile** (z. B. verschiedene Maschinen).
+- **Bis zu 3 Mühlen** und 3 Störgeräusche je Setup, **5 Setups** (z. B. verschiedene Maschinen).
 - **Bezüge auf der SD-Karte (Tab5):** jeder Bezug mit Brühkurve, ansehen am Display und auf der Webseite.
 - **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
-- **Webseite** mit allen Einstellungen, Historie, Profil-Export/-Import, Diagnosebericht und Firmware-Update.
+- **Webseite** mit allen Einstellungen, Historie, Sicherung der Setups als Datei, Diagnosebericht und Firmware-Update.
 - **Online-Update:** neue Versionen direkt am Gerät, auf seiner Webseite oder über brewdb.coffee installieren.
 - **Akkuanzeige** (am Tab5 aus Spannung und Strom geschätzt, auch beim Laden), Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
 
@@ -69,7 +69,7 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
 
 **Hauptbildschirm**
 
-- Statuszeile: *Bereit*, *Pumpe läuft*, *<Mühle> läuft*; rechts das aktive Profil. Erkannte Störgeräusche ändern
+- Statuszeile: *Bereit*, *Pumpe läuft*, *<Mühle> läuft*; rechts das aktive Setup. Erkannte Störgeräusche ändern
   die Anzeige nicht.
 - Große Zahl: der Timer – beim Mahlen automatisch der gemahlene Kaffee. **Antippen** schaltet zwischen Timer und
   Gewicht um; beginnt oder endet das Mahlen bzw. ein Bezug, gilt wieder die Automatik.
@@ -80,7 +80,7 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
   oder einzeln **BEZUGSZEIT** (Zeit am Display), **GEWICHT** (Waage tarieren) und **WAAGEN-ZEIT** (Timer an der
   Waage).
 
-**INFO** zeigt WLAN, Adresse, Profil, KI-Trainingsstand und Kennwerte; **EMPF − / +** ändert die Empfindlichkeit.
+**INFO** zeigt WLAN, Adresse, Setup, KI-Trainingsstand und Kennwerte; **EMPF − / +** ändert die Empfindlichkeit.
 **EINST.** enthält alle Einstellungen: Zeile antippen, mit **− / +** ändern, unten auf „< Seite >“ blättern.
 Lösch-Aktionen erst nach zweitem Tippen („SICHER?“). Änderungen wirken sofort und werden kurz danach gespeichert.
 
@@ -97,17 +97,17 @@ löst keinen Button aus.
 
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
-- **Hauptseite:** links Status, aktives Profil und die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+- **Hauptseite:** links Status, aktives Setup und die große Zahl (Timer bzw. beim Mahlen das Gewicht,
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
   mit Uhrzeit bzw. Datum, Gewicht und Verhältnis. Steckt eine SD-Karte, kommen sie von dort (auch nach einem
   Neustart), antippen öffnet alle. Unten **TEACH** · **RESET** · **MENÜ**.
-- **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Waage, Maschine, SD-Karte,
-  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Sieb, Kaffee, Brühprofil), *Setups* (Maschinen und Orte: wählen,
+- **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Setup, KI-Stand, Waage, Maschine, SD-Karte,
+  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Kaffee, Brühprofil), *Setups* (Maschinen und Orte: wählen,
   einlernen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
   Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
-  Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Sprache, Display dimmen,
+  Störgeräusche einzeln oder alle löschen, KI-Stand, Pumpe zurücksetzen) und *Gerät* (Sprache, Display dimmen,
   Historie (nur ohne SD-Karte), WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
   Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
   Finger verschieben. Lösch-Aktionen erst nach zweitem Tippen („SICHER?“).
@@ -115,11 +115,11 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   den neuen Zustand meldet (danach wird sie einige Sekunden lang jede Sekunde abgefragt). Meldet sie ihn nicht
   innerhalb von 12 s, erscheint ein Hinweis. Antippen geht auf der ganzen Zeile; gedrückte Flächen werden
   umrandet.
-- **Texte** (Profil- und Mühlennamen, WLAN, La-Marzocco-Konto) über eine Bildschirmtastatur (QWERTZ mit
+- **Texte** (Setup- und Mühlennamen, WLAN, La-Marzocco-Konto) über eine Bildschirmtastatur (QWERTZ mit
   Umlauten, **?123** für Sonderzeichen). **WLAN einrichten** sucht die Netze in der Nähe; nach dem Speichern
   startet der Tab5 neu.
 - Damit geht am Tab5 alles, was auch die Webseite kann – außer **Dateien**: Firmware hochladen und
-  Profile exportieren/importieren gehen nur über die Webseite.
+  Setups sichern/einspielen gehen nur über die Webseite.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
 
 ### Bezüge automatisch an brewdb.coffee senden
@@ -130,7 +130,9 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
    Am Tab5 geht das auch direkt: *Menü → Brühen → SCHLÜSSEL*.
-3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Siebe anlegen und daraus ein **Setup** zusammenstellen.
+3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Sieb anlegen und daraus ein **Setup** zusammenstellen.
+   Alles baut darauf auf: **Setup** (Maschine + Mühle + Sieb) → **Brühprofil** (Kaffee + Setup + Brühwerte) → **Bezug**.
+   Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Setup. Einlernen musst du dafür nichts neu.
 4. Unter *Setups* (Tab5 oder Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
@@ -141,14 +143,13 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
    nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Bekommt das Gerät auf brewdb ein
    anderes Setup, wechselt es von selbst dorthin.
 5. Unter *Brühen* einstellen, was du gerade zubereitest:
-   1. **Sieb**, wenn zum Setup mehrere gehören.
-   2. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
-   3. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
+   1. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
+   2. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
       Kaffees, *ALLE* auch die übrigen. Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
       Gehört ein eigenes zu einem anderen Setup, steht das dabei; *KOPIEREN* legt eins für dieses an.
-   4. **Mahlgrad** nachstellen. Weicht er vom Brühprofil ab, steht das dabei; *INS PROFIL* übernimmt ihn dorthin.
+   3. **Mahlgrad** nachstellen. Weicht er vom Brühprofil ab, steht das dabei; *INS PROFIL* übernimmt ihn dorthin.
       Punkt und Komma gehen beide, gespeichert wird das Komma.
-   5. **Mahldauer**, die an der Mühle eingestellt ist. *MESSWERT* übernimmt die zuletzt gemessene Zeit, *INS PROFIL*
+   4. **Mahldauer**, die an der Mühle eingestellt ist. *MESSWERT* übernimmt die zuletzt gemessene Zeit, *INS PROFIL*
       schreibt Mahlgrad und Mahldauer ins Brühprofil.
 
    **Neues Brühprofil am Tab5:** *Brühprofil → WÄHLEN*, dann bei einem vorhandenen *KOPIEREN* oder unten *NEU*. Name,
@@ -159,7 +160,7 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 dem Aufwecken. Während eines Bezugs oder beim Mahlen fragt er nicht nach.
 
 Die Auswahl gilt für alle neuen Bezüge. Jedes Setup merkt sich seine eigene: Wer es wechselt,
-wechselt damit Erkennung, Sieb, Kaffee und Brühprofil. Ohne brewdb zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
+wechselt damit Erkennung, Kaffee und Brühprofil. Ohne brewdb zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
 Mahlgrad vom letzten Bezug mit diesem Kaffee. Neue Setups entstehen
 nur auf brewdb.
 
@@ -168,9 +169,10 @@ Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur d
 sich auf brewdb jederzeit widerrufen. Spülen und zu kurze Läufe werden nicht gesendet.
 
 **Vergangene Bezüge (Tab5):** *Vergangene Bezüge hochladen* sendet alle Bezüge der SD-Karte samt Brühkurve, der
-älteste zuerst. Das läuft nebenbei und nach einem Neustart weiter. Mehrfaches Hochladen legt nichts doppelt an. Alle
-bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind, also vorher dort einstellen. Bezüge
-ohne Uhrzeit werden übersprungen.
+älteste zuerst. Das läuft nebenbei und nach einem Neustart weiter. Mehrfaches Hochladen legt nichts doppelt an. Jeder
+bekommt Kaffee, Setup und Mahlgrad, die zu seiner Zeit auf brewdb eingestellt waren, das gilt auch für nachgereichte
+Bezüge. Was älter ist als die Aufzeichnung dort, bekommt Kaffee und Setup von jetzt und keinen Mahlgrad; beides lässt sich
+am Bezug auf brewdb ändern. Bezüge ohne Uhrzeit werden übersprungen.
 
 ### Bezüge auf der SD-Karte (Tab5)
 
@@ -178,7 +180,7 @@ Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald 
 (ca. 5 s nach dem Pumpenstopp). Läufe unter der Mindestdauer (z. B. Spülen) zählen nicht.
 
 - `/coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv`: oben die Daten des Bezugs als `#`-Zeilen
-  (Bezugszeit, Dosis, Ertrag, Verhältnis, Mahldauer, Profil, Maschine, Kesseltemperatur), darunter die Brühkurve
+  (Bezugszeit, Dosis, Ertrag, Verhältnis, Mahldauer, Setup, Maschine, Kesseltemperatur), darunter die Brühkurve
   `zeit_s,gewicht_g,durchfluss_g_s` (mit Waage)
 - `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation.
   Die gemessene Mahldauer steht hinten. Eine ältere Datei bekommt die Spalte beim nächsten Bezug, ihre
@@ -190,8 +192,8 @@ Die Karte darf im Betrieb gesteckt, gezogen und gewechselt werden, das Tab5 erke
 **Ansehen:**
 
 - **Tab5:** Karte *Letzte Bezüge* auf der Hauptseite antippen oder *Menü → Gerät → SD-Karte → BEZÜGE*. Die Liste
-  (neueste zuerst) zeigt Datum, Profil, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
-  ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Profil,
+  (neueste zuerst) zeigt Datum, Setup, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
+  ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Setup,
   Maschine und die Brühkurve; **« NEUER** / **ÄLTER »** blättert.
 - **Webseite:** Bereich *Letzte Bezüge*. Mit Karte kommt die Liste von dort, sonst zeigt er die Bezüge seit dem
   Start. Klick zeigt Angaben und Brühkurve,
@@ -246,7 +248,7 @@ Einstellbar unter *EINST. → Erkennung* bzw. auf der Webseite:
 - **Pegel** – mindestens zwischen Hintergrund und leisem Teil der Pumpe (Pegel-Schwelle, *EMPF − / +*).
 - **Gleichmäßigkeit** – Niesen, Sprechen und Klappern schwanken stärker als eine Pumpe (Grenze aus dem Teach).
 - **KI-Erkennung** – ein kleiner Klassifikator (lineare Diskriminanzanalyse), der direkt auf dem Gerät trainiert
-  wird. Er lernt aus allen Teach-Aufnahmen eines Profils gemeinsam, *worin* sich Pumpe, Mühlen, Störgeräusche und
+  wird. Er lernt aus allen Teach-Aufnahmen eines Setups gemeinsam, *worin* sich Pumpe, Mühlen, Störgeräusche und
   Ruhe in der Klangfarbe unterscheiden, und entscheidet damit, was gerade zu hören ist (Start ab 60 %
   Wahrscheinlichkeit, halten ab 45 %). Hört sie eine **Mühle** oder ein **Störgeräusch**, wird es ignoriert.
   Trainiert wird automatisch nach jedem Teach; die Webseite zeigt Trainingsstand, Trefferquote und live die
@@ -376,18 +378,18 @@ Das Protokoll stammt aus dem Open-Source-Projekt [pylamarzocco](https://github.c
 von Home Assistant genutzt). Der Diagnosebericht zeigt Zustand, Anzahl der Meldungen, die letzte Rohmeldung
 und die Antwort auf den letzten Befehl.
 
-## Profile
+## Setups
 
-- **5 Plätze** – jeder speichert Pumpe, Mühlen, Störgeräusche, Einstellungen und KI-Trainingsdaten.
+- **5 Setups** merkt sich das Gerät – jedes speichert Pumpe, Mühlen, Störgeräusche, Einstellungen und KI-Trainingsdaten.
 - Wechseln, umbenennen, löschen, **exportieren** (Sicherung als Datei) und **importieren** auf der Webseite;
-  wechseln auch am Display (*EINST. → Profil*).
-- Gespeichert wird je Profil in **getrennten Dateien** (Pumpe + Einstellungen, Mühlen, Störgeräusche,
+  wechseln auch am Display (*EINST. → Setup*).
+- Gespeichert wird je Setup in **getrennten Dateien** (Pumpe + Einstellungen, Mühlen, Störgeräusche,
   KI-Trainingsdaten). Jede Änderung schreibt nur ihre eigenen Dateien – ein Pumpen-Teach kann z. B. die Mühlen
   nicht verändern.
 - Der **Export** enthält die drei Teile und die KI-Trainingsdaten einzeln; beim **Import** wird per Häkchen
-  gewählt, welche Teile ersetzt werden (z. B. nur die Mühlen aus einem anderen Profil) und ob deren
+  gewählt, welche Teile ersetzt werden (z. B. nur die Mühlen aus einem anderen Setup) und ob deren
   KI-Trainingsdaten mitkommen.
-- Profile und Exporte von Firmware vor 2.0 (mit Klangmustern) werden nicht gelesen.
+- Aufnahmen und Exporte von Firmware vor 2.0 (mit Klangmustern) werden nicht gelesen.
 
 ## Firmware-Update über WLAN
 
@@ -401,7 +403,7 @@ Das Gerät fragt einmal am Tag bei GitHub nach, ob es eine neuere Version gibt. 
   sobald es nichts zu tun hat. Die Freigabe gilt für einen Versuch.
 
 Während des Ladens zeigt das Display den Fortschritt, danach startet das Gerät neu. Ohne Ladegerät braucht es mindestens
-30 % Akku. Profile und Einstellungen bleiben erhalten.
+30 % Akku. Setups und Einstellungen bleiben erhalten.
 
 Jede Version ist signiert. Passt die Signatur nicht zum Schlüssel in der laufenden Firmware, installiert das Gerät nichts.
 Stürzt eine neue Version in den ersten 30 Sekunden ab, startet wieder die bisherige. Das passiert auch, wenn du das Gerät
@@ -415,7 +417,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
   (Tab5: `.pio/build/m5stack-tab5/firmware.bin`) hochladen.
 - **PlatformIO:** `pio run -e m5stack-cores3-ota -t upload` (Tab5: `-e m5stack-tab5-ota`). Funktioniert `coffeetimer.local` nicht, die IP
   angeben: `--upload-port 192.168.x.y` (oder `upload_port` in `platformio.ini` anpassen).
-- Das Update landet im zweiten App-Slot und wird erst nach erfolgreicher Prüfung aktiv. Profile und
+- Das Update landet im zweiten App-Slot und wird erst nach erfolgreicher Prüfung aktiv. Setups und
   Einstellungen bleiben erhalten.
 
 ### Neue Version veröffentlichen
@@ -429,11 +431,11 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 
 ## Fehlersuche
 
-- **Diagnose** auf der Webseite: kopierbarer Bericht mit Profil, Schwellen, Waage, Vibration, Mühlen,
+- **Diagnose** auf der Webseite: kopierbarer Bericht mit Erkennung, Schwellen, Waage, Vibration, Mühlen,
   freiem Speicher und den Messwerten der letzten 10 Erkennungen.
 - Serieller Monitor (115200 Baud): Teach-Kennwerte, jede Erkennung, Waagenbefehle.
 - Übersteuert das Mikrofon, erscheint eine Warnung – dann die Verstärkung (Webseite *Mikrofon*) verringern.
-  Ohne Profil steht sie auf 1. Eingelernte Geräusche rechnen eine geänderte Verstärkung automatisch um.
+  Ohne Aufnahme steht sie auf 1. Eingelernte Geräusche rechnen eine geänderte Verstärkung automatisch um.
 
 ## Projektstruktur
 
@@ -464,7 +466,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern und wieder lesen (Tab5) |
 | `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |
 | `src/web_server.*`, `src/web_page.h` | Webseite und JSON-API |
-| `src/settings.*` | Speicherung (Profile im LittleFS, kleine Werte im NVS), Format-Umrechnung |
+| `src/settings.*` | Speicherung (Setups im LittleFS, kleine Werte im NVS), Format-Umrechnung |
 | `src/net_manager.*` | WLAN, Access-Point, mDNS, NTP |
 | `src/datetime.*` | Uhrzeit und RTC |
 | `src/ota.*` | Firmware-Update über WLAN (PlatformIO) |

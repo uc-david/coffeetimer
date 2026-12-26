@@ -275,7 +275,7 @@ int buildItems(SetItem* out, SetGroup group) {
 
 const char* itemLabel(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return snap.setupId ? "Setup" : TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Profile:      return "Setup";
     case SetItem::Source:       return TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento");
     case SetItem::VibThreshold: return TR("Vibr.-Schwelle", "Vibr. threshold", "Seuil vibr.", "Umbral vibr.", "Soglia vibr.");
     case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
@@ -312,14 +312,14 @@ const char* itemLabel(SetItem it) {
     case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
     case SetItem::ClearHistory: return TR("Historie", "History", "Historique", "Historial", "Cronologia");
     case SetItem::Firmware:     return "Firmware";
-    case SetItem::ResetProfile: return TR("Profil zurücks.", "Reset profile", "Réinit. profil", "Restabl. perfil", "Reset profilo");
+    case SetItem::ResetProfile: return TR("Pumpe zurücks.", "Reset pump", "Réinit. pompe", "Restabl. bomba", "Reset pompa");
   }
   return "";
 }
 
 const char* itemLabelLong(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return snap.setupId ? "Setup" : TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Profile:      return "Setup";
     case SetItem::Source:       return TR("Erkennung über", "Detection via", "Détection par", "Detección por", "Rilevamento tramite");
     case SetItem::VibThreshold: return TR("Vibrations-Schwelle", "Vibration threshold", "Seuil de vibration", "Umbral de vibración", "Soglia di vibrazione");
     case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
@@ -356,14 +356,14 @@ const char* itemLabelLong(SetItem it) {
     case SetItem::ScreenOff:    return TR("Display dimmen", "Dim display", "Assombrir écran", "Atenuar pantalla", "Oscura display");
     case SetItem::ClearHistory: return TR("Letzte Bezüge", "Recent shots", "Dernières extractions", "Últimas extracciones", "Ultime erogazioni");
     case SetItem::Firmware:     return "Firmware";
-    case SetItem::ResetProfile: return TR("Profil zurücksetzen", "Reset profile", "Réinitialiser le profil", "Restablecer perfil", "Reimposta profilo");
+    case SetItem::ResetProfile: return TR("Pumpe zurücksetzen", "Reset pump", "Réinitialiser la pompe", "Restablecer bomba", "Reimposta pompa");
   }
   return "";
 }
 
 const char* itemHint(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return TR("Speicherplatz für Maschine bzw. Ort", "Slot for a machine or place", "Emplacement pour une machine ou un lieu", "Espacio para máquina o lugar", "Slot per macchina o luogo");
+    case SetItem::Profile:      return TR("Maschine mit Mühle und Sieb", "Machine with grinder and basket", "Machine avec moulin et panier", "Máquina con molino y filtro", "Macchina con macinino e filtro");
     case SetItem::Source:       return TR("Mikrofon, Beschleunigungssensor oder beides", "Microphone, accelerometer or both", "Micro, accéléromètre ou les deux", "Micrófono, acelerómetro o ambos", "Microfono, accelerometro o entrambi");
     case SetItem::VibThreshold: return TR("so viel lauter als der Ruhepegel = Pumpe", "this much louder than idle = pump", "autant au-dessus du calme = pompe", "tanto más fuerte que el reposo = bomba", "tanto più forte del silenzio = pompa");
     case SetItem::Level:        return TR("niedriger = empfindlicher", "lower = more sensitive", "plus bas = plus sensible", "más bajo = más sensible", "più basso = più sensibile");
@@ -405,7 +405,7 @@ const char* itemHint(SetItem it) {
       strlcpy(text, fwupdate::stateText().c_str(), sizeof(text));
       return text;
     }
-    case SetItem::ResetProfile: return TR("gelernte Pumpe dieses Profils löschen", "delete the learned pump of this profile", "supprimer la pompe apprise de ce profil", "borrar la bomba aprendida de este perfil", "elimina la pompa appresa di questo profilo");
+    case SetItem::ResetProfile: return TR("gelernte Pumpe dieses Setups löschen", "delete the learned pump of this setup", "supprimer la pompe apprise de ce setup", "borrar la bomba aprendida de este setup", "elimina la pompa appresa di questo setup");
   }
   return "";
 }

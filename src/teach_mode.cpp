@@ -185,7 +185,7 @@ const char* TeachController::instruction() const {
       return TR("Schritt 3/3: Aufnahme läuft – Bezug wie gewohnt beenden. Endet automatisch, wenn die Pumpe aus ist.", "Step 3/3: Recording – end the shot as usual. Stops automatically when the pump is off.", "Étape 3/3 : enregistrement – terminer l’extraction comme d’habitude. S’arrête automatiquement quand la pompe s’arrête.", "Paso 3/3: grabando – termina la extracción como siempre. Se detiene sola al apagarse la bomba.", "Passo 3/3: registrazione – termina l’erogazione come sempre. Si ferma da sola quando la pompa si spegne.");
     case TeachPhase::Done:
       return error ? TR("Aufnahme nicht verwendbar – bitte wiederholen.", "Recording not usable – please repeat.", "Enregistrement inutilisable – veuillez recommencer.", "Grabación no utilizable – repítela.", "Registrazione non utilizzabile – ripeti.")
-                   : TR("Aufnahme fertig – Profil ersetzen oder ergänzen.", "Recording done – replace or add to the profile.", "Enregistrement terminé – remplacer ou compléter le profil.", "Grabación lista – sustituir o completar el perfil.", "Registrazione pronta – sostituisci o integra il profilo.");
+                   : TR("Aufnahme fertig – bisherige ersetzen oder ergänzen.", "Recording done – replace the previous ones or add to them.", "Enregistrement terminé – remplacer ou compléter les précédents.", "Grabación lista – sustituir o completar las anteriores.", "Registrazione pronta – sostituisci o integra le precedenti.");
   }
   return "";
 }

@@ -65,11 +65,11 @@ struct Draft {
   float doseG = NAN, yieldG = NAN, timeS = NAN, grindTimeS = NAN;
 };
 
-/// Setup (Maschine + Mühle) oder Sieb auf brewdb.
+/// Setup auf brewdb: Maschine + Mühle + Sieb.
 struct Gear {
   uint32_t id = 0;
   String name;
-  String sub;  ///< Maschine und Mühle
+  String sub;  ///< Maschine, Mühle und Sieb
   uint32_t machineId = 0, grinderId = 0;
   String machine, grinder;
 };
@@ -79,10 +79,8 @@ struct Setup {
   bool known = false;   ///< schon vom Server gelesen?
   uint32_t coffeeId = 0;
   String coffee, roaster;
-  uint32_t setupId = 0; ///< Maschine und Mühle ("Setup"), 0 = keins
+  uint32_t setupId = 0; ///< Maschine, Mühle und Sieb ("Setup"), 0 = keins
   String setupName, setupSub;
-  uint32_t basketId = 0;
-  String basket;        ///< Sieb mit Durchmesser
   uint32_t recipeId = 0;
   String recipe;        ///< Name des Brühprofils ("" = keins)
   float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil
@@ -96,7 +94,6 @@ struct Setup {
   String slotCoffee[cfg::kProfileSlots];  ///< Kaffee je Erkennungsprofil
   uint32_t slotSetup[cfg::kProfileSlots] = {};  ///< Setup je Erkennungsprofil laut brewdb (am Gerät zählt SlotSummary::setupId)
   std::vector<Gear> setups;   ///< alle eigenen Setups (leer: brewdb kennt keine oder ist noch alt)
-  std::vector<Gear> baskets;  ///< Siebe des eingestellten Setups
 };
 Setup setup();
 /// Einstellung neu lesen, falls sie älter als eine Minute ist (auf brewdb geändert?).
@@ -106,8 +103,7 @@ void refresh();
 void keepWarm();
 
 /// Auswahlliste, die loadRecipes() bzw. searchCoffees() füllt.
-/// Baskets stehen schon in Setup::baskets, dafür gibt es keinen Auftrag.
-enum class ListKind : uint8_t { Recipes, Coffees, Baskets };
+enum class ListKind : uint8_t { Recipes, Coffees };
 struct ChoiceList {
   ListKind kind = ListKind::Recipes;
   bool loading = false;
@@ -123,7 +119,6 @@ bool loadRecipes();
 bool searchCoffees(const String& text);  ///< leer = zuletzt verwendete
 bool chooseRecipe(uint32_t id);
 bool chooseCoffee(uint32_t id);
-bool chooseBasket(uint32_t id);
 enum class SetupChoice : uint8_t { Switched, Assigning, Full, Busy };
 /// Setup wählen: wechselt auf seinen Platz oder belegt einen freien. Assigning: brewdb wird gefragt,
 /// das Gerät wechselt erst nach der Bestätigung. Full: kein Platz frei.

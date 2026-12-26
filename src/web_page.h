@@ -153,8 +153,8 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <p class="hint" id="teachHint" style="text-align:left"></p>
     <div class="row">
       <button class="primary hidden" id="finishBtn" onclick="post('/api/teach/finish')">Fertig</button>
-      <button class="primary hidden" id="saveBtn" onclick="saveTeach('replace')">Profil speichern</button>
-      <button class="primary hidden" id="addBtn" onclick="saveTeach('add')">Profil ergänzen</button>
+      <button class="primary hidden" id="saveBtn" onclick="saveTeach('replace')">Aufnahme speichern</button>
+      <button class="primary hidden" id="addBtn" onclick="saveTeach('add')">Aufnahme ergänzen</button>
       <button class="hidden" id="retryBtn" onclick="startTeach(teachMode)">Wiederholen</button>
       <button class="danger" id="cancelBtn" onclick="post('/api/teach/cancel')">Abbrechen</button>
     </div>
@@ -185,7 +185,6 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <table class="now"><tbody>
       <tr><th colspan="3">Ausrüstung</th></tr>
       <tr id="bdRowSetup"><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
-      <tr id="bdRowBasket"><td>Sieb</td><td colspan="2"><select id="bdBasket" aria-label="Sieb" style="width:100%;padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px" onchange="bdPost({ basket: +this.value })"></select></td></tr>
       <tr><th colspan="3">Kaffee</th></tr>
       <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
       <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
@@ -207,18 +206,18 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <!-- Setups ------------------------------------------------------------- -->
   <section class="card" data-tab="setups">
     <h2>Setups</h2>
-    <small style="color:var(--muted)">Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
-    <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
-      die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach
+    <small style="color:var(--muted)">Ein Setup ist deine Maschine mit Mühle und Sieb. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
+    <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jedes Setup speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
+      die KI-Trainingsdaten. Leere nutzen die Standard-Erkennung (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
     <div id="slotTable" style="margin-top:12px"></div>
     <div class="field">
-      <label>Profil-Datei importieren in
+      <label>Sicherung importieren in
         <select id="importSlot" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px"></select></label>
       <input type="file" id="importFile" accept=".json" style="width:100%;color:var(--muted)" onchange="readImportFile()">
       <div id="importParts" class="hidden" style="margin-top:8px">
         <small style="color:var(--muted)" id="importInfo"></small>
-        <div class="field"><label><span><input type="checkbox" id="impPump"> Pumpe + Einstellungen + Profilname</span></label></div>
+        <div class="field"><label><span><input type="checkbox" id="impPump"> Pumpe + Einstellungen + Name</span></label></div>
         <div class="field"><label><span><input type="checkbox" id="impGrinders"> Mühlen</span></label></div>
         <div class="field"><label><span><input type="checkbox" id="impNoise"> Störgeräusche</span></label></div>
         <div class="field"><label><span><input type="checkbox" id="impTraining"> KI-Trainingsdaten der gewählten Teile</span></label></div>
@@ -350,7 +349,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <div class="field hidden" id="bdImport">
       <button onclick="importBrewdb()" id="bdImportBtn">Vergangene Bezüge hochladen</button>
-      <small>Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.</small>
+      <small>Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.</small>
     </div>
   </section>
 
@@ -389,7 +388,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <label>Verstärkung <b id="v_gain"></b></label>
       <input type="range" id="micGain" min="1" max="64" step="1">
       <small>Standard 1. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen.
-        Gelernte Profile werden automatisch umgerechnet – kein neuer Teach nötig.</small>
+        Gelernte Geräusche werden automatisch umgerechnet – kein neuer Teach nötig.</small>
     </div>
     <div id="clipWarn" class="hint" style="text-align:left;color:var(--err)"></div>
     <div class="row"><button class="primary" onclick="saveMic()">Verstärkung übernehmen</button></div>
@@ -421,7 +420,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="field" style="margin-top:8px">
       <label><span>KI-Erkennung</span><b id="clsState"></b></label>
       <div class="kv" id="clsInfo"></div>
-      <small>Lernt aus allen Teach-Aufnahmen dieses Profils, worin sich Pumpe, Mühlen, Störgeräusche und Ruhe
+      <small>Lernt aus allen Teach-Aufnahmen dieses Setups, worin sich Pumpe, Mühlen, Störgeräusche und Ruhe
         unterscheiden, und entscheidet damit, was gerade zu hören ist. Pegel, Gleichmäßigkeit und Vibration kommen
         dazu. Je Geräusch werden die letzten 5 Aufnahmen behalten; je mehr Geräusche eingelernt sind, desto besser.</small>
     </div>
@@ -469,7 +468,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <!-- Diagnose ------------------------------------------------------------ -->
   <section class="card" data-tab="device">
     <h2>Diagnose</h2>
-    <small style="color:var(--muted)">Profil, Schwellen und Messwerte der letzten 10 Erkennungen.
+    <small style="color:var(--muted)">Erkennung, Schwellen und Messwerte der letzten 10 Erkennungen.
       Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.</small>
     <textarea id="diagText" readonly rows="10" style="width:100%;margin:10px 0;background:var(--bg);color:var(--text);
       border:1px solid var(--line);border-radius:8px;font:12px ui-monospace,Menlo,monospace;padding:8px"></textarea>
@@ -525,8 +524,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Teach-Modus":["Teach mode","Mode apprentissage","Modo aprendizaje","Modalità apprendimento"],
 "Mikrofonpegel":["Microphone level","Niveau du micro","Nivel del micrófono","Livello microfono"],
 "Fertig":["Done","Terminé","Listo","Fatto"],
-"Profil speichern":["Save profile","Enregistrer le profil","Guardar perfil","Salva profilo"],
-"Profil ergänzen":["Add to profile","Compléter le profil","Completar perfil","Integra profilo"],
+"Aufnahme speichern":["Save recording","Sauvegarder l’enregistrement","Guardar grabación","Salva registrazione"],
+"Aufnahme ergänzen":["Add recording","Ajouter l’enregistrement","Añadir grabación","Aggiungi registrazione"],
 "Wiederholen":["Repeat","Recommencer","Repetir","Ripeti"],
 "Abbrechen":["Cancel","Annuler","Cancelar","Annulla"],
 "Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
@@ -542,7 +541,6 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Aufnahmen dieses Geräts in allen Setups löschen?":["Delete the recordings of this device in all setups?","Supprimer les enregistrements de cet appareil dans tous les setups ?","¿Borrar las grabaciones de este aparato en todos los setups?","Eliminare le registrazioni di questo apparecchio in tutti i setup?"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
 "Brühen":["Brewing","Infusion","Extracción","Estrazione"],
-"Sieb":["Basket","Panier","Filtro","Filtro"],
 "Ziel":["Target","Objectif","Objetivo","Obiettivo"],
 "noch nicht eingelernt":["not learned yet","pas encore appris","aún no aprendido","non ancora appreso"],
 "gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren":["belongs to another setup, copy it on the Tab5 or on brewdb","appartient à un autre setup, à copier sur le Tab5 ou sur brewdb","pertenece a otro setup, cópialo en el Tab5 o en brewdb","appartiene a un altro setup, copialo sul Tab5 o su brewdb"],
@@ -550,11 +548,11 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Ausrüstung":["Equipment","Équipement","Equipo","Attrezzatura"],
 "Werte zum Brühen":["Brew values","Valeurs d’infusion","Valores de extracción","Valori di estrazione"],
 "doppelt, bitte eins löschen":["duplicate, please delete one","en double, supprime-en un","duplicado, borra uno","doppio, eliminane uno"],
-"Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.":["A setup is a machine with its grinder. Changing it changes detection, coffee and brew profile. Create new setups on brewdb.coffee under Devices.","Un setup est une machine avec son moulin. En changer change la détection, le café et le profil. Crée de nouveaux setups sur brewdb.coffee sous Devices.","Un setup es una máquina con su molino. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en brewdb.coffee en Devices.","Un setup è una macchina con il suo macinino. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su brewdb.coffee in Devices."],
+"Ein Setup ist deine Maschine mit Mühle und Sieb. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.":["A setup is your machine with grinder and basket. Changing it changes detection, coffee and brew profile. Create new setups on brewdb.coffee under Devices.","Un setup est ta machine avec moulin et panier. En changer change la détection, le café et le profil. Crée de nouveaux setups sur brewdb.coffee sous Devices.","Un setup es tu máquina con molino y filtro. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en brewdb.coffee en Devices.","Un setup è la tua macchina con macinino e filtro. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su brewdb.coffee in Devices."],
 "Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.":["The brew profile brings grind setting, grind time and target. Applies to all new shots. Each setup remembers its own coffee.","Le profil apporte mouture, durée et objectif. Valable pour toutes les nouvelles extractions. Chaque setup garde son café.","El perfil trae molienda, tiempo y objetivo. Vale para todas las extracciones nuevas. Cada setup recuerda su café.","Il profilo porta macinatura, tempo e obiettivo. Vale per tutte le nuove erogazioni. Ogni setup ricorda il suo caffè."],
-"Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each slot stores pump (levels), grinders, noises, settings and the AI training data. Empty slots use the default profile (detects steady loud sounds – teach recommended).","Chaque emplacement enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les emplacements vides utilisent le profil par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada espacio guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los espacios vacíos usan el perfil estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni slot salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Gli slot vuoti usano il profilo standard (rileva rumori forti e costanti – apprendimento consigliato)."],
-"Profil-Datei importieren in":["Import profile file into","Importer un fichier de profil dans","Importar archivo de perfil en","Importa file profilo in"],
-"Pumpe + Einstellungen + Profilname":["Pump + settings + profile name","Pompe + réglages + nom du profil","Bomba + ajustes + nombre del perfil","Pompa + impostazioni + nome profilo"],
+"Jedes Setup speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere nutzen die Standard-Erkennung (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each setup stores pump (levels), grinders, noises, settings and the AI training data. Empty ones use the default detection (detects steady loud sounds – teach recommended).","Chaque setup enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les setups vides utilisent la détection par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada setup guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los vacíos usan la detección estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni setup salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Quelli vuoti usano il rilevamento standard (rileva rumori forti e costanti – apprendimento consigliato)."],
+"Sicherung importieren in":["Import backup into","Importer une sauvegarde dans","Importar copia en","Importa backup in"],
+"Pumpe + Einstellungen + Name":["Pump + settings + name","Pompe + réglages + nom","Bomba + ajustes + nombre","Pompa + impostazioni + nome"],
 "Mühlen":["Grinders","Moulins","Molinos","Macinini"],
 "Störgeräusche":["Noises","Bruits","Ruidos","Rumori"],
 "KI-Trainingsdaten der gewählten Teile":["AI training data of the selected parts","Données d’entraînement IA des parties choisies","Datos de entrenamiento IA de las partes elegidas","Dati di addestramento IA delle parti scelte"],
@@ -602,8 +600,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Hochladen anhalten":["Stop upload","Arrêter l’envoi","Detener la subida","Interrompi caricamento"],
 "Von der SD-Karte":["From the SD card","Depuis la carte SD","Desde la tarjeta SD","Dalla scheda SD"],
 "ohne Uhrzeit übersprungen":["skipped (no time)","ignorées (sans heure)","omitidas (sin hora)","saltate (senza ora)"],
-"Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Upload all shots from the SD card? They get the coffee, grinder and grind setting currently selected on brewdb.","Envoyer toutes les extractions de la carte SD ? Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","¿Subir todas las extracciones de la tarjeta SD? Reciben el café, el molino y la molienda configurados ahora en brewdb.","Caricare tutte le erogazioni della scheda SD? Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
-"Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Uploads all shots from the SD card; existing ones are not duplicated. They get the coffee, grinder and grind setting currently selected on brewdb.","Envoie toutes les extractions de la carte SD, sans doublons. Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Reciben el café, el molino y la molienda configurados ahora en brewdb.","Carica tutte le erogazioni della scheda SD, senza duplicati. Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
+"Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Upload all shots from the SD card? Coffee and setup are those selected on brewdb at the time. Older shots get the current ones, without a grind setting.","Envoyer toutes les extractions de la carte SD ? Café et setup sont ceux choisis sur brewdb à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","¿Subir todas las extracciones de la tarjeta SD? Café y setup son los elegidos en brewdb en ese momento. Las más antiguas reciben los actuales, sin molienda.","Caricare tutte le estrazioni della scheda SD? Caffè e setup sono quelli scelti su brewdb in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
+"Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Uploads all shots from the SD card; existing ones are not duplicated. Coffee and setup are those selected on brewdb at the time. Older shots get the current ones, without a grind setting.","Envoie toutes les extractions de la carte SD, sans doublons. Café et setup sont ceux choisis sur brewdb à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Café y setup son los elegidos en brewdb en ese momento. Las más antiguas reciben los actuales, sin molienda.","Carica tutte le erogazioni della scheda SD, senza duplicati. Caffè e setup sono quelli scelti su brewdb in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
 "Brühprofil":["Brew profile","Profil d’infusion","Perfil de extracción","Profilo di estrazione"],
 "Mahlgrad":["Grind setting","Mouture","Molienda","Macinatura"],
 "Suchen":["Search","Chercher","Buscar","Cerca"],
@@ -650,7 +648,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Das Gerät misst mit seinem Beschleunigungssensor das Zittern der Maschine. Dazu muss es fest auf der Maschine stehen (z. B. Tassenablage). Unabhängig von Raumgeräuschen und der Mühle; „Mikrofon + Vibration“ ist am zuverlässigsten. Hinweis: Auch eine Nachfüllpumpe (Zweikreiser) vibriert.":["The device measures the machine’s trembling with its accelerometer. It must stand firmly on the machine (e.g. cup tray). Independent of room noise and the grinder; “Microphone + vibration” is the most reliable. Note: a refill pump (heat exchanger) vibrates too.","L’appareil mesure les tremblements de la machine avec son accéléromètre. Il doit être bien posé sur la machine (p. ex. chauffe-tasses). Indépendant des bruits ambiants et du moulin ; « Micro + vibration » est le plus fiable. Remarque : une pompe de remplissage (échangeur) vibre aussi.","El dispositivo mide la vibración de la máquina con su acelerómetro. Debe estar firme sobre la máquina (p. ej. bandeja de tazas). Independiente del ruido ambiente y del molino; «Micrófono + vibración» es lo más fiable. Nota: una bomba de llenado (intercambiador) también vibra.","Il dispositivo misura le vibrazioni della macchina con l’accelerometro. Deve stare ben fermo sulla macchina (es. scaldatazze). Indipendente dai rumori ambientali e dal macinino; «Microfono + vibrazione» è il più affidabile. Nota: anche una pompa di riempimento (scambiatore) vibra."],
 "Mikrofon":["Microphone","Micro","Micrófono","Microfono"],
 "Verstärkung":["Gain","Gain","Ganancia","Guadagno"],
-"Standard 1. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen. Gelernte Profile werden automatisch umgerechnet – kein neuer Teach nötig.":["Default 1. Reduce if clipping (very loud pump / device close), increase for a quiet pump. Learned profiles are converted automatically – no new teach needed.","Par défaut 1. Réduire en cas de saturation (pompe très forte / appareil proche), augmenter pour une pompe silencieuse. Les profils appris sont convertis automatiquement – pas de nouvel apprentissage.","Estándar 1. Redúcela si satura (bomba muy fuerte / dispositivo cerca), auméntala si la bomba es silenciosa. Los perfiles aprendidos se convierten solos; no hace falta volver a aprender.","Standard 1. Riducilo in caso di saturazione (pompa molto forte / dispositivo vicino), aumentalo con una pompa silenziosa. I profili appresi vengono convertiti in automatico – nessun nuovo apprendimento."],
+"Standard 1. Bei Übersteuerung (Pumpe sehr laut / Gerät nah) verringern, bei leiser Pumpe erhöhen. Gelernte Geräusche werden automatisch umgerechnet – kein neuer Teach nötig.":["Default 1. Reduce if clipping (very loud pump / device close), increase for a quiet pump. Learned sounds are converted automatically – no new teach needed.","Par défaut 1. Réduire en cas de saturation (pompe très forte / appareil proche), augmenter pour une pompe silencieuse. Les sons appris sont convertis automatiquement – pas de nouvel apprentissage.","Estándar 1. Redúcela si satura (bomba muy fuerte / dispositivo cerca), auméntala si la bomba es silenciosa. Los sonidos aprendidos se convierten solos; no hace falta volver a aprender.","Standard 1. Riducilo in caso di saturazione (pompa molto forte / dispositivo vicino), aumentalo con una pompa silenziosa. I suoni appresi vengono convertiti in automatico – nessun nuovo apprendimento."],
 "Verstärkung übernehmen":["Apply gain","Appliquer le gain","Aplicar ganancia","Applica guadagno"],
 "Display":["Display","Écran","Pantalla","Display"],
 "Energiesparen: Display dimmen nach":["Power saving: dim display after","Économie d’énergie : assombrir l’écran après","Ahorro de energía: atenuar pantalla tras","Risparmio energetico: oscura display dopo"],
@@ -658,7 +656,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Ohne Aktivität wird das Display gedimmt und 30 s später ausgeschaltet. Erkennung, WLAN und Bluetooth laufen weiter. Berühren, ein Bezug, die Mühle oder eine Gewichtsänderung an der Waage wecken es.":["Without activity the display is dimmed and switched off 30 s later. Detection, Wi-Fi and Bluetooth keep running. Touching, a shot, the grinder or a weight change on the scale wake it.","Sans activité, l’écran s’assombrit puis s’éteint 30 s plus tard. Détection, Wi-Fi et Bluetooth continuent. Un toucher, une extraction, le moulin ou un changement de poids le réveillent.","Sin actividad la pantalla se atenúa y se apaga 30 s después. Detección, Wi-Fi y Bluetooth siguen funcionando. Tocar, una extracción, el molino o un cambio de peso la despiertan.","Senza attività il display si oscura e si spegne 30 s dopo. Rilevamento, Wi-Fi e Bluetooth restano attivi. Un tocco, un’erogazione, il macinino o una variazione di peso lo riattivano."],
 "Erkennung":["Detection","Détection","Detección","Rilevamento"],
 "KI-Erkennung":["AI detection","Détection IA","Detección IA","Rilevamento IA"],
-"Lernt aus allen Teach-Aufnahmen dieses Profils, worin sich Pumpe, Mühlen, Störgeräusche und Ruhe unterscheiden, und entscheidet damit, was gerade zu hören ist. Pegel, Gleichmäßigkeit und Vibration kommen dazu. Je Geräusch werden die letzten 5 Aufnahmen behalten; je mehr Geräusche eingelernt sind, desto besser.":["Learns from all teach recordings of this profile how pump, grinders, noises and silence differ, and uses that to decide what is audible right now. Level, steadiness and vibration are added. The last 5 recordings per sound are kept; the more sounds are taught, the better.","Apprend de tous les enregistrements de ce profil ce qui distingue pompe, moulins, bruits et silence, et décide ainsi de ce qui s’entend. Niveau, régularité et vibration s’y ajoutent. Les 5 derniers enregistrements par son sont conservés ; plus il y a de sons appris, mieux c’est.","Aprende de todas las grabaciones de este perfil en qué se diferencian bomba, molinos, ruidos y silencio, y decide qué se oye en cada momento. Se suman nivel, estabilidad y vibración. Se guardan las 5 últimas grabaciones por sonido; cuantos más sonidos, mejor.","Impara da tutte le registrazioni di questo profilo in cosa differiscono pompa, macinini, rumori e silenzio, e decide così cosa si sente. Si aggiungono livello, costanza e vibrazione. Si tengono le ultime 5 registrazioni per suono; più suoni appresi, meglio è."],
+"Lernt aus allen Teach-Aufnahmen dieses Setups, worin sich Pumpe, Mühlen, Störgeräusche und Ruhe unterscheiden, und entscheidet damit, was gerade zu hören ist. Pegel, Gleichmäßigkeit und Vibration kommen dazu. Je Geräusch werden die letzten 5 Aufnahmen behalten; je mehr Geräusche eingelernt sind, desto besser.":["Learns from all teach recordings of this setup how pump, grinders, noises and silence differ, and uses that to decide what is audible right now. Level, steadiness and vibration are added. The last 5 recordings per sound are kept; the more sounds are taught, the better.","Apprend de tous les enregistrements de ce setup ce qui distingue pompe, moulins, bruits et silence, et décide ainsi de ce qui s’entend. Niveau, régularité et vibration s’y ajoutent. Les 5 derniers enregistrements par son sont conservés ; plus il y a de sons appris, mieux c’est.","Aprende de todas las grabaciones de este setup en qué se diferencian bomba, molinos, ruidos y silencio, y decide qué se oye en cada momento. Se suman nivel, estabilidad y vibración. Se guardan las 5 últimas grabaciones por sonido; cuantos más sonidos, mejor.","Impara da tutte le registrazioni di questo setup in cosa differiscono pompa, macinini, rumori e silenzio, e decide così cosa si sente. Si aggiungono livello, costanza e vibrazione. Si tengono le ultime 5 registrazioni per suono; più suoni appresi, meglio è."],
 "Mühlen lösen die Mühlen-Tara aus, Störgeräusche werden ignoriert. Löschen entfernt auch ihre KI-Trainingsdaten.":["Grinders trigger the grinder tare, noises are ignored. Deleting also removes their AI training data.","Les moulins déclenchent la tare moulin, les bruits sont ignorés. Supprimer efface aussi leurs données d’entraînement IA.","Los molinos activan la tara de molino; los ruidos se ignoran. Borrar elimina también sus datos de entrenamiento IA.","I macinini attivano la tara macinino, i rumori vengono ignorati. Eliminare rimuove anche i dati di addestramento IA."],
 "Alle Störgeräusche löschen":["Delete all noises","Supprimer tous les bruits","Borrar todos los ruidos","Elimina tutti i rumori"],
 "Pegel-Schwelle":["Level threshold","Seuil de niveau","Umbral de nivel","Soglia di livello"],
@@ -677,7 +675,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Speichern & neu starten":["Save & restart","Enregistrer et redémarrer","Guardar y reiniciar","Salva e riavvia"],
 "Leere SSID = eigenes WLAN „CoffeeTimer-…“ (Access-Point).":["Empty SSID = own Wi-Fi “CoffeeTimer-…” (access point).","SSID vide = Wi-Fi propre « CoffeeTimer-… » (point d’accès).","SSID vacío = Wi-Fi propio «CoffeeTimer-…» (punto de acceso).","SSID vuoto = Wi-Fi proprio «CoffeeTimer-…» (access point)."],
 "Diagnose":["Diagnostics","Diagnostic","Diagnóstico","Diagnostica"],
-"Profil, Schwellen und Messwerte der letzten 10 Erkennungen. Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.":["Profile, thresholds and readings of the last 10 detections. On a false detection (e.g. grinder): run the grinder, then “Load report” and copy.","Profil, seuils et mesures des 10 dernières détections. En cas de fausse détection (p. ex. moulin) : faire tourner le moulin, puis « Charger le rapport » et copier.","Perfil, umbrales y medidas de las 10 últimas detecciones. Si hay una detección errónea (p. ej. molino): hazlo funcionar, luego «Cargar informe» y copiar.","Profilo, soglie e misure degli ultimi 10 rilevamenti. In caso di rilevamento errato (es. macinino): fallo funzionare, poi «Carica rapporto» e copia."],
+"Erkennung, Schwellen und Messwerte der letzten 10 Erkennungen. Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.":["Detection, thresholds and readings of the last 10 detections. On a false detection (e.g. grinder): run the grinder, then “Load report” and copy.","Détection, seuils et mesures des 10 dernières détections. En cas de fausse détection (p. ex. moulin) : faire tourner le moulin, puis « Charger le rapport » et copier.","Detección, umbrales y medidas de las 10 últimas detecciones. Si hay una detección errónea (p. ej. molino): hazlo funcionar, luego «Cargar informe» y copiar.","Rilevamento, soglie e misure degli ultimi 10 rilevamenti. In caso di rilevamento errato (es. macinino): fallo funzionare, poi «Carica rapporto» e copia."],
 "Bericht laden":["Load report","Charger le rapport","Cargar informe","Carica rapporto"],
 "Kopieren":["Copy","Copier","Copiar","Copia"],
 "Firmware-Update":["Firmware update","Mise à jour du firmware","Actualización de firmware","Aggiornamento firmware"],
@@ -691,14 +689,13 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "(nach „Build“ in PlatformIO). Bei Fehlern startet weiter die bisherige Firmware.":["(after “Build” in PlatformIO). On errors the previous firmware keeps running.","(après « Build » dans PlatformIO). En cas d’erreur, l’ancien firmware continue de fonctionner.","(tras «Build» en PlatformIO). Si hay errores, sigue funcionando el firmware anterior.","(dopo «Build» in PlatformIO). In caso di errore resta attivo il firmware precedente."],
 "Fehler":["Error","Erreur","Error","Errore"],
 "Bereit":["Ready","Prêt","Listo","Pronto"],
-"Kein Profil":["No profile","Aucun profil","Sin perfil","Nessun profilo"],
+"Nichts eingelernt":["Nothing learned","Rien d’appris","Nada aprendido","Niente appreso"],
 "Pumpe läuft":["Pump running","Pompe en marche","Bomba en marcha","Pompa in funzione"],
 "{0} läuft":["{0} running","{0} en marche","{0} en marcha","{0} in funzione"],
 "Kaffee gemahlen":["Coffee ground","Café moulu","Café molido","Caffè macinato"],
-"⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!":["⚠ Saving failed – profile will be lost on restart!","⚠ Échec de l’enregistrement – le profil sera perdu au redémarrage !","⚠ Error al guardar: ¡el perfil se perderá al reiniciar!","⚠ Salvataggio non riuscito – il profilo andrà perso al riavvio!"],
+"⚠ Speichern fehlgeschlagen – Aufnahmen gehen beim Neustart verloren!":["⚠ Saving failed – recordings will be lost on restart!","⚠ Échec de l’enregistrement – les données apprises seront perdues au redémarrage !","⚠ Error al guardar: ¡las grabaciones se perderán al reiniciar!","⚠ Salvataggio non riuscito – le registrazioni andranno perse al riavvio!"],
 "Bezug läuft …":["Shot running …","Extraction en cours …","Extracción en curso …","Erogazione in corso …"],
-"Profil {0}: {1}":["Profile {0}: {1}","Profil {0} : {1}","Perfil {0}: {1}","Profilo {0}: {1}"],
-"(Standardprofil – Teach empfohlen)":[" (default profile – teach recommended)"," (profil par défaut – apprentissage recommandé)"," (perfil estándar – se recomienda aprender)"," (profilo standard – apprendimento consigliato)"],
+"(Standard-Erkennung – Teach empfohlen)":[" (default detection – teach recommended)"," (détection par défaut – apprentissage recommandé)"," (detección estándar – se recomienda aprender)"," (rilevamento standard – apprendimento consigliato)"],
 "Waage":["Scale","Balance","Báscula","Bilancia"],
 "Bezug":["Shot","Extraction","Extracción","Erogazione"],
 "Dosis {0} g":["Dose {0} g","Dose {0} g","Dosis {0} g","Dose {0} g"],
@@ -713,7 +710,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Schwankung":["Fluctuation","Variation","Variación","Oscillazione"],
 "Übersteuerung: {0} % der Samples am Anschlag – Verstärkung verringern.":["Clipping: {0} % of samples at full scale – reduce the gain.","Saturation : {0} % des échantillons au maximum – réduire le gain.","Saturación: {0} % de las muestras al máximo; reduce la ganancia.","Saturazione: {0} % dei campioni al massimo – riduci il guadagno."],
 "jetzt: {0} ({1} %)":["now: {0} ({1} %)","maintenant : {0} ({1} %)","ahora: {0} ({1} %)","ora: {0} ({1} %)"],
-"Standardprofil":["default profile","profil par défaut","perfil estándar","profilo standard"],
+"Standard-Erkennung":["default detection","détection par défaut","detección estándar","rilevamento standard"],
 "Teach empfohlen":["teach recommended","apprentissage recommandé","se recomienda aprender","apprendimento consigliato"],
 "{0} Aufnahme(n)":["{0} recording(s)","{0} enregistrement(s)","{0} grabación(es)","{0} registrazione/i"],
 "Qualität":["Quality","Qualité","Calidad","Qualità"],
@@ -748,7 +745,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Als neue Mühle speichern":["Save as new grinder","Enregistrer comme nouveau moulin","Guardar como molino nuevo","Salva come nuovo macinino"],
 "Mühle speichern":["Save grinder","Enregistrer le moulin","Guardar molino","Salva macinino"],
 "Störgeräusch speichern":["Save noise","Enregistrer le bruit","Guardar ruido","Salva rumore"],
-"Profil ersetzen":["Replace profile","Remplacer le profil","Sustituir perfil","Sostituisci profilo"],
+"Aufnahmen ersetzen":["Replace recordings","Remplacer les enregistrements","Sustituir grabaciones","Sostituisci registrazioni"],
 "Zu „{0}“ hinzufügen":["Add to “{0}”","Ajouter à « {0} »","Añadir a «{0}»","Aggiungi a «{0}»"],
 "Zu Störgeräusch {0} hinzufügen":["Add to noise {0}","Ajouter au bruit {0}","Añadir al ruido {0}","Aggiungi al rumore {0}"],
 "Ergänzen: z. B. Leerbezug, Rückspülen und normaler Bezug – die KI lernt alle Varianten (je 5 Aufnahmen). Ersetzen: verwirft die bisherigen Pumpen-Aufnahmen.":["Add: e.g. empty shot, backflush and normal shot – the AI learns all variants (5 recordings each). Replace: discards the previous pump recordings.","Compléter : p. ex. extraction à vide, rétrolavage et extraction normale – l’IA apprend toutes les variantes (5 enregistrements chacune). Remplacer : supprime les enregistrements de pompe précédents.","Completar: p. ej. extracción en vacío, retrolavado y extracción normal; la IA aprende todas las variantes (5 grabaciones cada una). Sustituir: descarta las grabaciones de bomba anteriores.","Integra: es. erogazione a vuoto, controlavaggio ed erogazione normale – l’IA impara tutte le varianti (5 registrazioni ciascuna). Sostituisci: scarta le registrazioni della pompa precedenti."],
@@ -767,10 +764,10 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Als Klartext ansehen":["View as plain text","Afficher en texte","Ver como texto","Visualizza come testo"],
 "Klartext":["Text","Texte","Texto","Testo"],
 "Exportieren (Datei)":["Export (file)","Exporter (fichier)","Exportar (archivo)","Esporta (file)"],
-"Neuer Name für Profil {0}:":["New name for profile {0}:","Nouveau nom du profil {0} :","Nuevo nombre del perfil {0}:","Nuovo nome del profilo {0}:"],
+"Neuer Name für Setup {0}:":["New name for setup {0}:","Nouveau nom du setup {0} :","Nuevo nombre del setup {0}:","Nuovo nome del setup {0}:"],
 "„{0}“ (Firmware {1}) – was soll übernommen werden?":["“{0}” (firmware {1}) – what should be imported?","« {0} » (firmware {1}) – que faut-il reprendre ?","«{0}» (firmware {1}) – ¿qué se debe importar?","«{0}» (firmware {1}) – cosa importare?"],
-"Keine gültige Profil-Datei":["Not a valid profile file","Fichier de profil invalide","Archivo de perfil no válido","File profilo non valido"],
-"Bitte eine Profil-Datei (.json) wählen":["Please choose a profile file (.json)","Veuillez choisir un fichier de profil (.json)","Elige un archivo de perfil (.json)","Scegli un file profilo (.json)"],
+"Keine gültige Sicherung":["Not a valid backup","Sauvegarde invalide","Copia no válida","Backup non valido"],
+"Bitte eine Sicherung (.json) wählen":["Please choose a backup (.json)","Veuillez choisir une sauvegarde (.json)","Elige una copia (.json)","Scegli un backup (.json)"],
 "Nichts ausgewählt":["Nothing selected","Rien de sélectionné","Nada seleccionado","Niente selezionato"],
 "In Platz {0} ersetzen: {1}?":["Replace in slot {0}: {1}?","Remplacer dans l’emplacement {0} : {1} ?","¿Sustituir en el espacio {0}: {1}?","Sostituire nello slot {0}: {1}?"],
 "Alles andere bleibt unverändert.":["Everything else stays unchanged.","Le reste ne change pas.","Lo demás no cambia.","Il resto non cambia."],
@@ -823,7 +820,6 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Dosis":["Dose", "Dose", "Dosis", "Dose"],
 "Ertrag":["Yield", "Rendement", "Rendimiento", "Resa"],
 "Verhältnis":["Ratio", "Ratio", "Proporción", "Rapporto"],
-"Profil":["Profile", "Profil", "Perfil", "Profilo"],
 "Zeit von":["Time from", "Temps de", "Tiempo de", "Tempo da"],
 "Keine Brühkurve (ohne Waage)":["No brew curve (no scale)", "Pas de courbe (sans balance)", "Sin curva (sin báscula)", "Nessuna curva (senza bilancia)"],
 "Bezug löschen":["Delete shot", "Supprimer l’extraction", "Borrar extracción", "Elimina erogazione"],
@@ -939,7 +935,7 @@ function render(s) {
   if (s.lang && s.lang !== LANG) setPageLang(s.lang);
   let txt = t('Bereit'), on = false;
   if (s.teach.phase !== 'idle') txt = 'Teach';
-  else if (!s.profile.valid) txt = t('Kein Profil');
+  else if (!s.profile.valid) txt = t('Nichts eingelernt');
   else if (s.pumpOn) { txt = t('Pumpe läuft'); on = true; }
   else if (s.live.grinderOn) txt = t('{0} läuft', s.live.grinderName || t('Mühle'));
   if (s.live.grindMs && !s.running && !s.pumpOn && s.teach.phase === 'idle') txt += ' · ' + (s.live.grinderOn ? fmtSec(s.live.grindMs) + ' s' : t('{0} s gemahlen', fmtSec(s.live.grindMs)));
@@ -976,10 +972,10 @@ function render(s) {
   tEl.classList.toggle('running', s.running);
   tEl.classList.toggle('dose', bigShowsWeight);
   tEl.style.cursor = weightKnown ? 'pointer' : '';
-  $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!')
+  $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Aufnahmen gehen beim Neustart verloren!')
                         : s.running ? t('Bezug läuft …') : '';
-  $('profileLine').textContent = (s.profile.setup ? 'Setup: ' + s.profile.name : t('Profil {0}: {1}', s.profile.slot + 1, s.profile.name)) +
-    (s.profile.isDefault ? t(' (Standardprofil – Teach empfohlen)') : '');
+  $('profileLine').textContent = 'Setup: ' + s.profile.name +
+    (s.profile.isDefault ? t(' (Standard-Erkennung – Teach empfohlen)') : '');
   if (s.profile.slot !== lastSlot) { lastSlot = s.profile.slot; settingsLoaded = false; loadProfiles(); }
 
   // Waage
@@ -1059,10 +1055,10 @@ function render(s) {
     if (k !== ramKey) { ramKey = k; ramShots = s.history; renderSd(); }
   }
 
-  // Profil / Netzwerk
+  // Erkennung / Netzwerk
   const p = s.profile;
   $('profileInfo').innerHTML = (p.setup ? kvs('Setup', esc(p.name)) : '') + (p.isDefault
-    ? kvs('Pumpe', t('Standardprofil')) + '<span>' + t('Teach empfohlen') + '</span>'
+    ? kvs('Pumpe', t('Standard-Erkennung')) + '<span>' + t('Teach empfohlen') + '</span>'
     : kvs('Pumpe', t('{0} Aufnahme(n)', p.recordings)) +
       kvs('Qualität', p.quality.toFixed(0) + '/100') +
       kvs('Hintergrund', p.bgDb.toFixed(1) + ' dB') + kvs('Pumpe (leise)', p.pumpDb.toFixed(1) + ' dB') +
@@ -1135,7 +1131,7 @@ function renderTeach(tm) {
   const grindersFull = grinderNames.length >= maxGrinders;
   $('saveBtn').classList.toggle('hidden', !usable || (grinderMode && grindersFull));
   $('saveBtn').textContent = t(grinderMode ? (grinderNames.length ? 'Als neue Mühle speichern' : 'Mühle speichern')
-    : noise ? 'Störgeräusch speichern' : (profileValid ? 'Profil ersetzen' : 'Profil speichern'));
+    : noise ? 'Störgeräusch speichern' : (profileValid ? 'Aufnahmen ersetzen' : 'Aufnahme speichern'));
   const pumpAdd = usable && profileValid && !profileDefault && tm.mode === 'pump';
   const match = tm.result && tm.result.grinderMatch >= 0 ? grinderNames[tm.result.grinderMatch] : null;
   const grinderAdd = usable && grinderMode && !!match;
@@ -1143,7 +1139,7 @@ function renderTeach(tm) {
   const noiseAdd = usable && tm.mode === 'noise' && noiseIdx >= 0;
   $('addBtn').classList.toggle('hidden', !(pumpAdd || grinderAdd || noiseAdd));
   $('addBtn').textContent = grinderMode ? t('Zu „{0}“ hinzufügen', match)
-    : noiseAdd ? t('Zu Störgeräusch {0} hinzufügen', noiseIdx + 1) : t('Profil ergänzen');
+    : noiseAdd ? t('Zu Störgeräusch {0} hinzufügen', noiseIdx + 1) : t('Aufnahme ergänzen');
   $('teachHint').textContent = pumpAdd
     ? t('Ergänzen: z. B. Leerbezug, Rückspülen und normaler Bezug – die KI lernt alle Varianten (je 5 Aufnahmen). Ersetzen: verwirft die bisherigen Pumpen-Aufnahmen.')
     : grinderAdd ? t('Dieselbe Mühle (z. B. anderer Mahlgrad, leer gelaufen)? Dann hinzufügen – sonst als neue Mühle speichern.')
@@ -1234,7 +1230,7 @@ async function showSdShot(i) {
   if (e.dose !== undefined && e.g !== undefined) info.push(kvs('Verhältnis', '1:' + (e.g / e.dose).toFixed(2)));
   if (e.grind !== undefined) info.push(kvs('Mahldauer', e.grind.toFixed(1) + ' s'));
   if (e.temp !== undefined) info.push(kvs('Kaffeekessel', e.temp.toFixed(1) + ' °C'));
-  info.push(kvs('Profil', esc(e.profile || '–')));
+  info.push(kvs('Setup', esc(e.profile || '–')));
   if (e.machine) info.push(kvs('Maschine', esc(e.machine)));
   info.push(kvs('Zeit von', t(e.fromMachine ? 'Maschine' : 'Erkennung')));
   box.innerHTML = `<b>${fmtStamp(e.time)}</b><div class="kv" style="margin-top:8px">${info.join('')}</div>` +
@@ -1325,7 +1321,7 @@ function deleteNoise(i) {
 function clearNoise() {
   if (confirm(t('Alle gelernten Störgeräusche löschen?'))) post('/api/noise/clear');
 }
-// --- Profile -------------------------------------------------------------
+// --- Setups -------------------------------------------------------------
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
@@ -1343,7 +1339,7 @@ async function loadProfiles() {
     };
     const row = (s, i, name, named, twice) => {
       const parts = !named && (s.machineId || s.grinderId);
-      const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
+      const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standard-Erkennung')
         : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
@@ -1382,13 +1378,13 @@ async function slotAction(action, slot, extra) {
   loadProfiles();
 }
 function renameSlot(i) {
-  const name = prompt(t('Neuer Name für Profil {0}:', i + 1));
+  const name = prompt(t('Neuer Name für Setup {0}:', i + 1));
   if (name) slotAction('rename', i, { name });
 }
 function deleteSlot(i) {
   if (confirm(t('Aufnahmen am Gerät löschen? Auf brewdb bleibt alles erhalten.'))) slotAction('delete', i);
 }
-let pendingImport = null;  // gelesene Profil-Datei
+let pendingImport = null;  // gelesene Sicherung
 /** Datei lesen und anzeigen, welche Teile sie enthält. */
 function readImportFile() {
   const f = $('importFile').files[0];
@@ -1410,13 +1406,13 @@ function readImportFile() {
       $('impTraining').disabled = !j.training;
       $('importInfo').textContent = t('„{0}“ (Firmware {1}) – was soll übernommen werden?', j.name, j.firmware || '?');
       $('importParts').classList.remove('hidden');
-    } catch (e) { toast(t('Keine gültige Profil-Datei')); }
+    } catch (e) { toast(t('Keine gültige Sicherung')); }
   };
   reader.readAsText(f);
 }
 function importProfile() {
   const j = pendingImport;
-  if (!j) { toast(t('Bitte eine Profil-Datei (.json) wählen')); return; }
+  if (!j) { toast(t('Bitte eine Sicherung (.json) wählen')); return; }
   const slot = parseInt($('importSlot').value);
   const parts = [['impPump', 'pump'], ['impGrinders', 'grinders'], ['impNoise', 'noise']]
     .filter(([id]) => $(id).checked).map(([, key]) => key);
@@ -1568,11 +1564,6 @@ function renderBrewdbSetup(b) {
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
   if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
   $('bdRowSetup').classList.toggle('hidden', !s.setupId && !s.setupsKey.includes('|'));
-  const sieves = s.baskets || [], sel = $('bdBasket');
-  $('bdRowBasket').classList.toggle('hidden', !sieves.length);
-  const opts = sieves.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
-  if (sel._html !== opts) sel.innerHTML = sel._html = opts;
-  if (document.activeElement !== sel) sel.value = s.basketId;
   $('bdRowTarget').classList.toggle('hidden', !bdTarget(s));
   const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
   const html = { bdRig: cell(s.setupName, s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : ''), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
@@ -1645,7 +1636,7 @@ async function saveBrewdb() {
 }
 function importBrewdb() {
   if (brewdbImporting) return post('/api/brewdb/import', { stop: true });
-  if (confirm(t('Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.'))) post('/api/brewdb/import');
+  if (confirm(t('Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.'))) post('/api/brewdb/import');
 }
 function removeBrewdbKey() {
   if (confirm(t('Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.'))) post('/api/brewdb', { enabled: false, key: '' });

@@ -201,17 +201,16 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     x.machineId = o["machine_id"] | 0u;
     x.grinderId = o["grinder_id"] | 0u;
     x.sub = x.machine;
-    if (x.grinder.length()) x.sub += (x.sub.length() ? "  ·  " : "") + x.grinder;
+    for (const String& part : {x.grinder, String(o["basket"] | "")}) {
+      if (part.length()) x.sub += (x.sub.length() ? "  ·  " : "") + part;
+    }
     return x;
   };
-  const brewdb::Gear rig = gear(a["setup"]), basket = gear(a["basket"]);
+  const brewdb::Gear rig = gear(a["setup"]);
   s.setupId = rig.id;
   s.setupName = rig.name;
   s.setupSub = rig.sub;
-  s.basketId = basket.id;
-  s.basket = basket.name;
   for (JsonObjectConst o : a["setups"].as<JsonArrayConst>()) s.setups.push_back(gear(o));
-  for (JsonObjectConst o : a["baskets"].as<JsonArrayConst>()) s.baskets.push_back(gear(o));
   const JsonObjectConst r = a["recipe"];
   s.recipeId = r["id"] | 0u;
   s.recipeSetupId = r["setup"] | 0u;
@@ -404,12 +403,12 @@ void work(Link& link) {
   if (gen == generation && !jobWaiting && firmwareWanted.exchange(false)) askFirmware(link, c.key);
 }
 
-/// Bezug als Datei in die Warteschlange legen. @return false bei Schreibfehler
-bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, float yield, float temp, uint32_t grindMs, const char* machineName,
+/// Bezug als Datei in die Warteschlange legen. brewdb sucht zu forSlot (ab 1) und Uhrzeit heraus, was damals eingestellt war. @return false bei Schreibfehler
+bool enqueue(const String& id, uint8_t forSlot, uint32_t ended, uint32_t durationMs, float dose, float yield, float temp, uint32_t grindMs, const char* machineName,
              const shotlog::Point* pts, size_t n) {
   JsonDocument doc;
   doc["id"] = id;
-  doc["slot"] = slot.load();  // Kaffee und Mahlgrad dieses Erkennungsprofils
+  doc["slot"] = forSlot;
   if (ended) doc["ended"] = ended;
   doc["duration_ms"] = durationMs;
   if (!isnan(dose)) doc["dose_g"] = round1(dose);
@@ -463,6 +462,18 @@ void saveImport() {
   p.end();
 }
 
+/// Platz (ab 1) zum Namen, unter dem der Bezug auf der SD-Karte steht. Unbekannt: der aktive.
+uint8_t slotNamed(const char* name) {
+  static SlotSummary list[cfg::kProfileSlots];
+  uint8_t active = 0;
+  app().slots(list, active);
+  if (strcmp(list[active].name, name) == 0) return active + 1;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    if (list[i].stored && strcmp(list[i].name, name) == 0) return i + 1;
+  }
+  return active + 1;
+}
+
 /// Nächsten Bezug von der SD-Karte in die Warteschlange (einer nach dem anderen, der älteste zuerst).
 void importNext() {
   const size_t count = shotlog::count();
@@ -487,7 +498,7 @@ void importNext() {
     constexpr size_t kRead = 2 * kMaxPoints;  // readCurve() dünnt auf mindestens die Hälfte aus
     std::unique_ptr<shotlog::Point[]> pts(new (std::nothrow) shotlog::Point[kRead]);
     const size_t n = pts ? shotlog::readCurve(e->curve, pts.get(), kRead) : 0;
-    if (!enqueue(id, ended, lroundf(e->durationS * 1000.0f), e->doseG, e->yieldG,
+    if (!enqueue(id, slotNamed(e->profile), ended, lroundf(e->durationS * 1000.0f), e->doseG, e->yieldG,
                  isnan(e->coffeeTarget) ? e->coffeeTemp : e->coffeeTarget, isnan(e->grindS) ? 0 : lroundf(e->grindS * 1000.0f), e->machine, pts.get(), n)) {
       imp.running = false;  // Flash voll: nicht endlos weiter versuchen
       saveImport();
@@ -810,7 +821,7 @@ void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Po
     snprintf(r, sizeof(r), "ct-%06lx-%08lx", (unsigned long)(ESP.getEfuseMac() >> 24) & 0xFFFFFF, (unsigned long)esp_random());
     id = r;
   }
-  enqueue(id, rec.endEpoch, rec.durationMs, rec.doseG, rec.weightG, isnan(info.coffeeTarget) ? info.coffeeTemp : info.coffeeTarget,
+  enqueue(id, slot, rec.endEpoch, rec.durationMs, rec.doseG, rec.weightG, isnan(info.coffeeTarget) ? info.coffeeTemp : info.coffeeTarget,
           rec.grindMs, info.machine, pts, n);
 }
 
@@ -887,12 +898,6 @@ bool chooseRecipe(uint32_t id) {
 bool chooseCoffee(uint32_t id) {
   JsonDocument d;
   d["coffee"] = id;
-  return change(d);
-}
-
-bool chooseBasket(uint32_t id) {
-  JsonDocument d;
-  d["basket"] = id;
   return change(d);
 }
 
