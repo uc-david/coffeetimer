@@ -60,6 +60,8 @@ versucht die Verbindung im Hintergrund weiter.
    [Einlernen](#einlernen-teach)).
 3. **TEACH → MÜHLE:** jede Mühle mahlen lassen (für die Mühlen-Tara und damit sie nicht als Pumpe gilt).
 4. Optional **TEACH → STÖRGER.** für weitere Geräusche wie den Milchaufschäumer.
+
+   Am Tab5 heißt **TEACH** *Menü → Gelernt → EINLERNEN*.
 5. Optional Waage einschalten, Siebträger wiegen und *Mühlen-Tara* aktivieren (siehe [Waage](#waage)).
 
 Ohne Teach arbeitet ein **Standardprofil**: Es erkennt jedes gleichmäßige Geräusch deutlich über dem
@@ -97,16 +99,17 @@ löst keinen Button aus.
 
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
-- **Hauptseite:** links Status, aktives Setup und die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+- **Hauptseite:** links Status, das Setup mit Maschine, Mühle und Sieb, Kaffee mit Mahlgrad und Ziel, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
   mit Uhrzeit bzw. Datum, Gewicht und Verhältnis. Steckt eine SD-Karte, kommen sie von dort (auch nach einem
-  Neustart), antippen öffnet alle. Unten **TEACH** · **RESET** · **MENÜ**.
+  Neustart), antippen öffnet alle. Unten **SETUP** (Setup wählen, danach geht es zurück zur
+  Hauptseite) · **RESET** · **MENÜ**.
 - **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Setup, KI-Stand, Waage, Maschine, SD-Karte,
-  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Kaffee, Brühprofil), *Setups* (Maschinen und Orte: wählen,
-  einlernen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
-  Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
+  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Kaffee, Brühprofil; *Setup → WECHSELN* öffnet die Setups zum Wählen,
+  Einlernen, Ansehen und Löschen), *Erkennung*, *Waage* (inkl. „verbundene
+  Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Pumpe, Mühle oder Störgeräusch **einlernen**, Mühlen umbenennen/löschen,
   Störgeräusche einzeln oder alle löschen, KI-Stand, Pumpe zurücksetzen) und *Gerät* (Sprache, Display dimmen,
   Historie (nur ohne SD-Karte), WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
   Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
@@ -133,7 +136,7 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Sieb anlegen und daraus ein **Setup** zusammenstellen.
    Alles baut darauf auf: **Setup** (Maschine + Mühle + Sieb) → **Brühprofil** (Kaffee + Setup + Brühwerte) → **Bezug**.
    Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Setup. Einlernen musst du dafür nichts neu.
-4. Unter *Setups* (Tab5 oder Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
+4. Mit *SETUP* auf der Hauptseite (Tab5) oder unter *Setups* (Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
    wechselt mit dem Setup, auch ohne WLAN. Aufnahmen ohne Setup bekommt das erste gewählte. Sind dabei mehrere Mühlen

@@ -8,7 +8,7 @@
  *  - kantengeglättete Schriften (Inter, VLW-Dateien in assets/tab5/) mit Umlauten
  *  - Hauptseite: großer Timer links, rechts Karten für Maschine, Waage,
  *    Erkennung und die letzten Bezüge
- *  - Menü mit Reitern (Übersicht, Profile, Erkennung, Waage, Maschine, Gelernt,
+ *  - Menü mit Reitern (Übersicht, Brühen, Erkennung, Waage, Maschine, Gelernt,
  *    Gerät); jede Zeile hat ihre eigenen Bedienelemente (Schalter, -/+, Aktion)
  *    und die Liste lässt sich mit dem Finger verschieben
  *  - alles, was die Webseite kann, außer Dateien hoch- und herunterladen
@@ -100,7 +100,7 @@ constexpr int kRadius = 16;
 constexpr int kContentTop = kHeaderH + 20;
 constexpr int kSideW = 300;    ///< Menü quer: Reiterspalte links
 constexpr int kTabH = 64;      ///< Menü hochkant: Reiter oben (mehrere Reihen)
-constexpr int kTabCount = 8;   ///< Anzahl der Menü-Reiter (siehe enum Tab)
+constexpr int kTabCount = 7;   ///< Anzahl der Menü-Reiter (siehe enum Tab)
 constexpr int kTabCols = 3;    ///< hochkant: Reiter je Reihe
 constexpr int kTabRows = (kTabCount + kTabCols - 1) / kTabCols;
 
@@ -168,7 +168,7 @@ void beginFrame();  // neues Bild mit Kopfzeile (unten definiert)
 // Touch-Flächen: werden beim Zeichnen registriert und beim nächsten Tippen geprüft.
 // ---------------------------------------------------------------------------
 enum class Act : uint8_t {
-  None, Teach, Reset, Menu, Back, BigToggle,
+  None, Teach, Setups, Reset, Menu, Back, BigToggle,
   LearnPump, LearnGrinder, LearnNoise,
   ResetAll, ResetTimer, ResetTare, ResetScale,
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
@@ -217,9 +217,11 @@ bool lastDoseMode = false;
 bool lastTimerRunning = false;
 
 /// Menü-Reiter. Übersicht zeigt Netzwerk/Setup/KI, die anderen die Einstellungen.
-enum class Tab : uint8_t { Overview, Brew, Setups, Detection, Scale, Machine, Learned, Device, Count };
+/// Setups hat keinen eigenen Reiter: Die Seite öffnet sich über "Brühen" oder die Taste SETUP der Hauptseite.
+enum class Tab : uint8_t { Overview, Brew, Detection, Scale, Machine, Learned, Device, Count, Setups = Count };
 static_assert(static_cast<int>(Tab::Count) == kTabCount, "kTabCount anpassen");
 Tab tab = Tab::Overview;
+bool setupsFromMain = false;  ///< Setups über die Hauptseite geöffnet: dorthin zurück
 int menuScroll = 0;      ///< Verschiebung der Liste in Pixeln
 int menuContentH = 0;    ///< Höhe des Listeninhalts (aus dem letzten Bild)
 
@@ -1048,6 +1050,45 @@ void drawCurve(int x, int y, int w, int h, const CurvePoint* curve, size_t curve
 
 void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::points(), recorder::size()); }
 
+String recipeTarget(float dose, float yield, float timeS);
+
+/// Über der großen Zahl: Name des Setups rechts neben dem Status (ab nameLeft, falls dort Platz ist),
+/// darunter Maschine, Mühle und Sieb, dann Kaffee und Brühwerte.
+void drawSetupInfo(int nameLeft, int statusY) {
+  static String name, gear, brew;
+  static uint32_t readMs = 0;
+  static uint8_t slot = 0xFF;
+  if (!readMs || millis() - readMs > 1000 || slot != snap.activeSlot) {
+    readMs = millis();
+    slot = snap.activeSlot;
+    const brewdb::Setup bd = brewdb::setup();
+    name = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
+    if (snap.profileDefault) name += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
+    gear = snap.setupId && bd.setupId == snap.setupId ? bd.setupSub : String();
+    brew = "";
+    if (bd.coffee.length()) {
+      brew = bd.coffee;
+      if (bd.grind.length()) brew += String("  ·  ") + TR("Mahlgrad ", "grind ", "mouture ", "molienda ", "macinatura ") + bd.grind;
+      if (!isnan(bd.grindTimeS)) brew += (bd.grind.length() ? " (" : "  ·  ") + grindSeconds(bd.grindTimeS) + (bd.grind.length() ? " s)" : " s");
+      const String target = recipeTarget(bd.doseG, bd.yieldG, bd.timeS);
+      if (target.length()) brew += "  ·  " + target;
+    }
+  }
+  const int right = kMargin + leftW;
+  font(fTitle);
+  if (nameLeft < right - 120) text(fit(name, right - nameLeft), right, statusY, fTitle, C.text, textdatum_t::middle_right);
+  // Zu lange Zeilen (hochkant) zuerst kleiner, dann gekürzt
+  const auto line = [&](const String& t, int y, uint16_t col) {
+    if (!t.length()) return;
+    font(fText);
+    SmoothFont& f = canvas.textWidth(t) <= leftW ? fText : fSmall;
+    font(f);
+    text(fit(t, leftW), kMargin, y, f, col, textdatum_t::middle_left);
+  };
+  line(gear, kContentTop + 68, C.muted);
+  line(brew, kContentTop + (gear.length() ? 101 : 68), C.accent);
+}
+
 void drawMain() {
   // --- Status und Profil -------------------------------------------------------------
   const char* statusTxt;
@@ -1058,25 +1099,7 @@ void drawMain() {
   font(fTitle);
   const String status = fit(statusTxt, leftW - 34);  // Meldungen können lang sein
   text(status, kMargin + 34, sy, fTitle, statusCol, textdatum_t::middle_left);
-  const int left = kMargin + 34 + canvas.textWidth(status) + 24;
-  if (left < kMargin + leftW - 120) {  // Profil nur, wenn daneben noch Platz ist
-    String prof = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
-    if (snap.profileDefault) prof += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
-    // Mit brewdb zählt der Kaffee, nicht der Name der Erkennung
-    static brewdb::Setup bd;
-    static uint32_t bdMs = 0;
-    if (!bdMs || millis() - bdMs > 1000) {
-      bdMs = millis();
-      bd = brewdb::setup();
-    }
-    if (bd.coffee.length()) {
-      prof = bd.coffee;
-      if (bd.grind.length()) prof += "  ·  " + bd.grind;
-      if (!isnan(bd.grindTimeS)) prof += "  ·  " + grindSeconds(bd.grindTimeS) + " s";
-    }
-    font(fText);
-    text(fit(prof, kMargin + leftW - left), kMargin + leftW, sy, fText, C.muted, textdatum_t::middle_right);
-  }
+  drawSetupInfo(kMargin + 34 + canvas.textWidth(status) + 24, sy);
 
   // Automatik: beim Mahlen Gewicht, sonst Timer; Zustandswechsel heben das Antippen auf
   if (snap.scaleDoseMode != lastDoseMode || snap.timerRunning != lastTimerRunning) {
@@ -1089,9 +1112,9 @@ void drawMain() {
   bigShowsWeight = weightKnown && (bigView == BigView::Weight || (bigView == BigView::Auto && showDose));
 
   // --- große Zahl; mit Brühkurve kleiner, die Kurve steht darunter ----------------------
-  const bool withCurve = curveVisible();
   const int cx = kMargin + leftW / 2;
-  const int baseline = withCurve ? kContentTop + 250 : (portrait ? kContentTop + 330 : 430);
+  const bool withCurve = curveVisible();
+  const int baseline = kContentTop + (withCurve ? 290 : 396);
   if (bigShowsWeight && snap.scaleDoseMode && snap.scaleTarePending) {
     // Waage hat die Dosier-Tara noch nicht ausgeführt: alter Wert wäre irreführend
     text(TR("tariere …", "taring …", "tarage …", "tarando …", "taratura …"), cx, baseline - 60, fTitle, C.accent, textdatum_t::middle_center);
@@ -1103,9 +1126,9 @@ void drawMain() {
     drawBigNumber(formatSeconds(snap.timerMs).c_str(), "s", cx, baseline, leftW,
                   snap.timerRunning ? C.run : C.text, withCurve);
   }
-  if (weightKnown) addZone(kMargin, kContentTop + 70, leftW, baseline - kContentTop - 30, Act::BigToggle);
+  if (weightKnown) addZone(kMargin, kContentTop + 120, leftW, baseline - kContentTop - 80, Act::BigToggle);
 
-  int below = baseline + 24;  // Unterkante des Bereichs unter der Zahl
+  int below = baseline + 16;  // Unterkante des Bereichs unter der Zahl
   if (withCurve) {
     const int h = portrait ? 360 : contentBottom - below;
     cardCurve(kMargin, below, leftW, h);
@@ -1122,8 +1145,8 @@ void drawMain() {
     } else if (!snap.scaleEnabled && snap.historyCount > 0 && !snap.timerRunning) {
       snprintf(buf, sizeof(buf), TR("Letzter Bezug %s s", "Last shot %s s", "Dernière extraction %s s", "Última extracción %s s", "Ultima erogazione %s s"), formatSeconds(snap.history[0].durationMs).c_str());
     }
-    if (buf[0]) text(buf, cx, baseline + 100, fTitle, C.muted, textdatum_t::middle_center);
-    below = baseline + 140;
+    if (buf[0]) text(buf, cx, baseline + 90, fTitle, C.muted, textdatum_t::middle_center);
+    below = baseline + 122;
   }
 
   // --- Karten: quer rechts daneben, hochkant unter der Zahl -----------------------------
@@ -1134,7 +1157,7 @@ void drawMain() {
   if (!snap.machineEnabled || contentBottom - y > 320) y += cardMeters(rightX, y, rightW) + gap;
   cardHistory(rightX, y, rightW, contentBottom - y);
 
-  const BarButton b[] = {{"TEACH", C.accent, C.dark, Act::Teach},
+  const BarButton b[] = {{"SETUP", C.accent, C.dark, Act::Setups},
                          {"RESET", C.raised, C.text, Act::Reset},
                          {TR("MENÜ", "MENU", "MENU", "MENÚ", "MENU"), C.raised, C.text, Act::Menu}};
   buttonBar(b, 3);
@@ -1331,7 +1354,7 @@ void drawTabs() {
   const int count = static_cast<int>(Tab::Count);
   for (int i = 0; i < count; ++i) {
     const Tab t = static_cast<Tab>(i);
-    const bool sel = t == tab;
+    const bool sel = t == tab || (t == Tab::Brew && tab == Tab::Setups);
     int x, y, w, h;
     if (portrait) {
       constexpr int cols = kTabCols, gap = 8;
@@ -1587,7 +1610,10 @@ void drawBrewdbLink(int& y) {
 void drawBrew(int& y) {
   const brewdb::Config c = brewdb::config();
   const bool on = c.enabled && c.key[0];
+  const RowBtn setupBtn[] = {{TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), Act::Tab, static_cast<int>(Tab::Setups), Style::Accent}};
   if (!on) {
+    drawButtonRow(y, "Setup", "", snap.profileName, setupBtn, 1, C.accent);
+    y += rowH;
     drawInfoRow(y, TR("Setup, Kaffee und Brühprofil", "Setup, coffee and brew profile", "Setup, café et profil", "Setup, café y perfil", "Setup, caffè e profilo"),
                 TR("kommen von brewdb.coffee, dafür unten den Schlüssel eintragen", "come from brewdb.coffee, enter the key below", "viennent de brewdb.coffee, saisis la clé ci-dessous", "vienen de brewdb.coffee, introduce la clave abajo", "arrivano da brewdb.coffee, inserisci la chiave qui sotto"), "", C.muted);
     y += rowH;
@@ -1598,11 +1624,10 @@ void drawBrew(int& y) {
     const char* loading = TR("lädt …", "loading …", "chargement …", "cargando …", "caricamento …");
     const char* none = TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto");
     drawSection(y, TR("Ausrüstung", "Equipment", "Équipement", "Equipo", "Attrezzatura"));
-    if (s.setups.size() || s.setupId) {
-      const RowBtn setupBtn[] = {{TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), Act::Tab, static_cast<int>(Tab::Setups), Style::Accent}};
-      drawButtonRow(y, "Setup", s.setupSub.c_str(), s.setupId ? s.setupName : String(s.known ? none : loading), setupBtn, 1, s.setupId ? C.accent : C.muted);
-      y += rowH;
-    }
+    // Ohne Antwort von brewdb zählt, was am Gerät gewählt ist
+    drawButtonRow(y, "Setup", s.setupSub.c_str(), s.setupId ? s.setupName : snap.setupId ? String(snap.profileName) : String(s.known ? none : loading), setupBtn, 1,
+                  s.setupId || snap.setupId ? C.accent : C.muted);
+    y += rowH;
     drawSection(y, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"));
     const RowBtn coffeeBtn[] = {{TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), Act::BdCoffees, 0, Style::Accent}};
     drawButtonRow(y, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"), s.roaster.c_str(),
@@ -1821,6 +1846,10 @@ void drawLearned(int& y) {
   uint8_t active = 0;
   app().slots(slotList, active);
   const settings::GearLink& gear = slotList[active].gear;
+  const RowBtn learn[] = {{TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), Act::Teach, 0, Style::Accent}};
+  drawButtonRow(y, TR("Neue Aufnahme", "New recording", "Nouvel enregistrement", "Grabación nueva", "Nuova registrazione"),
+                TR("Pumpe, Mühle oder Störgeräusch", "pump, grinder or noise", "pompe, moulin ou bruit", "bomba, molino o ruido", "pompa, macinino o rumore"), "", learn, 1, C.accent);
+  y += rowH;
   const String assign = String(TR("Ist das die ", "Is this the ", "Est-ce le ", "¿Es el ", "È il ")) + gear.grinder + "?";
   for (uint8_t i = 0; i < snap.grinderCount; ++i, y += rowH) {
     if (i == 0 && gear.grinderLinked) {  // heißt wie auf brewdb und gilt in jedem Setup mit dieser Mühle
@@ -1851,7 +1880,7 @@ void drawLearned(int& y) {
     y += rowH;
   }
   if (!snap.grinderCount && !snap.noiseCount) {
-    drawInfoRow(y, TR("Keine Mühlen oder Störgeräusche", "No grinders or noises", "Aucun moulin ni bruit", "Sin molinos ni ruidos", "Nessun macinino o rumore"), TR("TEACH auf der Hauptseite: Mühle oder Störgeräusch einlernen", "TEACH on the main page: learn a grinder or noise", "TEACH sur la page principale : apprendre un moulin ou un bruit", "TEACH en la página principal: aprender un molino o ruido", "TEACH nella pagina principale: impara un macinino o un rumore"),
+    drawInfoRow(y, TR("Keine Mühlen oder Störgeräusche", "No grinders or noises", "Aucun moulin ni bruit", "Sin molinos ni ruidos", "Nessun macinino o rumore"), TR("oben mit EINLERNEN aufnehmen", "record them with TEACH above", "à enregistrer avec APPRENDRE ci-dessus", "grábalos arriba con APRENDER", "registrali sopra con IMPARA"),
                 "", C.muted);
     y += rowH;
   }
@@ -2045,6 +2074,7 @@ void drawMenu() {
   clipTop = paneTop;
   clipBottom = paneBottom;
   int y = paneTop - menuScroll;
+  if (portrait && tab == Tab::Setups) drawSection(y, tabLabel(tab));
   if (portrait && perSetup) drawSection(y, (String("Setup: ") + snap.profileName).c_str());
   switch (tab) {
     case Tab::Overview: y += drawOverview(y); break;
@@ -3053,13 +3083,20 @@ void handleAct(const Zone& z) {
         recorder::clear();
       }
       break;
+    case Act::Setups:
+      screen = Screen::Menu;
+      tab = Tab::Setups;
+      setupsFromMain = true;
+      menuScroll = 0;
+      break;
     case Act::Menu:
       screen = Screen::Menu;
+      if (tab == Tab::Setups) tab = Tab::Brew;
       menuScroll = 0;
       break;
     case Act::Back:
       if (screen == Screen::Menu) app().flushSettings();  // Änderungen beim Verlassen sofort sichern
-      // WLAN und Textansicht werden aus dem Menü geöffnet
+      // WLAN, Textansicht und Einlernen werden aus dem Menü geöffnet
       if (screen == Screen::ShotDetail) screen = Screen::ShotList;
       else if (screen == Screen::ShotList) screen = sdFrom;
       else if (screen == Screen::Recipe) {  // zurück zur Liste, die Kaffeesuche hat sie evtl. ersetzt
@@ -3070,7 +3107,11 @@ void handleAct(const Zone& z) {
         pickForDraft = false;
         screen = Screen::Recipe;
       }
-      else screen = (screen == Screen::Wifi || screen == Screen::TextView || screen == Screen::Pick) ? Screen::Menu : Screen::Main;
+      else if (screen == Screen::Menu && tab == Tab::Setups && !setupsFromMain) {
+        tab = Tab::Brew;
+        menuScroll = 0;
+      }
+      else screen = (screen == Screen::Wifi || screen == Screen::TextView || screen == Screen::Pick || screen == Screen::TeachSelect) ? Screen::Menu : Screen::Main;
       pendingAct = Act::None;
       break;
     case Act::PortafilterTare: {
@@ -3110,6 +3151,7 @@ void handleAct(const Zone& z) {
       break;
     case Act::Tab:
       tab = static_cast<Tab>(z.arg);
+      setupsFromMain = false;
       menuScroll = 0;
       clearConfirm();
       pendingAct = Act::None;
@@ -3141,6 +3183,7 @@ void handleAct(const Zone& z) {
     // --- Profile ---
     case Act::SlotSelect:
       app().cmdSelectSlot(z.arg);
+      if (setupsFromMain) screen = Screen::Main;
       toast(TR("Setup gewechselt", "Setup changed", "Setup changé", "Setup cambiado", "Setup cambiato"));
       break;
     case Act::SlotRename: {
@@ -3255,7 +3298,9 @@ void handleAct(const Zone& z) {
           toast(TR("Alle Plätze sind belegt, bitte zuerst ein Setup löschen", "All slots are in use, please delete a setup first", "Tous les emplacements sont pris, supprime d’abord un setup", "Todos los espacios están ocupados, borra primero un setup", "Tutti gli slot sono occupati, elimina prima un setup"));
           break;
         case brewdb::SetupChoice::Busy: brewdbBusy(); break;
-        default: break;  // die Meldung kommt mit der Antwort von brewdb
+        default:  // die Meldung kommt mit der Antwort von brewdb
+          if (setupsFromMain) screen = Screen::Main;
+          break;
       }
       break;
     case Act::BdAll:
