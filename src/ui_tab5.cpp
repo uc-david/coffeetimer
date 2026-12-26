@@ -720,7 +720,7 @@ void statusLine(const char*& txt, uint16_t& col) {
     txt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     col = C.run;
   } else if (snap.grinderOn) {
-    static char grindTxt[GrinderProfile::kNameLen + 32];
+    static char grindTxt[settings::GearLink::kNameLen + 32];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
     snprintf(grindTxt, sizeof(grindTxt), TR("%s läuft", "%s running", "%s en marche", "%s en marcha", "%s in funzione"), named ? snap.grinderNames[snap.grinderActive] : TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino"));
     if (snap.grindMs) appendf(grindTxt, sizeof(grindTxt), "  ·  %s s", formatSeconds(snap.grindMs).c_str());
@@ -1373,9 +1373,15 @@ struct RowFrame {
   int ctlCy;   ///< Mitte der Bedienelemente
   int right;   ///< Bedienelemente von rechts nach links
 };
+/// Zeile als eigene Karte oder in einer gemeinsamen: Kopf mit großem Namen, Teile mit Trennlinie darüber.
+enum class RowLook : uint8_t { Card, Head, Part };
+RowLook rowLook = RowLook::Card;
+uint16_t rowHeadCol = 0;  ///< Schriftfarbe des Kopfs
+
 RowFrame rowFrame(int y) {
   const int x = paneX, w = paneW;
-  card(x, y, w, rowH - 10);
+  if (rowLook == RowLook::Card) card(x, y, w, rowH - 10);
+  else if (rowLook == RowLook::Part) canvas.drawFastHLine(x + 24, y - 5, w - 48, C.line);
   const int ctlCy = portrait ? y + rowH - 10 - 46 : y + (rowH - 10) / 2;
   return {x, y, w, ctlCy, x + w - 18};
 }
@@ -1383,11 +1389,13 @@ RowFrame rowFrame(int y) {
 /// Bezeichnung und Hinweis einer Zeile; right = linke Kante der Bedienelemente.
 void rowLabels(const RowFrame& r, const char* labelLong, const char* label, const char* hint) {
   const int labelW = portrait ? r.w - 48 : r.right - r.x - 40;
-  const int ly = portrait ? r.y + 32 : r.ctlCy - 15;
+  const bool head = rowLook == RowLook::Head;
+  const int ly = portrait ? r.y + 32 : head && !*hint ? r.ctlCy : r.ctlCy - 15;
   const int hy = portrait ? r.y + 64 : r.ctlCy + 19;
-  font(fBold);
+  SmoothFont& f = head ? fTitle : rowLook == RowLook::Part ? fText : fBold;
+  font(f);
   const char* l = canvas.textWidth(labelLong) <= labelW ? labelLong : label;
-  text(fit(l, labelW), r.x + 24, ly, fBold, C.text, textdatum_t::middle_left);
+  text(fit(l, labelW), r.x + 24, ly, f, head ? rowHeadCol : C.text, textdatum_t::middle_left);
   font(fSmall);
   text(fit(hint, labelW), r.x + 24, hy, fSmall, C.muted, textdatum_t::middle_left);
 }
@@ -1715,12 +1723,29 @@ void drawGearRow(int& y, uint8_t i, bool active, bool grinder) {
   y += rowH;
 }
 
-/// Ganzes Setup auf einem Platz: Kopfzeile, Maschine, Mühle.
+/// Gemeinsame Karte für ein Setup mit so vielen Zeilen; das aktive ist umrandet.
+void drawSetupCard(int y, int rows, bool active) {
+  const int h = rows * rowH - 10;
+  if (active) {
+    card(paneX, y, paneW, h, C.accent);
+    canvas.fillSmoothRoundRect(paneX + 3, y + 3, paneW - 6, h - 6, kRadius - 3, C.card);
+  } else {
+    card(paneX, y, paneW, h);
+  }
+  rowLook = RowLook::Head;
+  rowHeadCol = active ? C.accent : C.text;
+}
+
+/// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle.
 void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice) {
+  const settings::GearLink& g = slotList[i].gear;
+  drawSetupCard(y, 1 + (g.machineId != 0) + (g.grinderId != 0), active);
   drawSlotRow(y, i, active, name, false, twice);
+  rowLook = RowLook::Part;
   drawGearRow(y, i, active, false);
   drawGearRow(y, i, active, true);
-  y += 24;
+  rowLook = RowLook::Card;
+  y += 14;
 }
 
 /// Reiter "Setups": jede Maschine bzw. jeder Ort mit dem, was die Erkennung dafür gelernt hat.
@@ -1764,8 +1789,10 @@ void drawSetups(int& y) {
                                    : machine ? TR("Maschine schon eingelernt", "machine already learned", "machine déjà apprise", "máquina ya aprendida", "macchina già appresa")
                                    : grinder ? TR("Mühle schon eingelernt", "grinder already learned", "moulin déjà appris", "molino ya aprendido", "macinino già appreso")
                                              : TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso")) + (g.sub.length() ? "  ·  " + g.sub : String());
+        drawSetupCard(y, 1, false);
         drawButtonRow(y, g.name.c_str(), hint.c_str(), "", b, 1, C.accent);
-        y += rowH + 24;
+        rowLook = RowLook::Card;
+        y += rowH + 14;
       }
     }
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
@@ -3584,7 +3611,11 @@ void loop() {
 
   beginFrame();
   switch (screen) {
-    case Screen::Main:        drawMain(); break;
+    case Screen::Main:
+      // Auf brewdb geändert? Höchstens einmal pro Minute und nie, solange etwas läuft
+      if (power() == Power::Awake && !snap.timerRunning && !snap.pumpRunning && !snap.grinderOn) brewdb::refresh();
+      drawMain();
+      break;
     case Screen::TeachSelect: drawTeachSelect(); break;
     case Screen::Teach:       drawTeach(); break;
     case Screen::Menu:        drawMenu(); break;

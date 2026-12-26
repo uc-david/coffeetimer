@@ -83,6 +83,8 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   .toast.show { opacity: 1; }
   .offline { color: var(--err); font-size: 13px; text-align: center; }
+  .setup { border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; padding: 4px 10px; margin-bottom: 12px; }
+  .setup.on { border: 2px solid var(--accent); } .setup.on b { color: var(--accent); } .setup b { font-size: 17px; } .setup tr:last-child td { border-bottom: 0; }
   tr.click { cursor: pointer; } tr.sel td { color: var(--accent) !important; }
   svg.curve { width: 100%; height: auto; display: block; margin: 8px 0; }
   svg.curve text { font-size: 11px; fill: var(--muted); }
@@ -209,7 +211,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
       die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
-    <table id="slotTable" style="margin-top:8px"></table>
+    <div id="slotTable" style="margin-top:12px"></div>
     <div class="field">
       <label>Profil-Datei importieren in
         <select id="importSlot" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px"></select></label>
@@ -530,6 +532,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
 "Historie löschen":["Clear history","Effacer l’historique","Borrar historial","Cancella cronologia"],
 "Löschen":["Delete","Supprimer","Borrar","Elimina"],
+"löst die Mühlen-Tara aus":["triggers the grinder tare","déclenche la tare du moulin","activa la tara del molino","attiva la tara macinino"],
+"aktiv":["active","actif","activo","attivo"],
 "eingelernt":["learned","appris","aprendido","appreso"],
 "Zuordnen":["Assign","Associer","Asignar","Assegna"],
 "Das ist die Mühle {0}":["This is the grinder {0}","C’est le moulin {0}","Es el molino {0}","È il macinino {0}"],
@@ -1302,7 +1306,7 @@ function renderParts(p) {
     const own = i === 0 && p.grinderLinked;  // Mühle des Setups, heißt wie auf brewdb
     const link = p.setupGrinder && !p.grinderLinked ? `<button style="min-width:0;padding:4px 10px" title="${t('Das ist die Mühle {0}', esc(p.setupGrinder))}" onclick="post('/api/grinders/link', { index: ${i} }).then(loadProfiles)">${t('Zuordnen')}</button> ` : '';
     const ren = own ? '' : link + `<button style="min-width:0;padding:4px 10px" title="${t('Umbenennen')}" onclick="renameGrinder(${i})">✎</button>`;
-    rows += `<tr><td>☕ ${esc(own ? p.setupGrinder : name)}</td><td style="white-space:nowrap">${ren} ${btn('deleteGrinder', i, true)}</td></tr>`;
+    rows += `<tr><td>${esc(own ? p.setupGrinder : name)}<br><small style="color:var(--muted)">${t('Mühle')} · ${t('löst die Mühlen-Tara aus')}</small></td><td style="white-space:nowrap">${ren} ${btn('deleteGrinder', i, true)}</td></tr>`;
   });
   for (let i = 0; i < p.noiseCount; ++i)
     rows += `<tr><td>${t('Störgeräusch')} ${i + 1}</td><td>${btn('deleteNoise', i, true)}</td></tr>`;
@@ -1344,21 +1348,21 @@ async function loadProfiles() {
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
       const active = i === p.active, empty = s.isDefault && !s.noise && !s.grinders;
-      return `<tr><td>${active ? '▶ ' : ''}<b>${esc(name)}</b><br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
+      return `<table class="setup${active ? ' on' : ''}"><tr><td><b>${esc(name)}</b>${active ? ' – ' + t('aktiv') : ''}<br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
         `<td style="white-space:nowrap">` +
         (active ? (parts ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '');
+        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '') + '</table>';
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
     for (const g of p.setups) {
       const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id);
       mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
-      if (!mine.length) out.push(`<tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
-        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} })">${t('Wählen')}</button></td></tr>`);
+      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
+        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} })">${t('Wählen')}</button></td></tr></table>`);
     }
     const linked = p.setups.length || p.slots.some(s => s.setup);  // ohne Verbindung: Setups, zu denen es Aufnahmen gibt
     p.slots.forEach((s, i) => { if (!shown.has(i) && (!linked || used(s, i))) out.push(row(s, i, linked ? s.name : `${i + 1}. ${s.name}`, !s.setup)); });

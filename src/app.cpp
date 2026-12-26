@@ -307,7 +307,7 @@ void App::handleGrinder(const AudioFrame& f) {
   if (on && !grinderWasOn_) grindTopUp_ = sameSession;
   if (on && !grinderWasOn_ && !sameSession) {
     const int8_t gi = detector_.status().grinderIndex;
-    Serial.printf("[detect] %s läuft\n", gi >= 0 && gi < grinders_.count ? grinders_.names[gi] : "Mühle");
+    Serial.printf("[detect] %s läuft\n", gi >= 0 && gi < grinders_.count ? grinderNameLocked(gi) : "Mühle");
     ++grinderStarts_;
     // Nachmahlen nur, wenn die Waage plausibel Kaffeemehl zeigt (0–40 g) – dann
     // bleibt die erste Portion. Alles andere (Siebträger statt Mehl, -Siebträger,
@@ -484,7 +484,7 @@ void App::diagnosticsText(String& out) {
       const NoiseProfile::Entry& e = grinders_.entries[i];
       char lvl[48];
       snprintf(lvl, sizeof(lvl), " (Pegel %.1f / Hintergrund %.1f dB)", e.levelDb, e.bgRmsDb);
-      names += (i ? ", " : "") + String(grinders_.names[i]) + lvl;
+      names += (i ? ", " : "") + String(grinderNameLocked(i)) + lvl;
     }
     add("Muehlen: %u [%s], erkannt %lu x, zuletzt %.1f s gemahlen, Dosier-Tara %s, Dosis %.1f g", grinders_.count,
         names.c_str(), (unsigned long)grinderStarts_, grind_.lastMs() / 1000.0f, scale::doseMode() ? "aktiv" : "aus", doseG_);
@@ -551,7 +551,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.shotFromMachine = shotFromMachine_;
   out.machine = machine::status();
   out.grinderCount = grinders_.count;
-  memcpy(out.grinderNames, grinders_.names, sizeof(out.grinderNames));
+  for (uint8_t i = 0; i < cfg::kMaxGrinders; ++i) strlcpy(out.grinderNames[i], i < grinders_.count ? grinderNameLocked(i) : "", sizeof(out.grinderNames[i]));
   out.grinderActive = detector_.status().grinderIndex;
   out.grinderOn = detector_.status().grinderOn;
   out.grindMs = grind_.pendingMs();
@@ -672,7 +672,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
       const uint8_t target = r.grinderMatch >= 0 && r.grinderMatch < g.count ? r.grinderMatch : 0;
       PumpDetector::mergeNoise(g.entries[target], r.noise);
       learnFromTeachLocked(classifier::Kind::Grinder, target, false);
-      msg = String(g.names[target]) + TR(" ergänzt", " extended", " complété", " ampliado", " integrato") + (full && !add ? TR(" – Liste voll", " – list full", " – liste pleine", " – lista llena", " – elenco pieno") : "");
+      msg = String(grinderNameLocked(target)) + TR(" ergänzt", " extended", " complété", " ampliado", " integrato") + (full && !add ? TR(" – Liste voll", " – list full", " – liste pleine", " – lista llena", " – elenco pieno") : "");
     } else {
       const uint8_t i = g.count++;
       g.entries[i] = r.noise;
@@ -957,6 +957,11 @@ bool App::cmdRenameSlot(uint8_t slot, const String& name) {
   const bool ok = settings::saveSlot(slot, slotBuf(), settings::kPartPump);  // Name liegt in der Pumpen-Datei
   summarize(slotBuf(), ok, summaries_[slot]);
   return ok;
+}
+
+const char* App::grinderNameLocked(uint8_t index) const {
+  const settings::GearLink& link = summaries_[activeSlot_].gear;
+  return index == 0 && link.grinderLinked && link.grinder[0] ? link.grinder : grinders_.names[index];
 }
 
 void App::reloadLocked() {

@@ -112,7 +112,7 @@ struct StatusSnapshot {
 
   // Mühle
   uint8_t grinderCount = 0;       ///< gelernte Mühlen
-  char grinderNames[cfg::kMaxGrinders][GrinderProfile::kNameLen] = {};
+  char grinderNames[cfg::kMaxGrinders][settings::GearLink::kNameLen] = {};
   bool grinderOn = false;         ///< eine Mühle läuft gerade
   int8_t grinderActive = -1;      ///< welche (-1 = keine)
   uint32_t grindMs = 0;           ///< Mahldauer für den nächsten Bezug, läuft beim Mahlen mit (0 = keine)
@@ -259,6 +259,7 @@ class App {
   /// Speichert Teile des aktiven Slots (settings::Part, je eine Datei).
   bool persistLocked(uint8_t parts);
   void refreshSummariesLocked();
+  const char* grinderNameLocked(uint8_t index) const;  ///< Mühle des Setups heißt wie auf brewdb
   /// Slot-Dateien haben sich geändert: aktiven Slot und Kurzinfos neu laden.
   void reloadLocked();
   void applyVibrationLocked();

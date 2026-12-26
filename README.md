@@ -155,6 +155,9 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
    Kaffee, Dosis, Ertrag, Zeit, Mahlgrad und Mahldauer anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
    Das Profil ist auf brewdb zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
 
+Änderst du etwas auf brewdb, übernimmt es der Tab5 innerhalb einer Minute, solange das Display an ist, sonst kurz nach
+dem Aufwecken. Während eines Bezugs oder beim Mahlen fragt er nicht nach.
+
 Die Auswahl gilt für alle neuen Bezüge. Jedes Setup merkt sich seine eigene: Wer es wechselt,
 wechselt damit Erkennung, Sieb, Kaffee und Brühprofil. Ohne brewdb zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
 Mahlgrad vom letzten Bezug mit diesem Kaffee. Neue Setups entstehen

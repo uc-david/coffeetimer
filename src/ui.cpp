@@ -320,7 +320,7 @@ void drawMain() {
     statusTxt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     statusCol = kColRun;
   } else if (snap.grinderOn) {
-    static char grindTxt[GrinderProfile::kNameLen + 24];
+    static char grindTxt[settings::GearLink::kNameLen + 24];
     const bool named = snap.grinderActive >= 0 && snap.grinderActive < snap.grinderCount;
     snprintf(grindTxt, sizeof(grindTxt), TR("%s läuft", "%s running", "%s en marche", "%s en marcha", "%s in funzione"), named ? snap.grinderNames[snap.grinderActive] : TR("Mühle", "Grinder", "Moulin", "Molino", "Macinino"));
     if (snap.grindMs) snprintf(grindTxt + strlen(grindTxt), sizeof(grindTxt) - strlen(grindTxt), " %s s", formatSeconds(snap.grindMs).c_str());
