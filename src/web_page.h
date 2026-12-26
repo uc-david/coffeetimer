@@ -530,6 +530,12 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
 "Historie löschen":["Clear history","Effacer l’historique","Borrar historial","Cancella cronologia"],
 "Löschen":["Delete","Supprimer","Borrar","Elimina"],
+"eingelernt":["learned","appris","aprendido","appreso"],
+"Zuordnen":["Assign","Associer","Asignar","Assegna"],
+"Das ist die Mühle {0}":["This is the grinder {0}","C’est le moulin {0}","Es el molino {0}","È il macinino {0}"],
+"auch in {0}":["also in {0}","aussi dans {0}","también en {0}","anche in {0}"],
+"unter Erkennung eine gelernte Mühle zuordnen":["assign a learned grinder under Detection","associer un moulin appris sous Détection","asigna un molino aprendido en Detección","assegna un macinino appreso in Rilevamento"],
+"Aufnahmen dieses Geräts in allen Setups löschen?":["Delete the recordings of this device in all setups?","Supprimer les enregistrements de cet appareil dans tous les setups ?","¿Borrar las grabaciones de este aparato en todos los setups?","Eliminare le registrazioni di questo apparecchio in tutti i setup?"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
 "Brühen":["Brewing","Infusion","Extracción","Estrazione"],
 "Sieb":["Basket","Panier","Filtro","Filtro"],
@@ -1286,15 +1292,17 @@ function clsName(c) {
 /** Liste der Mühlen und Störgeräusche mit Löschknöpfen (nur bei Änderung neu aufbauen). */
 let partsKey = '';
 function renderParts(p) {
-  const key = `${p.slot}/${p.noiseCount}/${(p.grinders || []).join('|')}`;
+  const key = `${p.slot}/${p.setupGrinder}/${p.grinderLinked}/${p.noiseCount}/${(p.grinders || []).join('|')}`;
   if (key === partsKey) return;
   partsKey = key;
   const btn = (fn, i, enabled) =>
     `<button style="min-width:0;padding:4px 10px" ${enabled ? '' : 'disabled'} onclick="${fn}(${i})">🗑</button>`;
   let rows = '';
   (p.grinders || []).forEach((name, i) => {
-    const ren = `<button style="min-width:0;padding:4px 10px" title="${t('Umbenennen')}" onclick="renameGrinder(${i})">✎</button>`;
-    rows += `<tr><td>☕ ${esc(name)}</td><td style="white-space:nowrap">${ren} ${btn('deleteGrinder', i, true)}</td></tr>`;
+    const own = i === 0 && p.grinderLinked;  // Mühle des Setups, heißt wie auf brewdb
+    const link = p.setupGrinder && !p.grinderLinked ? `<button style="min-width:0;padding:4px 10px" title="${t('Das ist die Mühle {0}', esc(p.setupGrinder))}" onclick="post('/api/grinders/link', { index: ${i} }).then(loadProfiles)">${t('Zuordnen')}</button> ` : '';
+    const ren = own ? '' : link + `<button style="min-width:0;padding:4px 10px" title="${t('Umbenennen')}" onclick="renameGrinder(${i})">✎</button>`;
+    rows += `<tr><td>☕ ${esc(own ? p.setupGrinder : name)}</td><td style="white-space:nowrap">${ren} ${btn('deleteGrinder', i, true)}</td></tr>`;
   });
   for (let i = 0; i < p.noiseCount; ++i)
     rows += `<tr><td>${t('Störgeräusch')} ${i + 1}</td><td>${btn('deleteNoise', i, true)}</td></tr>`;
@@ -1317,19 +1325,32 @@ function clearNoise() {
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
+    const small = 'style="min-width:0;padding:6px 10px"';
+    // Maschine und Mühle eines Setups, ihre Aufnahmen gelten in jedem Setup mit diesem Gerät
+    const gearRow = (s, i, grinder) => {
+      const id = grinder ? s.grinderId : s.machineId, learned = grinder ? s.grinderLinked : !s.isDefault, active = i === p.active;
+      if (!id) return '';
+      const also = p.slots.filter(o => o !== s && o.setup !== s.setup && (grinder ? o.grinderId : o.machineId) === id).map(o => ' · ' + t('auch in {0}', esc(o.name))).join('');
+      const info = learned ? (grinder ? t('eingelernt') : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0)))
+        : grinder && s.grinders ? t('unter Erkennung eine gelernte Mühle zuordnen') : t('noch nicht eingelernt');
+      return `<tr><td>${esc(grinder ? s.grinder : s.machine)}<br><small style="color:var(--muted)">${t(grinder ? 'Mühle' : 'Maschine')} · ${info}${also}</small></td><td style="white-space:nowrap">` +
+        (active ? `<button ${small} onclick="startTeach('${grinder ? 'grinder' : 'pump'}');location.hash = 'shot'">${t('Einlernen')}</button> ` : '') +
+        (learned ? `<button ${small} title="${t('Löschen')}" onclick="forgetGear(${id},${grinder})">🗑</button>` : '') + '</td></tr>';
+    };
     const row = (s, i, name, named, twice) => {
-      const info = (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
+      const parts = !named && (s.machineId || s.grinderId);
+      const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
         : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
       const active = i === p.active, empty = s.isDefault && !s.noise && !s.grinders;
       return `<tr><td>${active ? '▶ ' : ''}<b>${esc(name)}</b><br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
         `<td style="white-space:nowrap">` +
-        (active ? `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> ` : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
+        (active ? (parts ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        (active && empty && s.setup ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>`;
+        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '');
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
@@ -1345,6 +1366,11 @@ async function loadProfiles() {
     $('slotTable').innerHTML = out.join('');
     $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${s.setup ? '' : i + 1 + '. '}${esc(s.name)}</option>`).join('');
   } catch (e) { /* nächster Versuch beim nächsten Wechsel */ }
+}
+async function forgetGear(id, grinder) {
+  if (!confirm(t('Aufnahmen dieses Geräts in allen Setups löschen?'))) return;
+  await post('/api/gear/forget', { id, grinder });
+  loadProfiles();
 }
 async function slotAction(action, slot, extra) {
   await post('/api/profiles/' + action, Object.assign({ slot }, extra || {}));

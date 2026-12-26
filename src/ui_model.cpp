@@ -633,7 +633,7 @@ void adjustItem(SetItem it, int dir) {
       } else {
         c.thresholdDb += dir;
       }
-      vibration::setConfig(c);
+      app().cmdSetVibration(c);
       return;
     }
     case SetItem::Level:       s.levelThreshold += 0.05f * dir; break;

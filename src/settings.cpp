@@ -6,6 +6,7 @@
  */
 #include "settings.h"
 #include "i18n.h"
+#include "slot_pick.h"
 
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -29,6 +30,9 @@ constexpr uint32_t kPumpMagic = 0x50544350;   // "PCTP"
 constexpr uint32_t kNoiseMagic = 0x4E544350;  // "PCTN"
 constexpr uint32_t kGrindMagic = 0x47544350;  // "PCTG"
 constexpr uint32_t kSetupMagic = 0x53544350;  // "PCTS"
+constexpr uint32_t kMachineMagic = 0x4D544350;  // "PCTM"
+constexpr uint32_t kGrinderMagic = 0x48544350;  // "PCTH"
+constexpr uint32_t kGearVersion = 1;
 constexpr uint32_t kTrainMagic = 0x54544350;  // "PCTT" Trainingsdaten des Klassifikators
 /// Trainingsdaten haben ihr eigenes, unverändertes Format.
 constexpr uint32_t kTrainVersion = 1;
@@ -231,6 +235,17 @@ void recoverTempFiles() {
       }
     }
   }
+  std::vector<String> left;
+  File root = LittleFS.open("/");
+  for (File f = root ? root.openNextFile() : File(); f; f = root.openNextFile()) {
+    const String name = f.name();
+    if (name.startsWith("gear_") && name.endsWith(".tmp")) left.push_back("/" + name);
+  }
+  for (const String& tmp : left) {
+    const String path = tmp.substring(0, tmp.length() - 4);
+    if (LittleFS.exists(path)) LittleFS.remove(tmp);
+    else LittleFS.rename(tmp, path);
+  }
 }
 
 }  // namespace
@@ -267,7 +282,9 @@ bool slotExists(uint8_t slot) {
   return fsOk && slot < cfg::kProfileSlots && LittleFS.exists(partPath(slot, kPartPump));
 }
 
-bool loadSlot(uint8_t slot, ProfileSlot& out) {
+namespace {
+/// Nur die Dateien des Slots, ohne die Aufnahmen von Maschine und Mühle.
+bool loadRaw(uint8_t slot, ProfileSlot& out) {
   defaultSlot(slot, out);
   if (!slotExists(slot)) return false;
   // Fehlt bzw. defekt eine Mühlen- oder Störgeräusch-Datei, ist dieser Teil
@@ -282,7 +299,7 @@ bool loadSlot(uint8_t slot, ProfileSlot& out) {
   return true;
 }
 
-bool saveSlot(uint8_t slot, const ProfileSlot& in, uint8_t parts) {
+bool saveRaw(uint8_t slot, const ProfileSlot& in, uint8_t parts) {
   if (!fsOk || slot >= cfg::kProfileSlots) return false;
   // Die Pumpen-Datei kennzeichnet einen belegten Slot: beim ersten Speichern
   // (z. B. zuerst eine Mühle eingelernt) immer mitschreiben.
@@ -296,15 +313,7 @@ bool saveSlot(uint8_t slot, const ProfileSlot& in, uint8_t parts) {
   return ok;
 }
 
-bool deleteSlot(uint8_t slot) {
-  if (!fsOk || slot >= cfg::kProfileSlots) return false;
-  bool ok = true;
-  for (const String& p : {partPath(slot, kPartPump), partPath(slot, kPartNoise), partPath(slot, kPartGrinders),
-                          trainPath(slot), setupPath(slot)}) {
-    if (LittleFS.exists(p)) ok = LittleFS.remove(p) && ok;
-  }
-  return ok;
-}
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Trainingsdaten: Kopf (Kennung, Version, Anzahl Aufnahmen), dann je Aufnahme
@@ -359,23 +368,402 @@ bool parseTraining(const uint8_t* data, size_t len, classifier::TrainingSet& set
   return pos == len;
 }
 
-bool loadTraining(uint8_t slot, classifier::TrainingSet& set) {
+namespace {
+bool loadTrainFile(const String& path, classifier::TrainingSet& set) {
   set.records.clear();
   std::vector<uint8_t> buf;
-  if (!fsOk || !readFile(trainPath(slot), buf, 1024 * 1024)) return false;
+  if (!fsOk || !readFile(path, buf, 1024 * 1024)) return false;
   if (!parseTraining(buf.data(), buf.size(), set)) {
     set.records.clear();
-    Serial.printf("[settings] %s ungültig – Trainingsdaten verworfen\n", trainPath(slot).c_str());
+    Serial.printf("[settings] %s ungültig – Trainingsdaten verworfen\n", path.c_str());
     return false;
   }
   return true;
 }
 
-bool saveTraining(uint8_t slot, const classifier::TrainingSet& set) {
-  if (!fsOk || slot >= cfg::kProfileSlots) return false;
+bool saveTrainFile(const String& path, const classifier::TrainingSet& set) {
+  if (!fsOk) return false;
+  if (set.records.empty()) return !LittleFS.exists(path) || LittleFS.remove(path);
   std::vector<uint8_t> buf;
   serializeTraining(set, buf);
-  return writeFile(trainPath(slot), buf);
+  return writeFile(path, buf);
+}
+
+// ---------------------------------------------------------------------------
+// Aufnahmen je Maschine und Mühle
+// ---------------------------------------------------------------------------
+using classifier::Kind;
+using classifier::TrainingSet;
+
+struct MachinePart {
+  PumpProfile pump;
+  DetectorSettings settings;
+  uint32_t hasVib = 0;
+  uint32_t vibMode = 0;
+  float vibDb = 0.0f;
+};
+static_assert(sizeof(MachinePart) == 48, "Format geändert: kGearVersion erhöhen");
+
+/// Kleine Datei mit Kopf und einer Struktur.
+template <typename T>
+bool readStruct(const String& path, uint32_t magic, uint32_t version, T& out) {
+  std::vector<uint8_t> buf;
+  PartHeader h{};
+  if (!fsOk || !readFile(path, buf, kMaxPartBytes) || buf.size() != sizeof(h) + sizeof(T)) return false;
+  memcpy(&h, buf.data(), sizeof(h));
+  if (h.magic != magic || h.version != version || h.size != sizeof(T)) return false;
+  memcpy(static_cast<void*>(&out), buf.data() + sizeof(h), sizeof(T));
+  return true;
+}
+template <typename T>
+bool writeStruct(const String& path, uint32_t magic, uint32_t version, const T& in) {
+  if (!fsOk) return false;
+  const PartHeader h{magic, version, sizeof(T)};
+  std::vector<uint8_t> buf(sizeof(h) + sizeof(T));
+  memcpy(buf.data(), &h, sizeof(h));
+  memcpy(buf.data() + sizeof(h), &in, sizeof(T));
+  std::vector<uint8_t> old;
+  if (readFile(path, old, kMaxPartBytes) && old == buf) return true;  // unverändert: Flash schonen
+  return writeFile(path, buf);
+}
+
+String gearPath(uint32_t id) { return "/gear_" + String(id) + ".bin"; }
+String gearTrainPath(uint32_t id) { return "/gear_" + String(id) + "_train.bin"; }
+
+bool readMachine(uint32_t id, MachinePart& m) {
+  if (!id || !readStruct(gearPath(id), kMachineMagic, kGearVersion, m)) return false;
+  ProfileSlot s;  // Werte wie bei einem Slot plausibilisieren
+  s.pump = m.pump;
+  s.settings = m.settings;
+  sanitize(s);
+  m.pump = s.pump;
+  m.settings = s.settings;
+  return true;
+}
+bool writeMachine(uint32_t id, const MachinePart& m) { return writeStruct(gearPath(id), kMachineMagic, kGearVersion, m); }
+bool readGrinder(uint32_t id, NoiseProfile::Entry& e) {
+  if (!id || !readStruct(gearPath(id), kGrinderMagic, kGearVersion, e)) return false;
+  sanitizeEntry(e);
+  return true;
+}
+bool writeGrinder(uint32_t id, const NoiseProfile::Entry& e) { return writeStruct(gearPath(id), kGrinderMagic, kGearVersion, e); }
+
+bool saveLink(uint8_t slot, const settings::GearLink& l) { return writeStruct(setupPath(slot), kSetupMagic, 2, l); }
+
+/// Aufnahmen einer Art, bei Mühlen eines Eintrags.
+size_t countOf(const TrainingSet& set, Kind kind, int index = -1) {
+  size_t n = 0;
+  for (const classifier::Record& r : set.records) n += r.kind == kind && (index < 0 || r.index == index);
+  return n;
+}
+void copyOf(const TrainingSet& from, TrainingSet& to, Kind kind, int index = -1, uint8_t newIndex = 0) {
+  for (const classifier::Record& r : from.records) {
+    if (r.kind != kind || (index >= 0 && r.index != index)) continue;
+    to.records.push_back(r);
+    to.records.back().index = newIndex;
+  }
+}
+bool sameRecords(const TrainingSet& a, const TrainingSet& b, Kind kind) {
+  std::vector<const classifier::Record*> x, y;
+  for (const classifier::Record& r : a.records) if (r.kind == kind) x.push_back(&r);
+  for (const classifier::Record& r : b.records) if (r.kind == kind) y.push_back(&r);
+  if (x.size() != y.size()) return false;
+  for (size_t i = 0; i < x.size(); ++i) if (x[i]->frames != y[i]->frames) return false;
+  return true;
+}
+/// Klangbilder eines Geräts samt Ruhe (sie hilft, wenn ein Setup selbst noch keine hat). Nur bei Änderung.
+bool saveGearTraining(uint32_t id, const TrainingSet& set, Kind kind) {
+  TrainingSet out, old;
+  copyOf(set, out, kind, kind == Kind::Grinder ? 0 : -1);
+  loadTrainFile(gearTrainPath(id), old);
+  if (sameRecords(out, old, kind)) return true;
+  if (!out.records.empty()) copyOf(set, out, Kind::Background);
+  return saveTrainFile(gearTrainPath(id), out);
+}
+
+void nameFirstGrinder(ProfileSlot& s, const settings::GearLink& l) {
+  slotpick::copyName(s.grinders.names[0], GrinderProfile::kNameLen, l.grinder[0] ? l.grinder : "?");
+}
+
+/// Aufnahmen von Maschine und Mühle über die des Slots legen.
+void compose(const settings::GearLink& l, ProfileSlot& s) {
+  MachinePart m;
+  if (readMachine(l.machineId, m)) {
+    s.pump = m.pump;
+    s.settings = m.settings;
+  }
+  NoiseProfile::Entry e;
+  if (l.grinderLinked && readGrinder(l.grinderId, e)) {
+    s.grinders.entries[0] = e;
+    s.grinders.count = std::max<uint8_t>(s.grinders.count, 1);
+    nameFirstGrinder(s, l);
+  }
+}
+void compose(const settings::GearLink& l, TrainingSet& set) {
+  MachinePart m;
+  NoiseProfile::Entry e;
+  TrainingSet machine, grinder;
+  if (readMachine(l.machineId, m)) {
+    loadTrainFile(gearTrainPath(l.machineId), machine);
+    set.removeKind(Kind::Pump);
+    copyOf(machine, set, Kind::Pump);
+  }
+  if (l.grinderLinked && readGrinder(l.grinderId, e)) {
+    loadTrainFile(gearTrainPath(l.grinderId), grinder);
+    auto& r = set.records;
+    r.erase(std::remove_if(r.begin(), r.end(), [](const classifier::Record& x) { return x.kind == Kind::Grinder && x.index == 0; }), r.end());
+    copyOf(grinder, set, Kind::Grinder);
+  }
+  // Ruhe gehört zum Standort: die eigene zuerst, sonst die von der Maschine oder Mühle
+  if (!countOf(set, Kind::Background)) copyOf(machine, set, Kind::Background);
+  if (!countOf(set, Kind::Background)) copyOf(grinder, set, Kind::Background);
+}
+
+/// Platz an erster Stelle für die Mühle des Setups. false = Liste voll
+bool insertGrinder(ProfileSlot& s, TrainingSet& set, const NoiseProfile::Entry& e) {
+  GrinderProfile& g = s.grinders;
+  if (g.count >= cfg::kMaxGrinders) return false;
+  memmove(&g.entries[1], &g.entries[0], sizeof(g.entries[0]) * g.count);
+  memmove(g.names[1], g.names[0], sizeof(g.names[0]) * g.count);
+  g.entries[0] = e;
+  ++g.count;
+  for (classifier::Record& r : set.records) r.index += r.kind == Kind::Grinder;
+  return true;
+}
+void removeGrinder(ProfileSlot& s, TrainingSet& set, uint8_t index) {
+  GrinderProfile& g = s.grinders;
+  if (index >= g.count) return;
+  memmove(&g.entries[index], &g.entries[index + 1], sizeof(g.entries[0]) * (g.count - index - 1));
+  memmove(g.names[index], g.names[index + 1], sizeof(g.names[0]) * (g.count - index - 1));
+  --g.count;
+  set.removeEntry(Kind::Grinder, index);
+}
+
+/// Dateien des Slots vor der ersten Aufteilung kopieren.
+bool backupSlot(uint8_t slot) {
+  if (!LittleFS.exists("/sicherung")) LittleFS.mkdir("/sicherung");
+  for (const String& path : {partPath(slot, settings::kPartPump), partPath(slot, settings::kPartNoise),
+                             partPath(slot, settings::kPartGrinders), trainPath(slot)}) {
+    const String to = "/sicherung" + path;
+    std::vector<uint8_t> buf;
+    if (LittleFS.exists(to) || !LittleFS.exists(path)) continue;
+    if (!readFile(path, buf, 1024 * 1024) || !writeFile(to, buf)) return false;
+  }
+  return true;
+}
+
+/// Dateien eines Geräts löschen, das in keinem Slot mehr steckt.
+void dropUnused(uint32_t id) {
+  if (!id) return;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    const settings::GearLink l = settings::loadLink(i);
+    if (l.machineId == id || l.grinderId == id) return;
+  }
+  for (const String& p : {gearPath(id), gearTrainPath(id)}) {
+    if (LittleFS.exists(p)) LittleFS.remove(p);
+  }
+}
+}  // namespace
+
+GearLink loadLink(uint8_t slot) {
+  GearLink l;
+  if (slot >= cfg::kProfileSlots) return l;
+  if (readStruct(setupPath(slot), kSetupMagic, 2, l)) {
+    l.machine[GearLink::kNameLen - 1] = l.grinder[GearLink::kNameLen - 1] = '\0';
+    return l;
+  }
+  l = GearLink{};
+  readStruct(setupPath(slot), kSetupMagic, 1, l.setupId);  // bis hierher nur die Nummer des Setups
+  return l;
+}
+
+bool loadSlot(uint8_t slot, ProfileSlot& out) {
+  const bool stored = loadRaw(slot, out);
+  compose(loadLink(slot), out);
+  return stored;
+}
+
+bool saveSlot(uint8_t slot, const ProfileSlot& in, uint8_t parts) {
+  bool ok = saveRaw(slot, in, parts);
+  const GearLink l = loadLink(slot);
+  if (l.machineId && (parts & kPartPump)) {
+    MachinePart m;
+    readMachine(l.machineId, m);  // behält die Vibration
+    m.pump = in.pump;
+    m.settings = in.settings;
+    ok = writeMachine(l.machineId, m) && ok;
+  }
+  if (l.grinderLinked && in.grinders.count && (parts & kPartGrinders)) ok = writeGrinder(l.grinderId, in.grinders.entries[0]) && ok;
+  return ok;
+}
+
+bool loadTraining(uint8_t slot, classifier::TrainingSet& set) {
+  const bool ok = loadTrainFile(trainPath(slot), set);
+  compose(loadLink(slot), set);
+  return ok || !set.records.empty();
+}
+
+bool saveTraining(uint8_t slot, const classifier::TrainingSet& set) {
+  if (!fsOk || slot >= cfg::kProfileSlots) return false;
+  bool ok = saveTrainFile(trainPath(slot), set);
+  const GearLink l = loadLink(slot);
+  if (l.machineId) ok = saveGearTraining(l.machineId, set, Kind::Pump) && ok;
+  // Ohne Klangbilder (Import ohne Mühlen) bleiben die der Mühle; löschen kann sie nur forgetGrinder()
+  if (l.grinderLinked && countOf(set, Kind::Grinder, 0)) ok = saveGearTraining(l.grinderId, set, Kind::Grinder) && ok;
+  return ok;
+}
+
+bool deleteSlot(uint8_t slot) {
+  if (!fsOk || slot >= cfg::kProfileSlots) return false;
+  const GearLink l = loadLink(slot);
+  bool ok = true;
+  for (const String& p : {partPath(slot, kPartPump), partPath(slot, kPartNoise), partPath(slot, kPartGrinders),
+                          trainPath(slot), setupPath(slot)}) {
+    if (LittleFS.exists(p)) ok = LittleFS.remove(p) && ok;
+  }
+  dropUnused(l.machineId);
+  dropUnused(l.grinderId);
+  return ok;
+}
+
+bool linkSlot(uint8_t slot, const GearLink& to) {
+  if (!fsOk || slot >= cfg::kProfileSlots) return false;
+  const GearLink old = loadLink(slot);
+  GearLink l = to;
+  l.grinderLinked = old.grinderLinked;
+  if (old.machineId == l.machineId && old.grinderId == l.grinderId) return saveLink(slot, l);
+
+  ProfileSlot s;
+  TrainingSet set;
+  const bool stored = loadSlot(slot, s);  // zusammengesetzt, wie bisher benutzt
+  loadTraining(slot, set);
+  if (stored && !old.machineId && !old.grinderId && !backupSlot(slot)) return false;
+  bool ok = true;
+
+  if (l.machineId && old.machineId != l.machineId) {
+    MachinePart m;
+    const bool known = readMachine(l.machineId, m);
+    // Eigene Aufnahmen gehen auf die Maschine über, wenn sie nicht schon bessere hat. Aufnahmen einer anderen nie.
+    const bool take = !old.machineId && (!known || (!s.pump.isDefault() && s.pump.recordings > m.pump.recordings));
+    if (take) {
+      m.pump = s.pump;
+      m.settings = s.settings;
+      ok = saveGearTraining(l.machineId, set, Kind::Pump) && writeMachine(l.machineId, m);
+    } else if (!known) {
+      ProfileSlot fresh;
+      defaultSlot(slot, fresh);
+      m.pump = fresh.pump;
+      ok = writeMachine(l.machineId, m);
+    }
+  }
+  if (old.grinderId != l.grinderId) {
+    if (l.grinderId && old.grinderLinked) removeGrinder(s, set, 0);  // gehört zur bisherigen Mühle
+    l.grinderLinked = false;
+    NoiseProfile::Entry e;
+    const bool known = readGrinder(l.grinderId, e);
+    if (l.grinderId && !old.grinderId && s.grinders.count == 1) {
+      // Genau eine gelernte Mühle: Das ist sie. Bei mehreren entscheidet der Benutzer.
+      TrainingSet lib;
+      loadTrainFile(gearTrainPath(l.grinderId), lib);
+      if (!known || countOf(set, Kind::Grinder, 0) > countOf(lib, Kind::Grinder)) {
+        ok = saveGearTraining(l.grinderId, set, Kind::Grinder) && writeGrinder(l.grinderId, s.grinders.entries[0]) && ok;
+      }
+      l.grinderLinked = true;
+    } else if (known && (!s.grinders.count || old.grinderId)) {
+      l.grinderLinked = insertGrinder(s, set, e);
+    }
+    if (l.grinderLinked) nameFirstGrinder(s, l);
+  }
+  // Der Slot behält eine vollständige Fassung: Ohne Setup gilt sie wieder allein
+  if (ok && (stored || s.grinders.count)) ok = saveRaw(slot, s, kPartAll) && saveTrainFile(trainPath(slot), set);
+  if (!ok || !saveLink(slot, l)) return false;
+  if (old.machineId != l.machineId) dropUnused(old.machineId);
+  if (old.grinderId != l.grinderId) dropUnused(old.grinderId);
+  return true;
+}
+
+bool linkGrinder(uint8_t slot, uint8_t index) {
+  GearLink l = loadLink(slot);
+  if (!l.grinderId || l.grinderLinked) return false;
+  ProfileSlot s;
+  TrainingSet set, lib;
+  loadSlot(slot, s);
+  loadTraining(slot, set);
+  if (index >= s.grinders.count) return false;
+  const NoiseProfile::Entry e = s.grinders.entries[index];
+  TrainingSet own;
+  copyOf(set, own, Kind::Grinder, index);
+  removeGrinder(s, set, index);
+  insertGrinder(s, set, e);
+  copyOf(own, set, Kind::Grinder);
+  nameFirstGrinder(s, l);
+  NoiseProfile::Entry known;
+  loadTrainFile(gearTrainPath(l.grinderId), lib);
+  bool ok = true;
+  if (!readGrinder(l.grinderId, known) || own.records.size() > countOf(lib, Kind::Grinder)) {
+    ok = saveGearTraining(l.grinderId, set, Kind::Grinder) && writeGrinder(l.grinderId, e);
+  }
+  l.grinderLinked = true;
+  if (!ok || !saveRaw(slot, s, kPartGrinders) || !saveTrainFile(trainPath(slot), set) || !saveLink(slot, l)) return false;
+  // Andere Setups mit dieser Mühle, die noch keine gelernt haben, bekommen sie auch
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    GearLink o = loadLink(i);
+    if (i == slot || o.grinderId != l.grinderId || o.grinderLinked) continue;
+    ProfileSlot other;
+    loadRaw(i, other);
+    if (other.grinders.count) continue;
+    o.grinderLinked = true;
+    ok = saveLink(i, o) && ok;
+  }
+  return ok;
+}
+
+bool forgetMachine(uint32_t id) {
+  MachinePart m;
+  if (!readMachine(id, m)) return false;
+  ProfileSlot fresh;
+  defaultSlot(0, fresh);
+  m.pump = fresh.pump;
+  return writeMachine(id, m) && saveTrainFile(gearTrainPath(id), TrainingSet{});
+}
+
+bool forgetGrinder(uint32_t id) {
+  if (!id) return false;
+  bool ok = true;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    GearLink l = loadLink(i);
+    if (l.grinderId != id || !l.grinderLinked) continue;
+    ProfileSlot s;
+    TrainingSet set;
+    const bool stored = loadSlot(i, s);
+    loadTraining(i, set);
+    removeGrinder(s, set, 0);
+    l.grinderLinked = false;
+    if (stored) ok = saveRaw(i, s, kPartGrinders) && saveTrainFile(trainPath(i), set) && ok;
+    ok = saveLink(i, l) && ok;
+  }
+  for (const String& p : {gearPath(id), gearTrainPath(id)}) {
+    if (LittleFS.exists(p)) ok = LittleFS.remove(p) && ok;
+  }
+  return ok;
+}
+
+bool loadVibration(uint8_t slot, uint8_t& mode, float& thresholdDb) {
+  MachinePart m;
+  if (!readMachine(loadLink(slot).machineId, m) || !m.hasVib) return false;
+  mode = m.vibMode;
+  thresholdDb = m.vibDb;
+  return isfinite(m.vibDb);
+}
+
+bool saveVibration(uint8_t slot, uint8_t mode, float thresholdDb) {
+  const uint32_t id = loadLink(slot).machineId;
+  MachinePart m;
+  if (!readMachine(id, m)) return false;
+  m.hasVib = 1;
+  m.vibMode = mode;
+  m.vibDb = thresholdDb;
+  return writeMachine(id, m);
 }
 
 namespace {
@@ -425,28 +813,6 @@ bool decodePart(const String& in, uint8_t part, ProfileSlot& out) {
   }
   sanitize(out);
   return true;
-}
-
-uint32_t loadSetupId(uint8_t slot) {
-  std::vector<uint8_t> buf;
-  if (!fsOk || slot >= cfg::kProfileSlots || !readFile(setupPath(slot), buf, kMaxPartBytes)) return 0;
-  PartHeader h{};
-  uint32_t id = 0;
-  if (buf.size() != sizeof(h) + sizeof(id)) return 0;
-  memcpy(&h, buf.data(), sizeof(h));
-  if (h.magic != kSetupMagic || h.version != 1 || h.size != sizeof(id)) return 0;
-  memcpy(&id, buf.data() + sizeof(h), sizeof(id));
-  return id;
-}
-
-bool saveSetupId(uint8_t slot, uint32_t id) {
-  if (!fsOk || slot >= cfg::kProfileSlots) return false;
-  if (!id) return !LittleFS.exists(setupPath(slot)) || LittleFS.remove(setupPath(slot));
-  const PartHeader h{kSetupMagic, 1, sizeof(id)};
-  std::vector<uint8_t> buf(sizeof(h) + sizeof(id));
-  memcpy(buf.data(), &h, sizeof(h));
-  memcpy(buf.data() + sizeof(h), &id, sizeof(id));
-  return writeFile(setupPath(slot), buf);
 }
 
 uint8_t loadActiveSlot() {

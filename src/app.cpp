@@ -647,6 +647,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
   const TeachResult& r = teach_.result();
   String msg;
   uint8_t parts = 0;
+  bool firstGrinder = false;
 
   // Kennwerte für den Diagnosebericht merken.
   char info[220];
@@ -677,7 +678,8 @@ bool App::cmdSaveTeach(bool add, String* note) {
       g.entries[i] = r.noise;
       snprintf(g.names[i], GrinderProfile::kNameLen, TR("Mühle %u", "Grinder %u", "Moulin %u", "Molino %u", "Macinino %u"), (unsigned)(i + 1));
       learnFromTeachLocked(classifier::Kind::Grinder, i, false);
-      msg = String(g.names[i]) + TR(" gespeichert", " saved", " enregistré", " guardado", " salvato");
+      firstGrinder = i == 0;
+      msg = String(firstGrinder && summaries_[activeSlot_].gear.grinderId ? summaries_[activeSlot_].gear.grinder : g.names[i]) + TR(" gespeichert", " saved", " enregistré", " guardado", " salvato");
     }
     parts = settings::kPartGrinders;
   } else if (r.mode == TeachMode::Noise) {
@@ -732,6 +734,12 @@ bool App::cmdSaveTeach(bool add, String* note) {
   }
 
   if (!persistLocked(parts)) msg = TR("FEHLER: konnte nicht gespeichert werden!", "ERROR: could not be saved!", "ERREUR : impossible d’enregistrer !", "ERROR: ¡no se pudo guardar!", "ERRORE: impossibile salvare!");
+  if (summaries_[activeSlot_].setupId) {
+    // Die erste gelernte Mühle ist die des Setups; Aufnahmen gelten auch in anderen Setups mit diesen Geräten
+    if (firstGrinder && summaries_[activeSlot_].gear.grinderId) settings::linkGrinder(activeSlot_, 0);
+    loadSlotLocked(activeSlot_);
+    refreshSummariesLocked();
+  }
   // Ergebnis der neu trainierten KI anhängen
   if (classifier_.ready()) {
     char buf[64];
@@ -749,6 +757,13 @@ bool App::cmdDeleteGrinder(uint8_t index) {
   Lock lock(mutex_);
   GrinderProfile& g = grinders_;
   if (index >= g.count) return false;
+  const settings::GearLink& link = summaries_[activeSlot_].gear;
+  if (index == 0 && link.grinderLinked) {  // Mühle des Setups: gilt überall, wo sie steht
+    const bool ok = settings::forgetGrinder(link.grinderId);
+    reloadLocked();
+    detector_.reset();
+    return ok;
+  }
   memmove(&g.entries[index], &g.entries[index + 1], sizeof(g.entries[0]) * (g.count - index - 1));
   memmove(g.names[index], g.names[index + 1], sizeof(g.names[0]) * (g.count - index - 1));
   --g.count;
@@ -905,7 +920,8 @@ void App::refreshSummariesLocked() {
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
     const bool stored = settings::loadSlot(i, slotBuf());
     summarize(slotBuf(), stored, summaries_[i]);
-    summaries_[i].setupId = settings::loadSetupId(i);
+    summaries_[i].gear = settings::loadLink(i);
+    summaries_[i].setupId = summaries_[i].gear.setupId;
   }
 }
 
@@ -922,6 +938,7 @@ void App::cmdSelectSlot(uint8_t slot) {
   teach_.cancel();
   timer_.reset();
   loadSlotLocked(slot);
+  applyVibrationLocked();
   settings::saveActiveSlot(activeSlot_);
 }
 
@@ -942,36 +959,85 @@ bool App::cmdRenameSlot(uint8_t slot, const String& name) {
   return ok;
 }
 
-bool App::cmdSetSlotSetup(uint8_t slot, uint32_t setupId, const String& name) {
+void App::reloadLocked() {
+  teach_.cancel();
+  loadSlotLocked(activeSlot_);
+  applyVibrationLocked();
+  refreshSummariesLocked();
+}
+
+void App::applyVibrationLocked() {
+  const vibration::Config now = vibration::config();
+  uint8_t mode;
+  vibration::Config c;
+  if (!settings::loadVibration(activeSlot_, mode, c.thresholdDb)) {
+    settings::saveVibration(activeSlot_, static_cast<uint8_t>(now.mode), now.thresholdDb);  // Maschine übernimmt, was bisher galt
+    return;
+  }
+  c.mode = static_cast<vibration::Mode>(mode);
+  if (c.mode != now.mode || fabsf(c.thresholdDb - now.thresholdDb) > 0.01f) vibration::setConfig(c);
+}
+
+void App::cmdSetVibration(const vibration::Config& c) {
+  Lock lock(mutex_);
+  vibration::setConfig(c);
+  const vibration::Config now = vibration::config();  // begrenzt
+  settings::saveVibration(activeSlot_, static_cast<uint8_t>(now.mode), now.thresholdDb);
+}
+
+bool App::cmdLinkSlot(uint8_t slot, const settings::GearLink& link, const String& name) {
   if (slot >= cfg::kProfileSlots) return false;
   {
     Lock lock(mutex_);
-    if (summaries_[slot].setupId != setupId) {
-      if (!settings::saveSetupId(slot, setupId)) return false;
-      summaries_[slot].setupId = setupId;
+    const settings::GearLink& g = summaries_[slot].gear;
+    if (g.setupId != link.setupId || g.machineId != link.machineId || g.grinderId != link.grinderId ||
+        strcmp(g.machine, link.machine) || strcmp(g.grinder, link.grinder)) {
+      if (settingsDirty_) persistLocked(settings::kPartPump);
+      if (!settings::linkSlot(slot, link)) {
+        Serial.printf("[profil] FEHLER: Slot %u nicht zugeordnet\n", slot + 1);
+        return false;
+      }
+      reloadLocked();
     }
   }
   return name.isEmpty() || cmdRenameSlot(slot, name);
+}
+
+bool App::cmdLinkGrinder(uint8_t index) {
+  Lock lock(mutex_);
+  if (settingsDirty_) persistLocked(settings::kPartPump);
+  const bool ok = settings::linkGrinder(activeSlot_, index);
+  reloadLocked();
+  return ok;
+}
+
+bool App::cmdForgetGear(uint32_t id, bool grinder) {
+  Lock lock(mutex_);
+  if (settingsDirty_) persistLocked(settings::kPartPump);
+  const bool ok = grinder ? settings::forgetGrinder(id) : settings::forgetMachine(id);
+  reloadLocked();
+  detector_.reset();
+  return ok;
 }
 
 bool App::cmdDeleteSlot(uint8_t slot) {
   if (slot >= cfg::kProfileSlots) return false;
   Lock lock(mutex_);
   // Der aktive bleibt bei seinem Setup, nur die Aufnahmen sind weg
-  const uint32_t setupId = slot == activeSlot_ ? summaries_[slot].setupId : 0;
+  const settings::GearLink keep = slot == activeSlot_ ? summaries_[slot].gear : settings::GearLink{};
   char name[ProfileSlot::kNameLen];
   memcpy(name, summaries_[slot].name, sizeof(name));
-  const bool ok = settings::deleteSlot(slot);
-  settings::defaultSlot(slot, slotBuf());
-  summarize(slotBuf(), false, summaries_[slot]);
-  summaries_[slot].setupId = setupId;
+  bool ok = settings::deleteSlot(slot);
   if (slot == activeSlot_) {
-    teach_.cancel();
-    loadSlotLocked(slot);
-    if (setupId) {
+    settingsDirty_ = false;
+    if (keep.setupId) ok = settings::linkSlot(slot, keep) && ok;
+    reloadLocked();
+    if (keep.setupId) {
       memcpy(slotName_, name, sizeof(slotName_));
-      return settings::saveSetupId(slot, setupId) && persistLocked(settings::kPartPump) && ok;
+      ok = persistLocked(settings::kPartPump) && ok;
     }
+  } else {
+    refreshSummariesLocked();
   }
   return ok;
 }

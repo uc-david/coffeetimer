@@ -131,11 +131,15 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
    Am Tab5 geht das auch direkt: *Menü → Brühen → SCHLÜSSEL*.
 3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Siebe anlegen und daraus ein **Setup** zusammenstellen.
-4. Unter *Setups* (Tab5 oder Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**: Die Aufnahmen, die
-   Empfindlichkeit und die gelernten Geräusche gehören fest zum Setup und wechseln mit ihm, auch ohne WLAN. Aufnahmen
-   ohne Setup bekommt das erste gewählte. Ein Gerät merkt sich bis zu fünf Setups. Für weitere zuerst eins löschen: Das
-   entfernt nur die Aufnahmen am Gerät, auf brewdb bleibt alles. Bekommt das Gerät auf brewdb ein anderes Setup, wechselt
-   es von selbst dorthin.
+4. Unter *Setups* (Tab5 oder Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
+   hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
+   Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
+   wechselt mit dem Setup, auch ohne WLAN. Aufnahmen ohne Setup bekommt das erste gewählte. Sind dabei mehrere Mühlen
+   eingelernt, unter *Gelernt* (Webseite: *Erkennung*) mit *ZUORDNEN* die richtige wählen, die übrigen bleiben.
+   Bisherige Aufnahmen teilt das Gerät beim ersten Kontakt mit brewdb selbst auf, die alten Dateien bleiben im Ordner
+   `/sicherung` seines Speichers. Ein Gerät merkt sich bis zu fünf Setups. Für weitere zuerst eins löschen: Das entfernt
+   nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Bekommt das Gerät auf brewdb ein
+   anderes Setup, wechselt es von selbst dorthin.
 5. Unter *Brühen* einstellen, was du gerade zubereitest:
    1. **Sieb**, wenn zum Setup mehrere gehören.
    2. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.

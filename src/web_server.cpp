@@ -100,6 +100,14 @@ void handleStatus() {
   prof["slot"] = s.activeSlot;
   prof["name"] = s.profileName;
   prof["setup"] = s.setupId;
+  {
+    static SlotSummary slots[cfg::kProfileSlots];
+    uint8_t active;
+    app().slots(slots, active);
+    const settings::GearLink& g = slots[active].gear;
+    if (g.grinderId) prof["setupGrinder"] = g.grinder;
+    prof["grinderLinked"] = g.grinderLinked;
+  }
   prof["isDefault"] = s.profileDefault;
   prof["saveOk"] = s.lastSaveOk;
   prof["valid"] = s.profileValid;
@@ -344,7 +352,7 @@ void handleStatus() {
     static SlotSummary slots[cfg::kProfileSlots];
     uint8_t active;
     app().slots(slots, active);
-    for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + ",";
+    for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + "/" + sl.gear.machineId + "/" + sl.gear.grinderId + (sl.gear.grinderLinked ? "+" : "-") + sl.recordings + ",";
     su["setupsKey"] = key;
     const brewdb::Import im = brewdb::importStatus();
     bd["import"]["running"] = im.running;
@@ -504,11 +512,23 @@ void handleProfiles() {
     o["id"] = g.id;
     o["name"] = g.name;
     o["sub"] = g.sub;
+    o["machineId"] = g.machineId;
+    o["grinderId"] = g.grinderId;
   }
   JsonArray arr = doc["slots"].to<JsonArray>();
   for (const SlotSummary& s : list) {
     JsonObject o = arr.add<JsonObject>();
-    o["setup"] = bc.enabled && bc.key[0] ? s.setupId : 0;
+    const bool linked = bc.enabled && bc.key[0];
+    o["setup"] = linked ? s.setupId : 0;
+    if (linked && s.gear.machineId) {
+      o["machineId"] = s.gear.machineId;
+      o["machine"] = s.gear.machine;
+    }
+    if (linked && s.gear.grinderId) {
+      o["grinderId"] = s.gear.grinderId;
+      o["grinder"] = s.gear.grinder;
+      o["grinderLinked"] = s.gear.grinderLinked;
+    }
     o["name"] = s.name;
     o["stored"] = s.stored;
     o["isDefault"] = s.isDefault;
@@ -663,6 +683,20 @@ void begin() {
     const int slot = slotFromBody(in);
     const bool ok = slot >= 0 && app().cmdDeleteSlot(slot);
     sendOk(ok, ok ? TR("Aufnahmen gelöscht", "Recordings deleted", "Enregistrements supprimés", "Grabaciones borradas", "Registrazioni eliminate") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
+  });
+  // Aufnahmen einer Maschine oder Mühle in allen Setups löschen: {"id": n, "grinder": bool}
+  server.on("/api/gear/forget", HTTP_POST, [] {
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const bool ok = app().cmdForgetGear(in["id"] | 0u, in["grinder"] | false);
+    sendOk(ok, ok ? TR("Aufnahmen gelöscht", "Recordings deleted", "Enregistrements supprimés", "Grabaciones borradas", "Registrazioni eliminate") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
+  });
+  // Gelernte Mühle dem aktiven Setup zuordnen: {"index": n}
+  server.on("/api/grinders/link", HTTP_POST, [] {
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const bool ok = app().cmdLinkGrinder(in["index"] | 255);
+    sendOk(ok, ok ? TR("Mühle zugeordnet", "Grinder assigned", "Moulin associé", "Molino asignado", "Macinino assegnato") : TR("Speichern fehlgeschlagen", "Saving failed", "Échec de l’enregistrement", "Error al guardar", "Salvataggio non riuscito"));
   });
   server.on("/api/profiles/import", HTTP_POST, [] {
     // Body {"slot": n, "parts": ["pump","grinders","noise"], "pump": "...", "grinders": "...",
@@ -936,7 +970,7 @@ void begin() {
     vibration::Config c = vibration::config();
     c.mode = static_cast<vibration::Mode>(in["mode"] | static_cast<int>(c.mode));
     c.thresholdDb = in["thresholdDb"] | c.thresholdDb;
-    vibration::setConfig(c);
+    app().cmdSetVibration(c);
     sendOk(true, (String("Erkennung: ") + vibration::modeName(vibration::config().mode)).c_str());
   });
   server.on("/api/mic", HTTP_POST, [] {

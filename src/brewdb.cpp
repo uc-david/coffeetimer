@@ -196,9 +196,12 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     brewdb::Gear x;
     x.id = o["id"] | 0u;
     x.name = o["name"] | "";
-    x.sub = o["machine"] | "";
-    const String grinder = o["grinder"] | "";
-    if (grinder.length()) x.sub += (x.sub.length() ? "  ·  " : "") + grinder;
+    x.machine = o["machine"] | "";
+    x.grinder = o["grinder"] | "";
+    x.machineId = o["machine_id"] | 0u;
+    x.grinderId = o["grinder_id"] | 0u;
+    x.sub = x.machine;
+    if (x.grinder.length()) x.sub += (x.sub.length() ? "  ·  " : "") + x.grinder;
     return x;
   };
   const brewdb::Gear rig = gear(a["setup"]), basket = gear(a["basket"]);
@@ -612,14 +615,29 @@ void syncSlots(const StatusSnapshot& snap) {
     id = adoptId;
     name = adoptName;
     adoptSlot = 0;
-    if (to) namesWanted = false;  // nach dem Wechsel kommen neue Angaben von brewdb
+    if (to) {
+      namesWanted = false;  // nach dem Wechsel kommen neue Angaben von brewdb
+      bd = setup_;
+    }
     else if (setup_.known && !jobWaiting && !jobBusy && namesWanted.exchange(false)) {
       compare = true;
       bd = setup_;
     }
   }
+  const auto linkOf = [&](uint32_t setupId) {
+    settings::GearLink l;
+    l.setupId = setupId;
+    for (const brewdb::Gear& g : bd.setups) {
+      if (g.id != setupId) continue;
+      l.machineId = g.machineId;
+      l.grinderId = g.grinderId;
+      slotpick::copyName(l.machine, sizeof(l.machine), g.machine.c_str());
+      slotpick::copyName(l.grinder, sizeof(l.grinder), g.grinder.c_str());
+    }
+    return l;
+  };
   if (to) {
-    if (!app().cmdSetSlotSetup(to - 1, id, slotLabel(name))) Serial.println("[brewdb] Setup nicht gespeichert");
+    if (!app().cmdLinkSlot(to - 1, linkOf(id), slotLabel(name))) Serial.println("[brewdb] Setup nicht gespeichert");
     if (to - 1 != active) app().cmdSelectSlot(to - 1);
     return;
   }
@@ -640,7 +658,7 @@ void syncSlots(const StatusSnapshot& snap) {
     case slotpick::Todo::Take:
     case slotpick::Todo::Drop:
       // Schlägt das Speichern fehl, erst mit den nächsten Angaben von brewdb wieder versuchen
-      if (app().cmdSetSlotSetup(step.slot, step.id, slotLabel(nameOf(step.id)))) namesWanted = true;
+      if (app().cmdLinkSlot(step.slot, linkOf(step.id), slotLabel(nameOf(step.id)))) namesWanted = true;
       return;
     case slotpick::Todo::Follow: brewdb::chooseSetup(step.id); return;
     case slotpick::Todo::Repair: {
@@ -651,9 +669,10 @@ void syncSlots(const StatusSnapshot& snap) {
     }
     default: break;
   }
-  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {  // auf brewdb umbenannt?
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {  // auf brewdb umbenannt oder andere Maschine, andere Mühle?
     const String n = slots[i].setupId ? slotLabel(nameOf(slots[i].setupId)) : String();
-    if (n.length() && n != list[i].name) app().cmdRenameSlot(i, n);
+    if (n.isEmpty()) continue;
+    app().cmdLinkSlot(i, linkOf(slots[i].setupId), n != list[i].name ? n : String());
   }
 }
 

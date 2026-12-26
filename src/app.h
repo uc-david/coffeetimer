@@ -28,6 +28,7 @@
 #include "settings.h"
 #include "shot_timer.h"
 #include "teach_mode.h"
+#include "vibration.h"
 
 /**
  * Protokoll einer erkannten Pumpenphase (Diagnose): Mittel- und Minimalwerte
@@ -46,6 +47,7 @@ struct DetectionEvent {
 struct SlotSummary {
   char name[ProfileSlot::kNameLen] = {};
   uint32_t setupId = 0;       ///< Setup auf brewdb, zu dem die Aufnahmen gehören (0 = keins)
+  settings::GearLink gear;    ///< dessen Maschine und Mühle (Nummer 0 = unbekannt)
   bool stored = false;        ///< Datei vorhanden (sonst Standardprofil)
   bool isDefault = true;      ///< Standardprofil ohne Teach
   uint8_t recordings = 0;
@@ -187,8 +189,14 @@ class App {
   /// Wechselt den aktiven Slot (lädt Profil, Störgeräusche, Schwellen).
   void cmdSelectSlot(uint8_t slot);
   bool cmdRenameSlot(uint8_t slot, const String& name);
-  /// Ordnet die Aufnahmen eines Slots einem Setup auf brewdb zu (0 = löst sie) und nennt ihn so.
-  bool cmdSetSlotSetup(uint8_t slot, uint32_t setupId, const String& name);
+  /// Ordnet einen Slot einem Setup auf brewdb samt Maschine und Mühle zu (alles 0 = löst sie) und nennt ihn so.
+  bool cmdLinkSlot(uint8_t slot, const settings::GearLink& link, const String& name);
+  /// Diese gelernte Mühle (Index) ist die des aktiven Setups.
+  bool cmdLinkGrinder(uint8_t index);
+  /// Aufnahmen einer Maschine bzw. Mühle in allen Setups löschen.
+  bool cmdForgetGear(uint32_t id, bool grinder);
+  /// Erkennung über Mikrofon/Vibration und Schwelle; gilt für die Maschine des aktiven Setups.
+  void cmdSetVibration(const vibration::Config& c);
   /// Löscht einen Slot (danach Standardprofil). Der aktive bleibt bei seinem Setup.
   bool cmdDeleteSlot(uint8_t slot);
   /// Export als Text (Base64) bzw. Import aus Text in einen Slot.
@@ -251,6 +259,9 @@ class App {
   /// Speichert Teile des aktiven Slots (settings::Part, je eine Datei).
   bool persistLocked(uint8_t parts);
   void refreshSummariesLocked();
+  /// Slot-Dateien haben sich geändert: aktiven Slot und Kurzinfos neu laden.
+  void reloadLocked();
+  void applyVibrationLocked();
   void summarize(const ProfileSlot& s, bool stored, SlotSummary& out);
   ProfileSlot& slotLocked(uint8_t slot);  ///< aktueller Stand eines Slots in slotBuf (unter Mutex)
 

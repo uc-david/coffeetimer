@@ -6,7 +6,8 @@
  *
  * - Profile liegen als Dateien im LittleFS-Dateisystem (Partition "spiffs",
  *   3,4 MB): je Slot und Teil eine Datei (Pumpe, Störgeräusche, Mühlen,
- *   KI-Trainingsdaten).
+ *   KI-Trainingsdaten). Mit Setup von brewdb zusätzlich je Maschine und Mühle
+ *   (siehe settings::GearLink).
  * - Kleine Werte (aktiver Slot, Mikrofon-Verstärkung, WLAN) liegen im NVS
  *   (Arduino-Klasse Preferences).
  * Beides überlebt Neustarts und Firmware-Updates (auch OTA).
@@ -140,10 +141,33 @@ bool deleteSlot(uint8_t slot);
 /// Ist der Slot belegt (gespeicherte Datei vorhanden)?
 bool slotExists(uint8_t slot);
 
-/// Setup auf brewdb, zu dem die Aufnahmen gehören (eigene Datei /slotN_setup.bin, 0 = keins).
-/// deleteSlot() entfernt sie mit.
-uint32_t loadSetupId(uint8_t slot);
-bool saveSetupId(uint8_t slot, uint32_t id);
+/**
+ * Zu welchem Setup auf brewdb gehört ein Slot (Datei /slotN_setup.bin, 0 = keins)?
+ *
+ * Mit Maschine und Mühle liegen deren Aufnahmen je Gerät in /gear_<id>.bin und
+ * /gear_<id>_train.bin und gelten in allen Setups mit diesem Gerät: Pumpe, Einstellungen und
+ * Vibration bei der Maschine, das Mahlgeräusch bei der Mühle. Störgeräusche und Ruhe bleiben im
+ * Slot. loadSlot()/loadTraining() setzen alles zusammen, saveSlot()/saveTraining() verteilen es.
+ */
+struct GearLink {
+  static constexpr size_t kNameLen = 24;
+  uint32_t setupId = 0, machineId = 0, grinderId = 0;
+  bool grinderLinked = false;  ///< die erste Mühle des Slots ist die des Setups (weitere gehören nur zum Slot)
+  char machine[kNameLen] = {}, grinder[kNameLen] = {};
+};
+GearLink loadLink(uint8_t slot);
+/// Slot einem Setup samt Maschine und Mühle zuordnen (grinderLinked wird ignoriert). Vorhandene Aufnahmen
+/// gehen dabei auf die Geräte über; vorher werden die Dateien des Slots nach /sicherung kopiert.
+bool linkSlot(uint8_t slot, const GearLink& to);
+/// Welche gelernte Mühle des Slots ist die des Setups? Sie rückt an die erste Stelle.
+bool linkGrinder(uint8_t slot, uint8_t index);
+/// Aufnahmen einer Maschine bzw. Mühle in allen Setups löschen.
+bool forgetMachine(uint32_t id);
+bool forgetGrinder(uint32_t id);
+
+/// "Erkennung über" und Vibrations-Schwelle der Maschine. false = noch nichts gespeichert.
+bool loadVibration(uint8_t slot, uint8_t& mode, float& thresholdDb);
+bool saveVibration(uint8_t slot, uint8_t mode, float thresholdDb);
 
 /// Trainingsdaten des Klassifikators (eigene Datei /slotN_train.bin).
 /// load: false = keine/ungültige Datei (set ist dann leer).

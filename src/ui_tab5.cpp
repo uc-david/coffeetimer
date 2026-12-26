@@ -174,7 +174,7 @@ enum class Act : uint8_t {
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
   Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme, PortafilterTare,
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
-  SlotSelect, SlotRename, SlotText, SlotDelete, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
+  SlotSelect, SlotRename, SlotText, SlotDelete, GearForget, GrinderLink, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
   SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete,
   BdKey, BdToggle, BdSetup, BdBaskets, BdCopyCurrent, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
@@ -1668,22 +1668,59 @@ void learnedHint(char* hint, size_t size, const SlotSummary& sl) {
 }
 
 /// Zeile für einen Platz. Mit Setup kommt der Name von brewdb, sonst ist er frei wählbar.
+/// Beim Setup stehen Maschine und Mühle darunter in eigenen Zeilen (drawGearRow).
 void drawSlotRow(int& y, uint8_t i, bool active, const char* name, bool named, bool twice = false) {
   const SlotSummary& sl = slotList[i];
+  const bool parts = !named && (sl.gear.machineId || sl.gear.grinderId);
   char label[96], hint[160] = "";
   snprintf(label, sizeof(label), "%s%s", name, active ? TR("  – aktiv", "  – active", "  – actif", "  – activo", "  – attivo") : "");
   if (twice) appendf(hint, sizeof(hint), "%s", TR("doppelt, bitte eins löschen  ·  ", "duplicate, please delete one  ·  ", "en double, supprime-en un  ·  ", "duplicado, borra uno  ·  ", "doppio, eliminane uno  ·  "));
-  learnedHint(hint, sizeof(hint), sl);
+  if (!parts) learnedHint(hint, sizeof(hint), sl);
+  else if (sl.noiseCount) appendf(hint, sizeof(hint), TR("%u Störgeräusch(e) gelernt", "%u noise(s) learned", "%u bruit(s) appris", "%u ruido(s) aprendido(s)", "%u rumore/i appreso/i"), sl.noiseCount);
   RowBtn b[4];
   int n = 0;
   const bool empty = sl.isDefault && !sl.grinderCount && !sl.noiseCount;
-  if (active) b[n++] = {TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), Act::Teach, 0, sl.isDefault ? Style::Accent : Style::Plain};
-  else b[n++] = {TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::SlotSelect, i, Style::Accent};
+  if (!active) b[n++] = {TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::SlotSelect, i, Style::Accent};
+  else if (!parts) b[n++] = {TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), Act::Teach, 0, sl.isDefault ? Style::Accent : Style::Plain};
   if (named) b[n++] = {TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::SlotRename, i, Style::Plain};
   b[n++] = {TR("TEXT", "TEXT", "TEXTE", "TEXTO", "TESTO"), Act::SlotText, i, Style::Plain};
-  if (sl.stored && !(active && empty && sl.setupId)) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::SlotDelete, i, Style::Danger};
+  // Beim aktiven Setup löscht man Maschine und Mühle einzeln
+  if (sl.stored && !(active && (parts || (empty && sl.setupId)))) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::SlotDelete, i, Style::Danger};
   drawButtonRow(y, label, hint, "", b, n, C.accent);
   y += rowH;
+}
+
+/// Maschine oder Mühle eines Setups mit ihren Aufnahmen. Sie gelten in jedem Setup mit diesem Gerät.
+void drawGearRow(int& y, uint8_t i, bool active, bool grinder) {
+  const SlotSummary& sl = slotList[i];
+  const uint32_t id = grinder ? sl.gear.grinderId : sl.gear.machineId;
+  if (!id) return;
+  const bool learned = grinder ? sl.gear.grinderLinked : !sl.isDefault;
+  char hint[160];
+  snprintf(hint, sizeof(hint), "%s  ·  ", grinder ? TR("Mühle", "grinder", "moulin", "molino", "macinino") : TR("Maschine", "machine", "machine", "máquina", "macchina"));
+  if (!learned) appendf(hint, sizeof(hint), "%s", grinder && sl.grinderCount ? TR("welche gelernte Mühle ist das? ZUORDNEN", "which learned grinder is it? ASSIGN", "quel moulin appris est-ce ? ASSOCIER", "¿qué molino aprendido es? ASIGNAR", "quale macinino appreso è? ASSEGNA")
+                                                                     : TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso"));
+  else if (grinder) appendf(hint, sizeof(hint), "%s", TR("eingelernt", "learned", "appris", "aprendido", "appreso"));
+  else appendf(hint, sizeof(hint), TR("%u Aufnahme(n), Qualität %.0f", "%u recording(s), quality %.0f", "%u enregistrement(s), qualité %.0f", "%u grabación(es), calidad %.0f", "%u registrazione/i, qualità %.0f"), sl.recordings, sl.quality);
+  for (uint8_t k = 0; k < cfg::kProfileSlots; ++k) {
+    const settings::GearLink& o = slotList[k].gear;
+    if (k != i && o.setupId != sl.setupId && (grinder ? o.grinderId : o.machineId) == id) appendf(hint, sizeof(hint), "  ·  %s %s", TR("auch in", "also in", "aussi dans", "también en", "anche in"), slotList[k].name);
+  }
+  RowBtn b[3];
+  int n = 0;
+  if (active && grinder && !learned && sl.grinderCount) b[n++] = {TR("ZUORDNEN", "ASSIGN", "ASSOCIER", "ASIGNAR", "ASSEGNA"), Act::Tab, static_cast<int>(Tab::Learned), Style::Accent};
+  if (active) b[n++] = {TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), grinder ? Act::LearnGrinder : Act::LearnPump, 0, learned || n ? Style::Plain : Style::Accent};
+  if (learned) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GearForget, i * 2 + grinder, Style::Danger};
+  drawButtonRow(y, grinder ? sl.gear.grinder : sl.gear.machine, hint, "", b, n, C.accent);
+  y += rowH;
+}
+
+/// Ganzes Setup auf einem Platz: Kopfzeile, Maschine, Mühle.
+void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice) {
+  drawSlotRow(y, i, active, name, false, twice);
+  drawGearRow(y, i, active, false);
+  drawGearRow(y, i, active, true);
+  y += 24;
 }
 
 /// Reiter "Setups": jede Maschine bzw. jeder Ort mit dem, was die Erkennung dafür gelernt hat.
@@ -1713,19 +1750,28 @@ void drawSetups(int& y) {
         shown[i] = true;
         String name = g.name;
         if (count > 1) name += " (" + String(++nr) + ")";  // dasselbe Setup auf mehreren Plätzen
-        drawSlotRow(y, i, i == active, name.c_str(), false, count > 1);
+        drawSetupRows(y, i, i == active, name.c_str(), count > 1);
       }
       if (!count) {
         const RowBtn b[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdSetup, static_cast<int>(setupIds.size()) - 1, Style::Accent}};
-        const String hint = String(TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso")) + (g.sub.length() ? "  ·  " + g.sub : String());
+        // Maschine oder Mühle können aus einem anderen Setup schon bekannt sein
+        bool machine = false, grinder = false;
+        for (const SlotSummary& sl : slotList) {
+          machine |= g.machineId && sl.gear.machineId == g.machineId && !sl.isDefault;
+          grinder |= g.grinderId && sl.gear.grinderId == g.grinderId && sl.gear.grinderLinked;
+        }
+        const String hint = String(machine && grinder ? TR("Maschine und Mühle schon eingelernt", "machine and grinder already learned", "machine et moulin déjà appris", "máquina y molino ya aprendidos", "macchina e macinino già appresi")
+                                   : machine ? TR("Maschine schon eingelernt", "machine already learned", "machine déjà apprise", "máquina ya aprendida", "macchina già appresa")
+                                   : grinder ? TR("Mühle schon eingelernt", "grinder already learned", "moulin déjà appris", "molino ya aprendido", "macinino già appreso")
+                                             : TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso")) + (g.sub.length() ? "  ·  " + g.sub : String());
         drawButtonRow(y, g.name.c_str(), hint.c_str(), "", b, 1, C.accent);
-        y += rowH;
+        y += rowH + 24;
       }
     }
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
       if (shown[i] || !slotList[i].setupId) continue;
       shown[i] = true;
-      drawSlotRow(y, i, i == active, slotList[i].name, false);
+      drawSetupRows(y, i, i == active, slotList[i].name, false);
     }
     bool rest = false;
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && (i == active || slotList[i].stored);
@@ -1749,7 +1795,23 @@ void drawSetups(int& y) {
 
 /// Reiter "Gelernt": Mühlen und Störgeräusche einzeln, KI, Profil zurücksetzen.
 void drawLearned(int& y) {
+  uint8_t active = 0;
+  app().slots(slotList, active);
+  const settings::GearLink& gear = slotList[active].gear;
+  const String assign = String(TR("Ist das die ", "Is this the ", "Est-ce le ", "¿Es el ", "È il ")) + gear.grinder + "?";
   for (uint8_t i = 0; i < snap.grinderCount; ++i, y += rowH) {
+    if (i == 0 && gear.grinderLinked) {  // heißt wie auf brewdb und gilt in jedem Setup mit dieser Mühle
+      const RowBtn b[] = {{TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GrinderDelete, i, Style::Danger}};
+      drawButtonRow(y, gear.grinder, TR("Mühle dieses Setups – löst die Mühlen-Tara aus", "grinder of this setup – triggers the grinder tare", "moulin de ce setup – déclenche la tare du moulin", "molino de este setup – activa la tara del molino", "macinino di questo setup – attiva la tara macinino"), "", b, 1, C.accent);
+      continue;
+    }
+    if (gear.grinderId && !gear.grinderLinked) {
+      const RowBtn b[] = {{TR("ZUORDNEN", "ASSIGN", "ASSOCIER", "ASIGNAR", "ASSEGNA"), Act::GrinderLink, i, Style::Accent},
+                          {TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::GrinderRename, i, Style::Plain},
+                          {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GrinderDelete, i, Style::Danger}};
+      drawButtonRow(y, snap.grinderNames[i], assign.c_str(), "", b, 3, C.accent);
+      continue;
+    }
     const RowBtn b[] = {{TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::GrinderRename, i, Style::Plain},
                         {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::GrinderDelete, i, Style::Danger}};
     drawButtonRow(y, snap.grinderNames[i], TR("Mühle – löst die Mühlen-Tara aus", "grinder – triggers the grinder tare", "moulin – déclenche la tare du moulin", "molino – activa la tara del molino", "macinino – attiva la tara macinino"), "", b, 2, C.accent);
@@ -3072,6 +3134,18 @@ void handleAct(const Zone& z) {
       if (confirmTap(z.act, z.arg)) {
         toast(app().cmdDeleteSlot(z.arg) ? TR("Aufnahmen gelöscht", "Recordings deleted", "Enregistrements supprimés", "Grabaciones borradas", "Registrazioni eliminate") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
       }
+      break;
+
+    case Act::GearForget: {
+      const settings::GearLink& g = slotList[(z.arg / 2) % cfg::kProfileSlots].gear;
+      const bool grinder = z.arg % 2;
+      if (confirmTap(z.act, z.arg)) {
+        toast(app().cmdForgetGear(grinder ? g.grinderId : g.machineId, grinder) ? TR("Aufnahmen gelöscht", "Recordings deleted", "Enregistrements supprimés", "Grabaciones borradas", "Registrazioni eliminate") : TR("Löschen fehlgeschlagen", "Deleting failed", "Échec de la suppression", "Error al borrar", "Eliminazione non riuscita"));
+      }
+      break;
+    }
+    case Act::GrinderLink:
+      toast(app().cmdLinkGrinder(z.arg) ? TR("Mühle zugeordnet", "Grinder assigned", "Moulin associé", "Molino asignado", "Macinino assegnato") : TR("Speichern fehlgeschlagen", "Saving failed", "Échec de l’enregistrement", "Error al guardar", "Salvataggio non riuscito"));
       break;
 
     // --- brewdb ---
