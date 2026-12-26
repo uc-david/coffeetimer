@@ -549,6 +549,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "auch in {0}":["also in {0}","aussi dans {0}","también en {0}","anche in {0}"],
 "unter Erkennung eine gelernte Mühle zuordnen":["assign a learned grinder under Detection","associer un moulin appris sous Détection","asigna un molino aprendido en Detección","assegna un macinino appreso in Rilevamento"],
 "Aufnahmen dieses Geräts in allen Setups löschen?":["Delete the recordings of this device in all setups?","Supprimer les enregistrements de cet appareil dans tous les setups ?","¿Borrar las grabaciones de este aparato en todos los setups?","Eliminare le registrazioni di questo apparecchio in tutti i setup?"],
+"eingestellt":["selected","sélectionné","seleccionado","selezionato"],
 "Zurück":["Back","Retour","Volver","Indietro"],
 "Sieb":["Basket","Panier","Filtro","Filtro"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
@@ -1376,15 +1377,19 @@ async function loadProfiles() {
         (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) + sieveRow(p.setups.find(g => g.id === s.setup)) : '') + '</table>';
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
-    const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
-    for (const g of p.setups) {
-      const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id);
-      mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
+    const shown = new Set(), out = [];
+    // Der aktive Eintrag steht immer oben, sonst bleibt die Reihenfolge
+    const first = (list, hit) => [...list.filter(hit), ...list.filter(x => !hit(x))], on = p.slots[p.active], all = p.slots.map((s, i) => i);
+    const linked = p.setups.length || p.slots.some(s => s.setup);  // ohne Verbindung: Setups, zu denen es Aufnahmen gibt
+    const plain = i => { shown.add(i); out.push(row(p.slots[i], i, linked ? p.slots[i].name : `${i + 1}. ${p.slots[i].name}`, !p.slots[i].setup)); };
+    if (!p.setups.some(g => g.id === on.setup)) plain(p.active);
+    for (const g of first(p.setups, g => g.id === on.setup)) {
+      const mine = all.filter(i => p.slots[i].setup === g.id);
+      first(mine, i => i === p.active).forEach(i => { const k = mine.indexOf(i); shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
       if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
         `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} });leaveSetups()">${t('Wählen')}</button></td></tr></table>`);
     }
-    const linked = p.setups.length || p.slots.some(s => s.setup);  // ohne Verbindung: Setups, zu denen es Aufnahmen gibt
-    p.slots.forEach((s, i) => { if (!shown.has(i) && (!linked || used(s, i))) out.push(row(s, i, linked ? s.name : `${i + 1}. ${s.name}`, !s.setup)); });
+    all.forEach(i => { if (!shown.has(i) && (!linked || p.slots[i].stored)) plain(i); });
     $('slotHint').classList.toggle('hidden', !!linked);
     $('slotTable').innerHTML = out.join('');
     $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${s.setup ? '' : i + 1 + '. '}${esc(s.name)}</option>`).join('');
@@ -1611,10 +1616,11 @@ async function loadBrewdbList() {
     if (l.kind !== bdPickKind) return;
     const empty = l.loading ? 'lädt …' : bdPickKind === 'recipe' ? 'Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.'
       : $('bdSearch').value.trim() ? 'Nichts gefunden' : 'Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.';
-    const here = o => o.coffeeId && o.coffeeId === bdNow.coffeeId ? 0 : 1;  // Brühprofile des eingestellten Kaffees zuerst
+    const cur = o => o.id === (bdPickKind === 'recipe' ? bdNow.recipeId : bdNow.coffeeId);
+    const here = o => cur(o) ? 0 : o.coffeeId && o.coffeeId === bdNow.coffeeId ? 1 : 2;  // das eingestellte oben, dann die desselben Kaffees
     l.items.sort((a, b) => here(a) - here(b));
     $('bdList').innerHTML = l.items.length
-      ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.coffee || o.title)}<small>${esc(o.coffee ? o.title + ' · ' + o.sub : o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
+      ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.coffee || o.title)}<small>${cur(o) ? t('eingestellt') + ' · ' : ''}${esc(o.coffee ? o.title + ' · ' + o.sub : o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
       : `<tr><td>${t(empty)}</td></tr>`;
   } catch (e) { bdListSeq = -1; }  // beim nächsten Status noch einmal
 }

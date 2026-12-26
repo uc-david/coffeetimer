@@ -328,6 +328,7 @@ void handleStatus() {
     su["grind"] = st.grind;
     su["coffeeId"] = st.coffeeId;
     su["recipeGrind"] = st.recipeGrind;
+    if (st.recipeId) su["recipeId"] = st.recipeId;
     su["recipeMine"] = st.recipeMine;
     if (!isnan(st.grindTimeS)) su["grindTime"] = st.grindTimeS;
     if (!isnan(st.recipeGrindTimeS)) su["recipeGrindTime"] = st.recipeGrindTimeS;

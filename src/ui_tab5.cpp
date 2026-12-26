@@ -39,6 +39,7 @@
 #include "brewdb.h"
 #include "datetime.h"
 #include "fonts_tab5.h"
+#include "fw_update.h"
 #include "i18n.h"
 #include "machine.h"
 #include "net_manager.h"
@@ -179,7 +180,7 @@ enum class Act : uint8_t {
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
   SlotSelect, SlotRename, SlotText, SlotDelete, GearForget, GrinderLink, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
-  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete, SdSave,
+  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete, PowerOff, SdSave,
   BdKey, BdToggle, BdSetup, BdCopyCurrent, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
   RcEdit, RcMinus, RcPlus, RcSave,
   WifiScan, WifiPick, WifiOther, WifiAp,
@@ -1811,23 +1812,35 @@ void drawSetups(int& y) {
     brewdb::refresh();
     brewdb::keepWarm();
   }
-  const brewdb::Setup bd = brewdb::setup();
+  brewdb::Setup bd = brewdb::setup();
+  // Das aktive Setup steht immer oben, sonst bleibt die Reihenfolge
+  const uint32_t activeId = slotList[active].setupId;
+  std::stable_partition(bd.setups.begin(), bd.setups.end(), [&](const brewdb::Gear& g) { return activeId && g.id == activeId; });
+  uint8_t order[cfg::kProfileSlots] = {active};
+  for (uint8_t i = 0, n = 1; i < cfg::kProfileSlots; ++i) {
+    if (i != active) order[n++] = i;
+  }
   // Ohne Verbindung zeigt das Gerät die Setups, zu denen es Aufnahmen hat
   bool linked = on && !bd.setups.empty();
   for (const SlotSummary& sl : slotList) linked |= on && sl.setupId;
   setupIds.clear();
   bool shown[cfg::kProfileSlots] = {};
   if (linked) {
+    if (bd.setups.empty() || !activeId || bd.setups.front().id != activeId) {  // aktiver Platz, dessen Setup brewdb nicht (mehr) kennt
+      shown[active] = true;
+      if (activeId) drawSetupRows(y, active, true, slotList[active].name, false, String());
+      else drawSlotRow(y, active, true, slotList[active].name, true);
+    }
     for (const brewdb::Gear& g : bd.setups) {
       setupIds.push_back(g.id);
-      int count = 0, nr = 0;
+      int count = 0;
       const auto here = [&](uint8_t i) { return slotList[i].setupId == g.id; };
       for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) count += here(i);
-      for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+      for (uint8_t i : order) {
         if (!here(i)) continue;
         shown[i] = true;
         String name = g.name;
-        if (count > 1) name += " (" + String(++nr) + ")";  // dasselbe Setup auf mehreren Plätzen
+        if (count > 1) name += " (" + String(std::count_if(slotList, slotList + i + 1, [&](const SlotSummary& sl) { return sl.setupId == g.id; })) + ")";  // dasselbe Setup auf mehreren Plätzen
         drawSetupRows(y, i, i == active, name.c_str(), count > 1, g.basket);
       }
       if (!count) {
@@ -1854,11 +1867,11 @@ void drawSetups(int& y) {
       drawSetupRows(y, i, i == active, slotList[i].name, false, String());
     }
     bool rest = false;
-    for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && (i == active || slotList[i].stored);
+    for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && slotList[i].stored;
     if (rest) drawSection(y, TR("Ohne Setup auf brewdb", "Without a setup on brewdb", "Sans setup sur brewdb", "Sin setup en brewdb", "Senza setup su brewdb"));
   }
-  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
-    if (shown[i] || (linked && i != active && !slotList[i].stored)) continue;
+  for (uint8_t i : order) {
+    if (shown[i] || (linked && !slotList[i].stored)) continue;
     char name[48];
     if (linked) snprintf(name, sizeof(name), "%s", slotList[i].name);
     else snprintf(name, sizeof(name), "%u. %s", i + 1, slotList[i].name);
@@ -2104,7 +2117,14 @@ void drawMenu() {
   if (portrait && tab == Tab::Setups) drawSection(y, tabLabel(tab));
   if (portrait && perSetup) drawSection(y, (String("Setup: ") + snap.profileName).c_str());
   switch (tab) {
-    case Tab::Overview: y += drawOverview(y); break;
+    case Tab::Overview: {
+      y += drawOverview(y) + 14;
+      const RowBtn b[] = {{TR("AUSSCHALTEN", "TURN OFF", "ÉTEINDRE", "APAGAR", "SPEGNI"), Act::PowerOff, 0, Style::Danger}};
+      drawButtonRow(y, TR("Gerät ausschalten", "Turn the device off", "Éteindre l’appareil", "Apagar el dispositivo", "Spegni il dispositivo"),
+                    TR("einschalten mit der Taste am Gehäuse", "turn it on with the button on the case", "rallumer avec le bouton du boîtier", "encender con el botón de la carcasa", "riaccendere con il tasto sul dispositivo"), "", b, 1, C.accent);
+      y += rowH;
+      break;
+    }
     case Tab::Brew:     drawBrew(y); break;
     case Tab::Setups:   drawSetups(y); break;
     case Tab::Scale:    drawScaleTab(y); break;
@@ -2241,6 +2261,26 @@ void kbBackspace() {
   int cut = kb.text.length() - 1;
   while (cut > 0 && (static_cast<uint8_t>(kb.text[cut]) & 0xC0) == 0x80) --cut;  // ganzes UTF-8-Zeichen
   kb.text.remove(cut);
+}
+
+/// Ganz ausschalten. Nicht während eines Bezugs, beim Einlernen oder beim Update, damit nichts verloren geht.
+void powerOff() {
+  const char* why = nullptr;
+  if (snap.timerRunning || snap.pumpRunning || snap.grinderOn || snap.machine.brewing || recorder::busy()) {
+    why = TR("Erst den Bezug beenden", "Finish the shot first", "Termine d’abord l’extraction", "Termina primero la extracción", "Prima termina l’erogazione");
+  } else if (snap.teachPhase != TeachPhase::Idle) {
+    why = TR("Erst das Einlernen beenden", "Finish teaching first", "Termine d’abord l’apprentissage", "Termina primero el aprendizaje", "Prima termina l’apprendimento");
+  } else if (fwupdate::busy()) {
+    why = TR("Das Gerät ist gerade beschäftigt", "The device is busy", "L’appareil est occupé", "El dispositivo está ocupado", "Il dispositivo è occupato");
+  }
+  if (why) return toast(why);
+  app().flushSettings();
+  beginFrame();
+  text(TR("Schaltet aus …", "Turning off …", "Extinction …", "Apagando …", "Spegnimento …"), scrW / 2, scrH / 2, fTitle, C.accent, textdatum_t::middle_center);
+  pushFrame();
+  Serial.println("[ui] Gerät wird ausgeschaltet");
+  delay(800);
+  M5.Power.powerOff();
 }
 
 /// Neustart nach dem Speichern der WLAN-Daten (wie über die Webseite).
@@ -2900,6 +2940,9 @@ void drawPick() {
   for (size_t i = 0; i < pickList.items.size(); ++i) {
     if (!recipes || pickAll || pickList.items[i].coffeeId == pickSetup.coffeeId) shown.push_back(static_cast<int>(i));
   }
+  // Das eingestellte steht oben
+  const uint32_t current = recipes ? pickSetup.recipeId : pickSetup.coffeeId;
+  std::stable_partition(shown.begin(), shown.end(), [&](int i) { return current && pickList.items[i].id == current; });
   font(fTitle);
   text(fit(title, w), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   pickTop = kContentTop + 60;
@@ -2937,9 +2980,11 @@ void drawPick() {
     font(fBold);
     // Bei allen Brühprofilen steht der Kaffee vorn, sonst nennt ihn schon die Überschrift
     const bool byCoffee = recipes && pickAll && c.coffee.length();
-    text(fit(byCoffee ? c.coffee : c.title, w - 64 - targetW), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
+    const bool isCurrent = current && c.id == current;
+    text(fit(byCoffee ? c.coffee : c.title, w - 64 - targetW), x + 32, cy - 14, fBold, isCurrent ? C.accent : C.text, textdatum_t::middle_left);
     font(fSmall);
     String sub = byCoffee ? c.title + "  ·  " + c.sub : c.sub;
+    if (isCurrent) sub = String(TR("eingestellt", "selected", "sélectionné", "seleccionado", "selezionato")) + "  ·  " + sub;
     for (const brewdb::Gear& g : pickSetup.setups) {
       if (c.setupId && c.setupId != pickSetup.setupId && g.id == c.setupId) sub += String("  ·  ") + TR("anderes Setup: ", "other setup: ", "autre setup : ", "otro setup: ", "altro setup: ") + g.name;
     }
@@ -3225,6 +3270,7 @@ void handleAct(const Zone& z) {
     case Act::SlotSelect:
       app().cmdSelectSlot(z.arg);
       if (setupsFromMain) screen = Screen::Main;
+      menuScroll = 0;  // das gewählte steht jetzt oben
       toast(TR("Setup gewechselt", "Setup changed", "Setup changé", "Setup cambiado", "Setup cambiato"));
       break;
     case Act::SlotRename: {
@@ -3449,6 +3495,9 @@ void handleAct(const Zone& z) {
     case Act::SdOlder:
       if (sdSel + 1 >= static_cast<int>(sdList.size())) sdLoadMore();
       openShot(sdSel + 1);
+      break;
+    case Act::PowerOff:
+      if (confirmTap(z.act, z.arg)) powerOff();
       break;
     case Act::SdDelete:
       if (sdSel < 0 || sdSel >= static_cast<int>(sdList.size()) || !confirmTap(z.act, z.arg)) break;

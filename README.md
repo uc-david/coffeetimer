@@ -125,6 +125,8 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   Setups sichern/einspielen gehen nur über die Webseite.
 - Die **Webseite** ist gleich aufgebaut: *Bezug* zeigt Setup, Kaffee, Brühwerte und Geräte über der Zeit, *SETUP* und
   *Brühen → Setup → WECHSELN* öffnen die Setups. Eingelernt wird unter *Erkennung* oder direkt am Setup.
+- **Ausschalten** (Menü → Übersicht) nimmt den Tab5 nach zweitem Tippen ganz vom Strom. Während eines Bezugs, beim Einlernen
+  und beim Update ist es gesperrt. Einschalten mit der Taste am Gehäuse.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
 
 ### Bezüge automatisch an brewdb.coffee senden
