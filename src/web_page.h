@@ -97,7 +97,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   <div id="offline" class="offline hidden">Keine Verbindung zum Gerät …</div>
   <nav id="nav">
-    <button data-go="shot">Bezug</button><button data-go="profile">Profile</button><button data-go="detect">Erkennung</button>
+    <button data-go="shot">Bezug</button><button data-go="brew">Brühen</button><button data-go="setups">Setups</button><button data-go="detect">Erkennung</button>
     <button data-go="scale">Waage</button><button data-go="machine">Maschine</button><button data-go="device">Gerät</button>
   </nav>
 
@@ -176,14 +176,17 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Kaffee und Rezept (brewdb) ----------------------------------------------- -->
-  <section class="card hidden" id="bdSetup" data-tab="profile">
-    <h2>Kaffee und Rezept</h2>
+  <!-- Brühen: Setup, Kaffee, Brühprofil (brewdb) ----------------------------------------------- -->
+  <section class="card hidden" id="bdSetup" data-tab="brew">
+    <h2>Brühen</h2>
     <table class="now"><tbody>
-      <tr><td>1. Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
-      <tr><td>2. Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
-      <tr><td>3. Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
-      <tr><td>4. Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
+      <tr id="bdRowSetup"><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
+      <tr id="bdRowBasket"><td>Sieb</td><td colspan="2"><select id="bdBasket" aria-label="Sieb" style="width:100%;padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px" onchange="bdPost({ basket: +this.value })"></select></td></tr>
+      <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
+      <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
+      <tr><td style="padding-left:18px">Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
+      <tr><td style="padding-left:18px">Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
+      <tr id="bdRowTarget"><td style="padding-left:18px">Ziel</td><td id="bdGoal" colspan="2"></td></tr>
     </tbody></table>
     <div id="bdPick" class="sdDetail hidden">
       <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
@@ -192,13 +195,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <table id="bdList" class="pick"></table>
       <div class="row" style="margin-top:8px"><button onclick="closeBrewdbPick()">Schließen</button></div>
     </div>
-    <small style="color:var(--muted)">Der Kaffee bringt sein Brühprofil mit, das Brühprofil den Mahlgrad. Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.</small>
+    <small style="color:var(--muted)">Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.</small>
   </section>
 
-  <!-- Profile ------------------------------------------------------------- -->
-  <section class="card" data-tab="profile">
-    <h2>Maschine und Ort (Erkennung)</h2>
-    <small style="color:var(--muted)">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
+  <!-- Setups ------------------------------------------------------------- -->
+  <section class="card" data-tab="setups">
+    <h2>Setups</h2>
+    <small style="color:var(--muted)">Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
+    <small style="color:var(--muted);display:block;margin-top:6px">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
       die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
     <table id="slotTable" style="margin-top:8px"></table>
@@ -324,7 +328,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- brewdb ------------------------------------------------------------- -->
-  <section class="card" data-tab="profile">
+  <section class="card" data-tab="brew">
     <h2>Bezüge an brewdb.coffee senden</h2>
     <div class="kv" id="bdInfo"></div>
     <div class="field"><label><span><input type="checkbox" id="bdEnabled"> Jeden Bezug automatisch hochladen</span></label></div>
@@ -521,7 +525,15 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Abbrechen":["Cancel","Annuler","Cancelar","Annulla"],
 "Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
 "Historie löschen":["Clear history","Effacer l’historique","Borrar historial","Cancella cronologia"],
-"Profile":["Profiles","Profils","Perfiles","Profili"],
+"Einlernen":["Teach","Apprendre","Aprender","Impara"],
+"Brühen":["Brewing","Infusion","Extracción","Estrazione"],
+"Sieb":["Basket","Panier","Filtro","Filtro"],
+"Ziel":["Target","Objectif","Objetivo","Obiettivo"],
+"noch nicht eingelernt":["not learned yet","pas encore appris","aún no aprendido","non ancora appreso"],
+"gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren":["belongs to another setup, copy it on the Tab5 or on brewdb","appartient à un autre setup, à copier sur le Tab5 ou sur brewdb","pertenece a otro setup, cópialo en el Tab5 o en brewdb","appartiene a un altro setup, copialo sul Tab5 o su brewdb"],
+"Aufnahmen von Platz {0} löschen? Auf brewdb bleibt alles erhalten.":["Delete the recordings of slot {0}? Everything on brewdb is kept.","Supprimer les enregistrements de l’emplacement {0} ? Tout reste sur brewdb.","¿Borrar las grabaciones del espacio {0}? En brewdb se conserva todo.","Eliminare le registrazioni dello slot {0}? Su brewdb resta tutto."],
+"Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.":["A setup is a machine with its grinder. Changing it changes detection, coffee and brew profile. Create new setups on brewdb.coffee under Devices.","Un setup est une machine avec son moulin. En changer change la détection, le café et le profil. Crée de nouveaux setups sur brewdb.coffee sous Devices.","Un setup es una máquina con su molino. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en brewdb.coffee en Devices.","Un setup è una macchina con il suo macinino. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su brewdb.coffee in Devices."],
+"Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.":["The brew profile brings grind setting, grind time and target. Applies to all new shots. Each setup remembers its own coffee.","Le profil apporte mouture, durée et objectif. Valable pour toutes les nouvelles extractions. Chaque setup garde son café.","El perfil trae molienda, tiempo y objetivo. Vale para todas las extracciones nuevas. Cada setup recuerda su café.","Il profilo porta macinatura, tempo e obiettivo. Vale per tutte le nuove erogazioni. Ogni setup ricorda il suo caffè."],
 "Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each slot stores pump (levels), grinders, noises, settings and the AI training data. Empty slots use the default profile (detects steady loud sounds – teach recommended).","Chaque emplacement enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les emplacements vides utilisent le profil par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada espacio guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los espacios vacíos usan el perfil estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni slot salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Gli slot vuoti usano il profilo standard (rileva rumori forti e costanti – apprendimento consigliato)."],
 "Profil-Datei importieren in Platz":["Import profile file into slot","Importer un fichier de profil dans l’emplacement","Importar archivo de perfil en el espacio","Importa file profilo nello slot"],
 "Pumpe + Einstellungen + Profilname":["Pump + settings + profile name","Pompe + réglages + nom du profil","Bomba + ajustes + nombre del perfil","Pompa + impostazioni + nome profilo"],
@@ -574,18 +586,12 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "ohne Uhrzeit übersprungen":["skipped (no time)","ignorées (sans heure)","omitidas (sin hora)","saltate (senza ora)"],
 "Alle Bezüge der SD-Karte hochladen? Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Upload all shots from the SD card? They get the coffee, grinder and grind setting currently selected on brewdb.","Envoyer toutes les extractions de la carte SD ? Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","¿Subir todas las extracciones de la tarjeta SD? Reciben el café, el molino y la molienda configurados ahora en brewdb.","Caricare tutte le erogazioni della scheda SD? Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
 "Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Sie bekommen Kaffee, Mühle und Mahlgrad, die gerade auf brewdb eingestellt sind.":["Uploads all shots from the SD card; existing ones are not duplicated. They get the coffee, grinder and grind setting currently selected on brewdb.","Envoie toutes les extractions de la carte SD, sans doublons. Elles reçoivent le café, le moulin et la mouture actuellement réglés sur brewdb.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Reciben el café, el molino y la molienda configurados ahora en brewdb.","Carica tutte le erogazioni della scheda SD, senza duplicati. Ricevono caffè, macinacaffè e macinatura impostati ora su brewdb."],
-"Maschine und Ort (Erkennung)":["Machine and place (detection)","Machine et lieu (détection)","Máquina y lugar (detección)","Macchina e luogo (rilevamento)"],
-"Kaffee und Rezept":["Coffee and recipe","Café et recette","Café y receta","Caffè e ricetta"],
 "Brühprofil":["Brew profile","Profil d’infusion","Perfil de extracción","Profilo di estrazione"],
 "Mahlgrad":["Grind setting","Mouture","Molienda","Macinatura"],
 "Suchen":["Search","Chercher","Buscar","Cerca"],
 "Wählen":["Select","Choisir","Elegir","Scegli"],
 "Ändern":["Change","Modifier","Cambiar","Modifica"],
 "Name oder Rösterei":["Name or roaster","Nom ou torréfacteur","Nombre o tostador","Nome o torrefazione"],
-"1. Kaffee":["1. Coffee","1. Café","1. Café","1. Caffè"],
-"2. Brühprofil":["2. Brew profile","2. Profil d’infusion","2. Perfil de extracción","2. Profilo di estrazione"],
-"3. Mahlgrad":["3. Grind setting","3. Mouture","3. Molienda","3. Macinatura"],
-"4. Mahldauer":["4. Grind time","4. Durée de mouture","4. Tiempo de molienda","4. Tempo di macinatura"],
 "Mahldauer":["Grind time","Durée de mouture","Tiempo de molienda","Tempo di macinatura"],
 "Messwert":["Measured","Mesure","Medida","Misura"],
 "zuletzt gemessen: {0}":["last measured: {0}","dernière mesure : {0}","última medición: {0}","ultima misura: {0}"],
@@ -596,7 +602,6 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Ins Profil":["To profile","Au profil","Al perfil","Nel profilo"],
 "wie im Brühprofil":["as in the profile","comme dans le profil","como en el perfil","come nel profilo"],
 "im Brühprofil: {0}":["in the profile: {0}","dans le profil : {0}","en el perfil: {0}","nel profilo: {0}"],
-"Der Kaffee bringt sein Brühprofil mit, das Brühprofil den Mahlgrad. Gilt für alle neuen Bezüge. Jedes Erkennungsprofil unten merkt sich seine eigene Auswahl.":["The coffee brings its brew profile, the brew profile brings the grind setting. Applies to all new shots. Each detection profile below remembers its own selection.","Le café apporte son profil d’infusion, et le profil la mouture. Pour toutes les nouvelles extractions. Chaque profil de détection ci-dessous garde son propre choix.","El café trae su perfil de extracción y el perfil la molienda. Para todas las extracciones nuevas. Cada perfil de detección de abajo recuerda su propia elección.","Il caffè porta il suo profilo di estrazione e il profilo la macinatura. Per tutte le nuove erogazioni. Ogni profilo di rilevamento qui sotto ricorda la propria scelta."],
 "nicht gewählt":["not selected","non choisi","sin elegir","non scelto"],
 "lädt …":["loading …","chargement …","cargando …","caricamento …"],
 "Nichts gefunden":["Nothing found","Aucun résultat","Sin resultados","Nessun risultato"],
@@ -741,12 +746,10 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100":["Pump: {0} teach recording(s) · quality {1}/100","Pompe : {0} enregistrement(s) · qualité {1}/100","Bomba: {0} grabación(es) · calidad {1}/100","Pompa: {0} registrazione/i · qualità {1}/100"],
 "{0} Störgeräusch(e)":["{0} noise(s)","{0} bruit(s)","{0} ruido(s)","{0} rumore/i"],
 "{0} Mühle(n)":["{0} grinder(s)","{0} moulin(s)","{0} molino(s)","{0} macinino/i"],
-"Aktivieren":["Activate","Activer","Activar","Attiva"],
 "Als Klartext ansehen":["View as plain text","Afficher en texte","Ver como texto","Visualizza come testo"],
 "Klartext":["Text","Texte","Texto","Testo"],
 "Exportieren (Datei)":["Export (file)","Exporter (fichier)","Exportar (archivo)","Esporta (file)"],
 "Neuer Name für Profil {0}:":["New name for profile {0}:","Nouveau nom du profil {0} :","Nuevo nombre del perfil {0}:","Nuovo nome del profilo {0}:"],
-"Profil {0} löschen? Der Platz nutzt danach das Standardprofil.":["Delete profile {0}? The slot will then use the default profile.","Supprimer le profil {0} ? L’emplacement utilisera ensuite le profil par défaut.","¿Borrar el perfil {0}? El espacio usará después el perfil estándar.","Eliminare il profilo {0}? Lo slot userà poi il profilo standard."],
 "„{0}“ (Firmware {1}) – was soll übernommen werden?":["“{0}” (firmware {1}) – what should be imported?","« {0} » (firmware {1}) – que faut-il reprendre ?","«{0}» (firmware {1}) – ¿qué se debe importar?","«{0}» (firmware {1}) – cosa importare?"],
 "Keine gültige Profil-Datei":["Not a valid profile file","Fichier de profil invalide","Archivo de perfil no válido","File profilo non valido"],
 "Bitte eine Profil-Datei (.json) wählen":["Please choose a profile file (.json)","Veuillez choisir un fichier de profil (.json)","Elige un archivo de perfil (.json)","Scegli un file profilo (.json)"],
@@ -1306,20 +1309,30 @@ function clearNoise() {
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
-    $('slotTable').innerHTML = p.slots.map((s, i) => {
+    const row = (s, i, name, named) => {
       const info = (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
         : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
       const active = i === p.active;
-      return `<tr><td>${active ? '▶ ' : ''}<b>${i + 1}. ${esc(s.name)}</b><br><small style="color:var(--muted)">${info}</small></td>` +
+      return `<tr><td>${active ? '▶ ' : ''}<b>${esc(name)}</b><br><small style="color:var(--muted)">${info}</small></td>` +
         `<td style="white-space:nowrap">` +
-        (active ? '' : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Aktivieren')}</button> `) +
-        `<button style="min-width:0;padding:6px 10px" onclick="renameSlot(${i})">✎</button> ` +
+        (active ? `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> ` : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
+        (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
         `<button style="min-width:0;padding:6px 10px" onclick="deleteSlot(${i})">🗑</button></td></tr>`;
-    }).join('');
+    };
+    // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
+    const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
+    for (const g of p.setups) {
+      const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id && used(p.slots[i], i));
+      mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false)); });
+      if (!mine.length) out.push(`<tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
+        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} })">${t('Wählen')}</button></td></tr>`);
+    }
+    p.slots.forEach((s, i) => { if (!shown.has(i) && (!p.setups.length || used(s, i))) out.push(row(s, i, `${i + 1}. ${s.name}`, true)); });
+    $('slotTable').innerHTML = out.join('');
     $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${i + 1}. ${esc(s.name)}</option>`).join('');
   } catch (e) { /* nächster Versuch beim nächsten Wechsel */ }
 }
@@ -1333,7 +1346,7 @@ function renameSlot(i) {
   if (name) slotAction('rename', i, { name });
 }
 function deleteSlot(i) {
-  if (confirm(t('Profil {0} löschen? Der Platz nutzt danach das Standardprofil.', i + 1))) slotAction('delete', i);
+  if (confirm(t('Aufnahmen von Platz {0} löschen? Auf brewdb bleibt alles erhalten.', i + 1))) slotAction('delete', i);
 }
 let pendingImport = null;  // gelesene Profil-Datei
 /** Datei lesen und anzeigen, welche Teile sie enthält. */
@@ -1496,7 +1509,7 @@ function showTab(name) {
   if (!known) name = 'shot';
   document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('off', e.dataset.tab !== name));
   document.querySelectorAll('nav [data-go]').forEach(b => b.classList.toggle('sel', b.dataset.go === name));
-  if (name === 'profile') fetch('/api/brewdb/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"refresh":true}' }).catch(() => {});
+  if (name === 'brew' || name === 'setups') fetch('/api/brewdb/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"refresh":true}' }).catch(() => {});
 }
 document.querySelectorAll('nav [data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; scrollTo(0, 0); });
 addEventListener('hashchange', () => showTab(location.hash.slice(1)));
@@ -1504,7 +1517,7 @@ showTab(location.hash.slice(1));
 
 // --- Kaffee, Brühprofil und Mahlgrad von brewdb ------------------------------------
 let brewdbLoaded = false, brewdbImporting = false;
-let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {};
+let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {}, bdSetupsKey;
 const bdNum = v => LANG === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ',');
 const bdSec = v => { const s = v.toFixed(2).replace(/0$/, ''); return LANG === 'en' ? s : s.replace('.', ','); };  // Mahldauer: 8,5 oder 2,25
 const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => bdNum(v) + ' g').join(' → '),
@@ -1513,12 +1526,21 @@ function renderBrewdbSetup(b) {
   $('bdSetup').classList.toggle('hidden', !(b.enabled && b.hasKey));
   const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
-  const html = { bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, bdTarget(s)), bdGrind: cell(s.grind, s.recipe && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : s.recipe && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
-  const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = s.recipe ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
+  if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
+  $('bdRowSetup').classList.toggle('hidden', !s.setupId && !s.setupsKey.includes('|'));
+  const sieves = s.baskets || [], sel = $('bdBasket');
+  $('bdRowBasket').classList.toggle('hidden', !sieves.length);
+  const opts = sieves.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+  if (sel._html !== opts) sel.innerHTML = sel._html = opts;
+  if (document.activeElement !== sel) sel.value = s.basketId;
+  $('bdRowTarget').classList.toggle('hidden', !bdTarget(s));
+  const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
+  const html = { bdRig: cell(s.setupName, s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : ''), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = mineHere ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
   html.bdGrindTime = cell(gt, [rt && (gt === rt ? t('wie im Brühprofil') : t('im Brühprofil: {0}', rt)), mt && t('zuletzt gemessen: {0}', mt)].filter(Boolean).join(' · '));
-  $('bdGrindTimeSave').classList.toggle('hidden', !(s.recipe && s.recipeMine && gt && gt !== rt));
+  $('bdGrindTimeSave').classList.toggle('hidden', !(mineHere && s.recipeMine && gt && gt !== rt));
   $('bdMeasured').classList.toggle('hidden', !mt || Math.abs(s.measuredGrind - s.grindTime) < 0.08);
-  $('bdGrindSave').classList.toggle('hidden', !(s.recipe && s.recipeMine && s.grind && s.grind !== s.recipeGrind));
+  $('bdGrindSave').classList.toggle('hidden', !(mineHere && s.recipeMine && s.grind && s.grind !== s.recipeGrind));
   for (const k in html) if ($(k)._html !== html[k]) $(k).innerHTML = $(k)._html = html[k];
   if (bdResultSeq >= 0 && b.resultSeq !== bdResultSeq && b.result) toast(b.result);
   bdResultSeq = b.resultSeq;

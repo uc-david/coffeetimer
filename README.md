@@ -104,7 +104,8 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   mit Uhrzeit bzw. Datum, Gewicht und Verhältnis. Steckt eine SD-Karte, kommen sie von dort (auch nach einem
   Neustart), antippen öffnet alle. Unten **TEACH** · **RESET** · **MENÜ**.
 - **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Profil, KI-Stand, Waage, Maschine, SD-Karte,
-  Firmware), *Profile* (wählen, umbenennen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
+  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Sieb, Kaffee, Brühprofil), *Setups* (Maschinen und Orte: wählen,
+  einlernen, Klartext ansehen, löschen), *Erkennung*, *Waage* (inkl. „verbundene
   Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Mühlen umbenennen/löschen,
   Störgeräusche einzeln oder alle löschen, KI-Stand, Profil zurücksetzen) und *Gerät* (Sprache, Display dimmen,
   Historie (nur ohne SD-Karte), WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
@@ -128,24 +129,31 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 
 1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
-   Am Tab5 geht das auch direkt: *Menü → Profile → SCHLÜSSEL*.
-3. Unter *Profile* (Tab5 oder Webseite) einstellen, was du gerade trinkst, in dieser Reihenfolge:
-   1. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
-   2. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
+   Am Tab5 geht das auch direkt: *Menü → Brühen → SCHLÜSSEL*.
+3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Siebe anlegen und daraus ein **Setup** zusammenstellen.
+4. Unter *Setups* (Tab5 oder Webseite) das Setup **wählen**. Es belegt einen der fünf Plätze des Geräts, danach dort Pumpe
+   und Mühle **einlernen**. Der Platz heißt wie das Setup. Sind alle belegt, zuerst eins löschen: Das entfernt nur die
+   Aufnahmen am Gerät, auf brewdb bleibt alles. Hat der aktive Platz noch kein Setup, bekommt er das gewählte und behält
+   seine Aufnahmen.
+5. Unter *Brühen* einstellen, was du gerade zubereitest:
+   1. **Sieb**, wenn zum Setup mehrere gehören.
+   2. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
+   3. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
       Kaffees, *ALLE* auch die übrigen. Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
-   3. **Mahlgrad** nachstellen. Weicht er vom Brühprofil ab, steht das dabei; *INS PROFIL* übernimmt ihn dorthin.
+      Gehört ein eigenes zu einem anderen Setup, steht das dabei; *KOPIEREN* legt eins für dieses an.
+   4. **Mahlgrad** nachstellen. Weicht er vom Brühprofil ab, steht das dabei; *INS PROFIL* übernimmt ihn dorthin.
       Punkt und Komma gehen beide, gespeichert wird das Komma.
-   4. **Mahldauer**, die an der Mühle eingestellt ist. *MESSWERT* übernimmt die zuletzt gemessene Zeit, *INS PROFIL*
+   5. **Mahldauer**, die an der Mühle eingestellt ist. *MESSWERT* übernimmt die zuletzt gemessene Zeit, *INS PROFIL*
       schreibt Mahlgrad und Mahldauer ins Brühprofil.
 
    **Neues Brühprofil am Tab5:** *Brühprofil → WÄHLEN*, dann bei einem vorhandenen *KOPIEREN* oder unten *NEU*. Name,
    Kaffee, Dosis, Ertrag, Zeit, Mahlgrad und Mahldauer anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
    Das Profil ist auf brewdb zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
 
-Die Auswahl gilt für alle neuen Bezüge. Jedes Erkennungsprofil (Maschine, Ort) merkt sich seine eigene: Wer das
-Profil wechselt, wechselt damit auch Kaffee und Mahlgrad. Gibt es zu einem Kaffee kein Brühprofil, kommt der
-Mahlgrad vom letzten Bezug mit diesem Kaffee. Mühle, Sieb und Maschine werden auf brewdb unter
-*Geräte* eingestellt.
+Die Auswahl gilt für alle neuen Bezüge. Jedes Setup merkt sich seine eigene: Wer es wechselt,
+wechselt damit Erkennung, Sieb, Kaffee und Brühprofil. Ohne brewdb zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
+Mahlgrad vom letzten Bezug mit diesem Kaffee. Neue Setups entstehen
+nur auf brewdb.
 
 Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt

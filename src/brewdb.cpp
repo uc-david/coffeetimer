@@ -24,6 +24,7 @@
 #include "lm_cloud.h"
 #include "machine.h"
 #include "net_manager.h"
+#include "slot_pick.h"
 
 namespace {
 
@@ -63,6 +64,8 @@ struct Job {
   enum class Kind : uint8_t { None, List, Change } kind = Kind::None;
   brewdb::ListKind list = brewdb::ListKind::Recipes;
   String path, body;
+  uint8_t slot = 0;   ///< Change: für dieses Erkennungsprofil (ab 1)
+  String adopt;       ///< Setup zugeordnet: danach auf slot wechseln und ihn so nennen
 };
 Job job;                             ///< geschützt durch mtx
 brewdb::Setup setup_;                ///< geschützt durch mtx
@@ -74,6 +77,10 @@ std::atomic<uint32_t> setupMs{0};      ///< letztes Lesen der Einstellung
 std::atomic<bool> setupWanted{false};  ///< Einstellung vom Server lesen
 std::atomic<uint8_t> slot{1};          ///< aktives Erkennungsprofil (ab 1)
 String slotName;                       ///< geschützt durch mtx
+uint8_t adoptSlot = 0;                 ///< geschützt durch mtx; loop() wechselt auf diesen Platz (ab 1) …
+String adoptName;                      ///< geschützt durch mtx; … und nennt ihn wie das Setup
+std::atomic<bool> namesWanted{false};  ///< Platznamen mit den Setups auf brewdb abgleichen
+std::atomic<uint32_t> goneSlots{0};    ///< am Gerät gelöschte Plätze (Bitmaske), die brewdb noch kennt
 std::atomic<bool> firmwareWanted{false};             ///< nach freigegebenem Update fragen
 std::atomic<uint32_t> firmwareMs{0}, firmwareEveryMs{60000};  ///< letzte Frage danach und Abstand
 brewdb::Import imp;                  ///< Hochladen von der SD-Karte, nur im loop-Task
@@ -181,21 +188,45 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.grinder = a["grinder"] | "";
   s.grind = brewdb::commaGrind(a["grind"] | "");
   s.grindTimeS = a["grind_time"] | NAN;
+  const auto gear = [](JsonObjectConst o) {
+    brewdb::Gear x;
+    x.id = o["id"] | 0u;
+    x.name = o["name"] | "";
+    x.sub = o["machine"] | "";
+    const String grinder = o["grinder"] | "";
+    if (grinder.length()) x.sub += (x.sub.length() ? "  ·  " : "") + grinder;
+    return x;
+  };
+  const brewdb::Gear rig = gear(a["setup"]), basket = gear(a["basket"]);
+  s.setupId = rig.id;
+  s.setupName = rig.name;
+  s.setupSub = rig.sub;
+  s.basketId = basket.id;
+  s.basket = basket.name;
+  for (JsonObjectConst o : a["setups"].as<JsonArrayConst>()) s.setups.push_back(gear(o));
+  for (JsonObjectConst o : a["baskets"].as<JsonArrayConst>()) s.baskets.push_back(gear(o));
   const JsonObjectConst r = a["recipe"];
+  s.recipeId = r["id"] | 0u;
+  s.recipeSetupId = r["setup"] | 0u;
   s.recipe = r["title"] | "";
   if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
   s.recipeGrind = brewdb::commaGrind(r["grind"] | "");
   s.recipeGrindTimeS = r["grind_time"] | NAN;
   s.recipeMine = r["mine"] | false;
+  s.recipeElsewhere = s.recipeMine && !(r["fits"] | true);
   s.doseG = r["dose"] | NAN;
   s.yieldG = r["yield"] | NAN;
   s.timeS = r["time"] | NAN;
   for (JsonObjectConst o : a["slots"].as<JsonArrayConst>()) {
     const int n = o["slot"] | 0;
-    if (n >= 1 && n <= static_cast<int>(cfg::kProfileSlots)) s.slotCoffee[n - 1] = o["coffee"] | "";
+    if (n < 1 || n > static_cast<int>(cfg::kProfileSlots)) continue;
+    s.slotCoffee[n - 1] = o["coffee"] | "";
+    s.slotSetup[n - 1] = o["setup"] | 0u;
+    s.slotSetupName[n - 1] = o["setup_name"] | "";
   }
   std::lock_guard<std::mutex> lock(mtx);
   setup_ = s;
+  namesWanted = true;
 }
 
 /// Auftrag vom Display oder der Webseite ausführen und die Meldung dazu ablegen.
@@ -208,7 +239,6 @@ void runJob(Link& link, const char* key, uint32_t gen) {
     jobBusy = true;
     jobWaiting = false;
   }
-  const uint8_t forSlot = slot;
   JsonDocument a;
   const int code = request(link, key, j.path.c_str(), j.body.length() ? &j.body : nullptr, a);
   const bool ok = code == 200 && (a["ok"] | false) && gen == generation;
@@ -221,8 +251,14 @@ void runJob(Link& link, const char* key, uint32_t gen) {
     else if (code == 429) msg = TR("Zu viele Anfragen, bitte später noch einmal", "Too many requests, please try later", "Trop de requêtes, réessaie plus tard", "Demasiadas solicitudes, inténtalo más tarde", "Troppe richieste, riprova più tardi");
     else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
   } else if (j.kind == Job::Kind::Change) {
-    takeSetup(a, forSlot);
-    msg = j.path == "/recipes" ? TR("Brühprofil angelegt und ausgewählt", "Brew profile created and selected", "Profil créé et sélectionné", "Perfil creado y seleccionado", "Profilo creato e selezionato")
+    takeSetup(a, j.slot);
+    if (j.adopt.length()) {
+      std::lock_guard<std::mutex> lock(mtx);
+      adoptSlot = j.slot;
+      adoptName = j.adopt;
+    }
+    msg = j.adopt.length() ? String(TR("Setup gewählt: ", "Setup selected: ", "Setup choisi : ", "Setup elegido: ", "Setup scelto: ")) + j.adopt
+        : j.path == "/recipes" ? TR("Brühprofil angelegt und ausgewählt", "Brew profile created and selected", "Profil créé et sélectionné", "Perfil creado y seleccionado", "Profilo creato e selezionato")
                                : TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato");
   } else {
     for (JsonObjectConst o : a["items"].as<JsonArrayConst>()) {
@@ -244,6 +280,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.grind = brewdb::commaGrind(o["grind"] | "");
         ch.grindTimeS = o["grind_time"] | NAN;
         ch.mine = o["mine"] | false;
+        ch.setupId = o["setup"] | 0u;
       }
       items.push_back(ch);
     }
@@ -312,6 +349,13 @@ void work(Link& link) {
       std::lock_guard<std::mutex> lock(mtx);
       path += urlEncode(slotName);
     }
+    const uint32_t gone = goneSlots;
+    if (gone) {
+      path += "&gone=";
+      for (size_t i = 0; i < cfg::kProfileSlots; ++i) {
+        if (gone & (1u << i)) path += String(i + 1) + ",";
+      }
+    }
     JsonDocument a;
     const int code = request(link, c.key, path.c_str(), nullptr, a);
     if (code != 200 || !(a["ok"] | false)) {
@@ -319,6 +363,7 @@ void work(Link& link) {
       return fail(judge(code, a), code);
     }
     good();
+    goneSlots &= ~gone;
     if (gen == generation) takeSetup(a, forSlot);
   }
   uint32_t oldest, newest;
@@ -510,14 +555,55 @@ bool startJob(const Job& j) {
   return true;
 }
 
-/// Änderung für das aktive Erkennungsprofil.
-bool change(JsonDocument& doc, const char* path = "/setup") {
+/// Änderung für das aktive Erkennungsprofil, oder forSlot (ab 1) einem Setup zuordnen.
+bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0, const String& adopt = String()) {
   Job j;
   j.kind = Job::Kind::Change;
   j.path = path;
-  doc["slot"] = slot.load();
+  j.slot = forSlot ? forSlot : slot.load();
+  j.adopt = adopt;
+  doc["slot"] = j.slot;
   serializeJson(doc, j.body);
   return startJob(j);
+}
+
+/// Plätze so nennen wie ihre Setups auf brewdb, gewählte Setups aktivieren, gelöschte Plätze merken. Alle 500 ms aus loop().
+void syncSlots(const StatusSnapshot& snap) {
+  static SlotSummary list[cfg::kProfileSlots];
+  static uint32_t storedBefore = 0;
+  uint8_t active = 0;
+  app().slots(list, active);
+  uint32_t stored = 0;
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) stored |= list[i].stored ? 1u << i : 0;
+  const uint32_t dropped = storedBefore & ~stored & ~(1u << active);  // der aktive bleibt bei seinem Setup, nur die Aufnahmen sind weg
+  storedBefore = stored;
+  if (dropped) {
+    goneSlots |= dropped;
+    setupWanted = true;
+  }
+  if (snap.timerRunning || snap.teachPhase != TeachPhase::Idle) return;  // nicht mitten im Bezug ins Flash schreiben
+
+  uint8_t to = 0;
+  String name, wanted[cfg::kProfileSlots];
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    to = adoptSlot;
+    name = adoptName;
+    adoptSlot = 0;
+    if (!to && namesWanted.exchange(false) && setup_.known) {
+      for (size_t i = 0; i < cfg::kProfileSlots; ++i) wanted[i] = setup_.slotSetupName[i];
+    }
+  }
+  if (to) {
+    if (to - 1 != active) app().cmdSelectSlot(to - 1);
+    wanted[to - 1] = name;
+  }
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {
+    if (wanted[i].isEmpty() || (!list[i].stored && i + 1 != to)) continue;
+    char n[ProfileSlot::kNameLen];
+    slotpick::copyName(n, sizeof(n), wanted[i].c_str());
+    if (n[0] && (strcmp(n, list[i].name) || !list[i].stored)) app().cmdRenameSlot(i, n);
+  }
 }
 
 }  // namespace
@@ -551,9 +637,24 @@ void loop() {
     static StatusSnapshot snap;
     app().snapshot(snap);
     if (!snap.timerRunning && millis() - firmwareMs >= firmwareEveryMs) firmwareWanted = true;
+    syncSlots(snap);
+    app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
     if (snap.activeSlot + 1 != slot || slotName != snap.profileName) {
-      if (snap.activeSlot + 1 != slot) setup_.known = false;
+      if (snap.activeSlot + 1 != slot) {  // bis brewdb antwortet, gilt nur, was je Platz bekannt ist
+        const uint8_t i = snap.activeSlot;
+        brewdb::Setup n;
+        n.setups = setup_.setups;
+        for (size_t k = 0; k < cfg::kProfileSlots; ++k) {
+          n.slotCoffee[k] = setup_.slotCoffee[k];
+          n.slotSetup[k] = setup_.slotSetup[k];
+          n.slotSetupName[k] = setup_.slotSetupName[k];
+        }
+        n.coffee = n.slotCoffee[i];
+        n.setupId = n.slotSetup[i];
+        n.setupName = n.slotSetupName[i];
+        setup_ = n;
+      }
       slot = snap.activeSlot + 1;
       slotName = snap.profileName;
       setupWanted = true;
@@ -603,8 +704,10 @@ void setConfig(const Config& c) {
     std::lock_guard<std::mutex> lock(mtx);
     cfg_ = c;
     setup_ = Setup{};
+    adoptSlot = 0;
     ++generation;
   }
+  goneSlots = 0;
   setupWanted = true;
   state = State::Idle;
   retryMs = 0;
@@ -714,6 +817,44 @@ bool chooseCoffee(uint32_t id) {
   JsonDocument d;
   d["coffee"] = id;
   return change(d);
+}
+
+bool chooseBasket(uint32_t id) {
+  JsonDocument d;
+  d["basket"] = id;
+  return change(d);
+}
+
+SetupChoice chooseSetup(uint32_t id) {
+  static SlotSummary list[cfg::kProfileSlots];
+  uint8_t active = 0;
+  app().slots(list, active);
+  const Setup s = setup();
+  String name;
+  for (const Gear& g : s.setups) {
+    if (g.id == id) name = g.name;
+  }
+  if (!s.known || name.isEmpty()) return SetupChoice::Busy;
+  slotpick::Slot slots[cfg::kProfileSlots];
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {
+    slots[i].setupId = goneSlots & (1u << i) ? 0 : s.slotSetup[i];
+    slots[i].stored = list[i].stored;
+    slots[i].recordings = list[i].recordings;
+  }
+  const slotpick::Pick p = slotpick::pick(slots, cfg::kProfileSlots, active, id);
+  if (p.slot < 0) return SetupChoice::Full;
+  if (!p.assign) {
+    std::lock_guard<std::mutex> lock(mtx);
+    adoptSlot = p.slot + 1;  // loop() wechselt und benennt
+    adoptName = name;
+    return SetupChoice::Switched;
+  }
+  JsonDocument d;
+  d["setup"] = id;
+  d["name"] = name;
+  if (!change(d, "/setup", p.slot + 1, name)) return SetupChoice::Busy;
+  goneSlots &= ~(1u << p.slot);  // der Platz ist wieder vergeben
+  return SetupChoice::Assigning;
 }
 
 String commaGrind(const String& grind) {
