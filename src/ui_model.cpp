@@ -275,7 +275,7 @@ int buildItems(SetItem* out, SetGroup group) {
 
 const char* itemLabel(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Profile:      return snap.setupId ? "Setup" : TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
     case SetItem::Source:       return TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento");
     case SetItem::VibThreshold: return TR("Vibr.-Schwelle", "Vibr. threshold", "Seuil vibr.", "Umbral vibr.", "Soglia vibr.");
     case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
@@ -319,7 +319,7 @@ const char* itemLabel(SetItem it) {
 
 const char* itemLabelLong(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
+    case SetItem::Profile:      return snap.setupId ? "Setup" : TR("Profil", "Profile", "Profil", "Perfil", "Profilo");
     case SetItem::Source:       return TR("Erkennung über", "Detection via", "Détection par", "Detección por", "Rilevamento tramite");
     case SetItem::VibThreshold: return TR("Vibrations-Schwelle", "Vibration threshold", "Seuil de vibration", "Umbral de vibración", "Soglia di vibrazione");
     case SetItem::Level:        return TR("Pegel-Schwelle", "Level threshold", "Seuil de niveau", "Umbral de nivel", "Soglia di livello");
@@ -415,7 +415,8 @@ String itemValue(SetItem it) {
   char buf[40];
   switch (it) {
     case SetItem::Profile:
-      snprintf(buf, sizeof(buf), "%u: %.14s", snap.activeSlot + 1, snap.profileName);
+      if (snap.setupId) snprintf(buf, sizeof(buf), "%s", snap.profileName);
+      else snprintf(buf, sizeof(buf), "%u: %.14s", snap.activeSlot + 1, snap.profileName);
       break;
     case SetItem::Source:
       snprintf(buf, sizeof(buf), "%s", vibration::modeName(static_cast<vibration::Mode>(snap.vibMode)));
@@ -614,8 +615,16 @@ void adjustItem(SetItem it, int dir) {
   DetectorSettings s = app().settings();
   switch (it) {
     case SetItem::Profile:
-      app().cmdSelectSlot((snap.activeSlot + cfg::kProfileSlots + dir) % cfg::kProfileSlots);
+    {
+      static SlotSummary list[cfg::kProfileSlots];
+      uint8_t to;
+      app().slots(list, to);
+      // Mit Setups von brewdb sind leere Plätze uninteressant, neue Setups wählt man am Tab5 oder auf der Webseite
+      do to = (to + cfg::kProfileSlots + dir) % cfg::kProfileSlots;
+      while (snap.setupId && !list[to].stored && to != snap.activeSlot);
+      if (to != snap.activeSlot) app().cmdSelectSlot(to);
       return;
+    }
     case SetItem::Source:
     case SetItem::VibThreshold: {
       vibration::Config c = vibration::config();

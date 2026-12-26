@@ -92,8 +92,7 @@ struct Setup {
   bool recipeElsewhere = false;  ///< eigenes Brühprofil, gehört aber zu einem anderen Setup
   uint32_t recipeSetupId = 0;    ///< Setup des eigenen Brühprofils
   String slotCoffee[cfg::kProfileSlots];  ///< Kaffee je Erkennungsprofil
-  uint32_t slotSetup[cfg::kProfileSlots] = {};  ///< Setup je Erkennungsprofil
-  String slotSetupName[cfg::kProfileSlots];
+  uint32_t slotSetup[cfg::kProfileSlots] = {};  ///< Setup je Erkennungsprofil laut brewdb (am Gerät zählt SlotSummary::setupId)
   std::vector<Gear> setups;   ///< alle eigenen Setups (leer: brewdb kennt keine oder ist noch alt)
   std::vector<Gear> baskets;  ///< Siebe des eingestellten Setups
 };

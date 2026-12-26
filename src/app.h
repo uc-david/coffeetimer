@@ -45,6 +45,7 @@ struct DetectionEvent {
 /// Kurzinfo zu einem Profil-Slot (für Listen auf Webseite und Display).
 struct SlotSummary {
   char name[ProfileSlot::kNameLen] = {};
+  uint32_t setupId = 0;       ///< Setup auf brewdb, zu dem die Aufnahmen gehören (0 = keins)
   bool stored = false;        ///< Datei vorhanden (sonst Standardprofil)
   bool isDefault = true;      ///< Standardprofil ohne Teach
   uint8_t recordings = 0;
@@ -58,6 +59,7 @@ struct StatusSnapshot {
   // Profil
   uint8_t activeSlot = 0;
   char profileName[ProfileSlot::kNameLen] = {};
+  uint32_t setupId = 0;           ///< Setup auf brewdb (0 = keins), profileName ist dann dessen Name
   bool profileDefault = true;     ///< Standardprofil ohne Teach
   bool lastSaveOk = true;         ///< letzter Speichervorgang erfolgreich
   bool profileValid = false;
@@ -185,7 +187,9 @@ class App {
   /// Wechselt den aktiven Slot (lädt Profil, Störgeräusche, Schwellen).
   void cmdSelectSlot(uint8_t slot);
   bool cmdRenameSlot(uint8_t slot, const String& name);
-  /// Löscht einen Slot (danach Standardprofil).
+  /// Ordnet die Aufnahmen eines Slots einem Setup auf brewdb zu (0 = löst sie) und nennt ihn so.
+  bool cmdSetSlotSetup(uint8_t slot, uint32_t setupId, const String& name);
+  /// Löscht einen Slot (danach Standardprofil). Der aktive bleibt bei seinem Setup.
   bool cmdDeleteSlot(uint8_t slot);
   /// Export als Text (Base64) bzw. Import aus Text in einen Slot.
   /// Export: jeder Teil (Pumpe+Einstellungen, Mühlen, Störgeräusche) und die

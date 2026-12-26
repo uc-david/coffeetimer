@@ -28,6 +28,7 @@ constexpr uint32_t kPartVersion = 2;
 constexpr uint32_t kPumpMagic = 0x50544350;   // "PCTP"
 constexpr uint32_t kNoiseMagic = 0x4E544350;  // "PCTN"
 constexpr uint32_t kGrindMagic = 0x47544350;  // "PCTG"
+constexpr uint32_t kSetupMagic = 0x53544350;  // "PCTS"
 constexpr uint32_t kTrainMagic = 0x54544350;  // "PCTT" Trainingsdaten des Klassifikators
 /// Trainingsdaten haben ihr eigenes, unverändertes Format.
 constexpr uint32_t kTrainVersion = 1;
@@ -154,6 +155,8 @@ bool parsePart(const uint8_t* data, size_t len, uint8_t part, ProfileSlot& out) 
 String slotBase(uint8_t slot) { return "/slot" + String(slot + 1); }
 String trainPath(uint8_t slot) { return slotBase(slot) + "_train.bin"; }
 
+String setupPath(uint8_t slot) { return slotBase(slot) + "_setup.bin"; }
+
 String partPath(uint8_t slot, uint8_t part) {
   switch (part) {
     case settings::kPartPump:     return slotBase(slot) + "_pump.bin";
@@ -218,7 +221,7 @@ bool readPart(uint8_t slot, uint8_t part, ProfileSlot& out) {
 void recoverTempFiles() {
   for (uint8_t slot = 0; slot < cfg::kProfileSlots; ++slot) {
     for (const String& path : {partPath(slot, settings::kPartPump), partPath(slot, settings::kPartNoise),
-                               partPath(slot, settings::kPartGrinders), trainPath(slot)}) {
+                               partPath(slot, settings::kPartGrinders), trainPath(slot), setupPath(slot)}) {
       const String tmp = path + ".tmp";
       if (!LittleFS.exists(tmp)) continue;
       if (LittleFS.exists(path)) {
@@ -297,7 +300,7 @@ bool deleteSlot(uint8_t slot) {
   if (!fsOk || slot >= cfg::kProfileSlots) return false;
   bool ok = true;
   for (const String& p : {partPath(slot, kPartPump), partPath(slot, kPartNoise), partPath(slot, kPartGrinders),
-                          trainPath(slot)}) {
+                          trainPath(slot), setupPath(slot)}) {
     if (LittleFS.exists(p)) ok = LittleFS.remove(p) && ok;
   }
   return ok;
@@ -422,6 +425,28 @@ bool decodePart(const String& in, uint8_t part, ProfileSlot& out) {
   }
   sanitize(out);
   return true;
+}
+
+uint32_t loadSetupId(uint8_t slot) {
+  std::vector<uint8_t> buf;
+  if (!fsOk || slot >= cfg::kProfileSlots || !readFile(setupPath(slot), buf, kMaxPartBytes)) return 0;
+  PartHeader h{};
+  uint32_t id = 0;
+  if (buf.size() != sizeof(h) + sizeof(id)) return 0;
+  memcpy(&h, buf.data(), sizeof(h));
+  if (h.magic != kSetupMagic || h.version != 1 || h.size != sizeof(id)) return 0;
+  memcpy(&id, buf.data() + sizeof(h), sizeof(id));
+  return id;
+}
+
+bool saveSetupId(uint8_t slot, uint32_t id) {
+  if (!fsOk || slot >= cfg::kProfileSlots) return false;
+  if (!id) return !LittleFS.exists(setupPath(slot)) || LittleFS.remove(setupPath(slot));
+  const PartHeader h{kSetupMagic, 1, sizeof(id)};
+  std::vector<uint8_t> buf(sizeof(h) + sizeof(id));
+  memcpy(buf.data(), &h, sizeof(h));
+  memcpy(buf.data() + sizeof(h), &id, sizeof(id));
+  return writeFile(setupPath(slot), buf);
 }
 
 uint8_t loadActiveSlot() {

@@ -77,6 +77,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   .pick td:last-child { white-space: nowrap; color: var(--muted); font-size: 13px; }
   .pick small, .now small { display: block; color: var(--muted); font-size: 12px; }
   .now td:first-child { color: var(--muted); font-size: 13px; width: 90px; } .now td:last-child { width: 1%; } .now td:nth-child(2) { text-align: left; }
+  .now th { text-align: left; color: var(--muted); font-size: 13px; padding: 14px 0 4px; }
   .now button, .pick button { min-width: 0; padding: 8px 12px; font-size: 13px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; }
@@ -180,13 +181,16 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card hidden" id="bdSetup" data-tab="brew">
     <h2>Brühen</h2>
     <table class="now"><tbody>
+      <tr><th colspan="3">Ausrüstung</th></tr>
       <tr id="bdRowSetup"><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
       <tr id="bdRowBasket"><td>Sieb</td><td colspan="2"><select id="bdBasket" aria-label="Sieb" style="width:100%;padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px" onchange="bdPost({ basket: +this.value })"></select></td></tr>
+      <tr><th colspan="3">Kaffee</th></tr>
       <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
       <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
-      <tr><td style="padding-left:18px">Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
-      <tr><td style="padding-left:18px">Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
-      <tr id="bdRowTarget"><td style="padding-left:18px">Ziel</td><td id="bdGoal" colspan="2"></td></tr>
+      <tr><th colspan="3">Werte zum Brühen</th></tr>
+      <tr><td>Mahlgrad</td><td id="bdGrind"></td><td><button id="bdGrindSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button onclick="grindBrewdb()">Ändern</button></td></tr>
+      <tr><td>Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
+      <tr id="bdRowTarget"><td>Ziel</td><td id="bdGoal" colspan="2"></td></tr>
     </tbody></table>
     <div id="bdPick" class="sdDetail hidden">
       <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
@@ -202,12 +206,12 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card" data-tab="setups">
     <h2>Setups</h2>
     <small style="color:var(--muted)">Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
-    <small style="color:var(--muted);display:block;margin-top:6px">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
+    <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
       die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
     <table id="slotTable" style="margin-top:8px"></table>
     <div class="field">
-      <label>Profil-Datei importieren in Platz
+      <label>Profil-Datei importieren in
         <select id="importSlot" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px"></select></label>
       <input type="file" id="importFile" accept=".json" style="width:100%;color:var(--muted)" onchange="readImportFile()">
       <div id="importParts" class="hidden" style="margin-top:8px">
@@ -525,17 +529,21 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Abbrechen":["Cancel","Annuler","Cancelar","Annulla"],
 "Letzte Bezüge":["Recent shots","Dernières extractions","Últimas extracciones","Ultime erogazioni"],
 "Historie löschen":["Clear history","Effacer l’historique","Borrar historial","Cancella cronologia"],
+"Löschen":["Delete","Supprimer","Borrar","Elimina"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
 "Brühen":["Brewing","Infusion","Extracción","Estrazione"],
 "Sieb":["Basket","Panier","Filtro","Filtro"],
 "Ziel":["Target","Objectif","Objetivo","Obiettivo"],
 "noch nicht eingelernt":["not learned yet","pas encore appris","aún no aprendido","non ancora appreso"],
 "gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren":["belongs to another setup, copy it on the Tab5 or on brewdb","appartient à un autre setup, à copier sur le Tab5 ou sur brewdb","pertenece a otro setup, cópialo en el Tab5 o en brewdb","appartiene a un altro setup, copialo sul Tab5 o su brewdb"],
-"Aufnahmen von Platz {0} löschen? Auf brewdb bleibt alles erhalten.":["Delete the recordings of slot {0}? Everything on brewdb is kept.","Supprimer les enregistrements de l’emplacement {0} ? Tout reste sur brewdb.","¿Borrar las grabaciones del espacio {0}? En brewdb se conserva todo.","Eliminare le registrazioni dello slot {0}? Su brewdb resta tutto."],
+"Aufnahmen am Gerät löschen? Auf brewdb bleibt alles erhalten.":["Delete the recordings on the device? Everything on brewdb is kept.","Supprimer les enregistrements de l’appareil ? Tout reste sur brewdb.","¿Borrar las grabaciones del dispositivo? En brewdb se conserva todo.","Eliminare le registrazioni sul dispositivo? Su brewdb resta tutto."],
+"Ausrüstung":["Equipment","Équipement","Equipo","Attrezzatura"],
+"Werte zum Brühen":["Brew values","Valeurs d’infusion","Valores de extracción","Valori di estrazione"],
+"doppelt, bitte eins löschen":["duplicate, please delete one","en double, supprime-en un","duplicado, borra uno","doppio, eliminane uno"],
 "Ein Setup ist eine Maschine mit ihrer Mühle. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.":["A setup is a machine with its grinder. Changing it changes detection, coffee and brew profile. Create new setups on brewdb.coffee under Devices.","Un setup est une machine avec son moulin. En changer change la détection, le café et le profil. Crée de nouveaux setups sur brewdb.coffee sous Devices.","Un setup es una máquina con su molino. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en brewdb.coffee en Devices.","Un setup è una macchina con il suo macinino. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su brewdb.coffee in Devices."],
 "Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.":["The brew profile brings grind setting, grind time and target. Applies to all new shots. Each setup remembers its own coffee.","Le profil apporte mouture, durée et objectif. Valable pour toutes les nouvelles extractions. Chaque setup garde son café.","El perfil trae molienda, tiempo y objetivo. Vale para todas las extracciones nuevas. Cada setup recuerda su café.","Il profilo porta macinatura, tempo e obiettivo. Vale per tutte le nuove erogazioni. Ogni setup ricorda il suo caffè."],
 "Jeder Platz speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere Plätze nutzen das Standardprofil (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each slot stores pump (levels), grinders, noises, settings and the AI training data. Empty slots use the default profile (detects steady loud sounds – teach recommended).","Chaque emplacement enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les emplacements vides utilisent le profil par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada espacio guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los espacios vacíos usan el perfil estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni slot salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Gli slot vuoti usano il profilo standard (rileva rumori forti e costanti – apprendimento consigliato)."],
-"Profil-Datei importieren in Platz":["Import profile file into slot","Importer un fichier de profil dans l’emplacement","Importar archivo de perfil en el espacio","Importa file profilo nello slot"],
+"Profil-Datei importieren in":["Import profile file into","Importer un fichier de profil dans","Importar archivo de perfil en","Importa file profilo in"],
 "Pumpe + Einstellungen + Profilname":["Pump + settings + profile name","Pompe + réglages + nom du profil","Bomba + ajustes + nombre del perfil","Pompa + impostazioni + nome profilo"],
 "Mühlen":["Grinders","Moulins","Molinos","Macinini"],
 "Störgeräusche":["Noises","Bruits","Ruidos","Rumori"],
@@ -960,7 +968,7 @@ function render(s) {
   tEl.style.cursor = weightKnown ? 'pointer' : '';
   $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Profil geht beim Neustart verloren!')
                         : s.running ? t('Bezug läuft …') : '';
-  $('profileLine').textContent = t('Profil {0}: {1}', s.profile.slot + 1, s.profile.name) +
+  $('profileLine').textContent = (s.profile.setup ? 'Setup: ' + s.profile.name : t('Profil {0}: {1}', s.profile.slot + 1, s.profile.name)) +
     (s.profile.isDefault ? t(' (Standardprofil – Teach empfohlen)') : '');
   if (s.profile.slot !== lastSlot) { lastSlot = s.profile.slot; settingsLoaded = false; loadProfiles(); }
 
@@ -1043,13 +1051,13 @@ function render(s) {
 
   // Profil / Netzwerk
   const p = s.profile;
-  $('profileInfo').innerHTML = p.isDefault
+  $('profileInfo').innerHTML = (p.setup ? kvs('Setup', esc(p.name)) : '') + (p.isDefault
     ? kvs('Pumpe', t('Standardprofil')) + '<span>' + t('Teach empfohlen') + '</span>'
     : kvs('Pumpe', t('{0} Aufnahme(n)', p.recordings)) +
       kvs('Qualität', p.quality.toFixed(0) + '/100') +
       kvs('Hintergrund', p.bgDb.toFixed(1) + ' dB') + kvs('Pumpe (leise)', p.pumpDb.toFixed(1) + ' dB') +
       kvs('Max. Schwankung', '±' + p.steadyThreshold.toFixed(1) + ' dB') +
-      kvs('Störgeräusche', p.noiseCount);
+      kvs('Störgeräusche', p.noiseCount));
   $('noiseClearBtn').disabled = !p.noiseCount;
   renderParts(p);
   // KI-Erkennung
@@ -1309,31 +1317,33 @@ function clearNoise() {
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
-    const row = (s, i, name, named) => {
+    const row = (s, i, name, named, twice) => {
       const info = (s.isDefault ? t('Pumpe') + ': ' + t('Standardprofil')
         : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
-      const active = i === p.active;
-      return `<tr><td>${active ? '▶ ' : ''}<b>${esc(name)}</b><br><small style="color:var(--muted)">${info}</small></td>` +
+      const active = i === p.active, empty = s.isDefault && !s.noise && !s.grinders;
+      return `<tr><td>${active ? '▶ ' : ''}<b>${esc(name)}</b><br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
         `<td style="white-space:nowrap">` +
         (active ? `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> ` : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        `<button style="min-width:0;padding:6px 10px" onclick="deleteSlot(${i})">🗑</button></td></tr>`;
+        (active && empty && s.setup ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>`;
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
     for (const g of p.setups) {
-      const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id && used(p.slots[i], i));
-      mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false)); });
+      const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id);
+      mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
       if (!mine.length) out.push(`<tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
         `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} })">${t('Wählen')}</button></td></tr>`);
     }
-    p.slots.forEach((s, i) => { if (!shown.has(i) && (!p.setups.length || used(s, i))) out.push(row(s, i, `${i + 1}. ${s.name}`, true)); });
+    const linked = p.setups.length || p.slots.some(s => s.setup);  // ohne Verbindung: Setups, zu denen es Aufnahmen gibt
+    p.slots.forEach((s, i) => { if (!shown.has(i) && (!linked || used(s, i))) out.push(row(s, i, linked ? s.name : `${i + 1}. ${s.name}`, !s.setup)); });
+    $('slotHint').classList.toggle('hidden', !!linked);
     $('slotTable').innerHTML = out.join('');
-    $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${i + 1}. ${esc(s.name)}</option>`).join('');
+    $('importSlot').innerHTML = p.slots.map((s, i) => `<option value="${i}" ${i === p.active ? 'selected' : ''}>${s.setup ? '' : i + 1 + '. '}${esc(s.name)}</option>`).join('');
   } catch (e) { /* nächster Versuch beim nächsten Wechsel */ }
 }
 async function slotAction(action, slot, extra) {
@@ -1346,7 +1356,7 @@ function renameSlot(i) {
   if (name) slotAction('rename', i, { name });
 }
 function deleteSlot(i) {
-  if (confirm(t('Aufnahmen von Platz {0} löschen? Auf brewdb bleibt alles erhalten.', i + 1))) slotAction('delete', i);
+  if (confirm(t('Aufnahmen am Gerät löschen? Auf brewdb bleibt alles erhalten.'))) slotAction('delete', i);
 }
 let pendingImport = null;  // gelesene Profil-Datei
 /** Datei lesen und anzeigen, welche Teile sie enthält. */

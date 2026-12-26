@@ -30,6 +30,7 @@ namespace {
 
 constexpr const char* kUrl = "https://brewdb.coffee/api/v1";
 constexpr const char* kDir = "/brewdb";
+constexpr size_t kMaxListed = 30;          ///< mehr Setups nennt brewdb nicht
 constexpr size_t kMaxQueue = 50;           ///< danach fällt der älteste Bezug weg
 constexpr size_t kMaxPoints = 300;         ///< mehr Punkte speichert brewdb nicht
 constexpr uint32_t kKeepWarmMs = 20000;    ///< Verbindung nach der letzten Nutzung noch offen halten
@@ -66,6 +67,8 @@ struct Job {
   String path, body;
   uint8_t slot = 0;   ///< Change: für dieses Erkennungsprofil (ab 1)
   String adopt;       ///< Setup zugeordnet: danach auf slot wechseln und ihn so nennen
+  uint32_t adoptId = 0;
+  bool silent = false;  ///< ohne Meldung
 };
 Job job;                             ///< geschützt durch mtx
 brewdb::Setup setup_;                ///< geschützt durch mtx
@@ -78,6 +81,7 @@ std::atomic<bool> setupWanted{false};  ///< Einstellung vom Server lesen
 std::atomic<uint8_t> slot{1};          ///< aktives Erkennungsprofil (ab 1)
 String slotName;                       ///< geschützt durch mtx
 uint8_t adoptSlot = 0;                 ///< geschützt durch mtx; loop() wechselt auf diesen Platz (ab 1) …
+uint32_t adoptId = 0;                  ///< geschützt durch mtx
 String adoptName;                      ///< geschützt durch mtx; … und nennt ihn wie das Setup
 std::atomic<bool> namesWanted{false};  ///< Platznamen mit den Setups auf brewdb abgleichen
 std::atomic<uint32_t> goneSlots{0};    ///< am Gerät gelöschte Plätze (Bitmaske), die brewdb noch kennt
@@ -222,7 +226,6 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     if (n < 1 || n > static_cast<int>(cfg::kProfileSlots)) continue;
     s.slotCoffee[n - 1] = o["coffee"] | "";
     s.slotSetup[n - 1] = o["setup"] | 0u;
-    s.slotSetupName[n - 1] = o["setup_name"] | "";
   }
   std::lock_guard<std::mutex> lock(mtx);
   setup_ = s;
@@ -252,9 +255,11 @@ void runJob(Link& link, const char* key, uint32_t gen) {
     else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
   } else if (j.kind == Job::Kind::Change) {
     takeSetup(a, j.slot);
+    if (j.slot != slot) setupWanted = true;
     if (j.adopt.length()) {
       std::lock_guard<std::mutex> lock(mtx);
       adoptSlot = j.slot;
+      adoptId = j.adoptId;
       adoptName = j.adopt;
     }
     msg = j.adopt.length() ? String(TR("Setup gewählt: ", "Setup selected: ", "Setup choisi : ", "Setup elegido: ", "Setup scelto: ")) + j.adopt
@@ -291,7 +296,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
     list_.loading = false;
     ++list_.seq;
   }
-  if (msg.length()) {
+  if (msg.length() && !j.silent) {
     jobResult = msg;
     ++jobSeq;
   }
@@ -556,18 +561,31 @@ bool startJob(const Job& j) {
 }
 
 /// Änderung für das aktive Erkennungsprofil, oder forSlot (ab 1) einem Setup zuordnen.
-bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0, const String& adopt = String()) {
+bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0, const String& adopt = String(), bool silent = false) {
   Job j;
   j.kind = Job::Kind::Change;
   j.path = path;
   j.slot = forSlot ? forSlot : slot.load();
   j.adopt = adopt;
+  j.adoptId = doc["setup"] | 0u;
+  j.silent = silent;
   doc["slot"] = j.slot;
   serializeJson(doc, j.body);
   return startJob(j);
 }
 
-/// Plätze so nennen wie ihre Setups auf brewdb, gewählte Setups aktivieren, gelöschte Plätze merken. Alle 500 ms aus loop().
+/// So heißt ein Platz: der Name des Setups, gekürzt auf die Länge am Gerät.
+String slotLabel(const String& name) {
+  char n[ProfileSlot::kNameLen];
+  slotpick::copyName(n, sizeof(n), name.c_str());
+  return n;
+}
+
+void fillSlots(slotpick::Slot* out, const SlotSummary* list) {
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) out[i] = {list[i].setupId, list[i].stored, list[i].recordings};
+}
+
+/// Gewählte Setups aktivieren, Zuordnung und Namen mit brewdb abgleichen, gelöschte Plätze merken. Alle 500 ms aus loop().
 void syncSlots(const StatusSnapshot& snap) {
   static SlotSummary list[cfg::kProfileSlots];
   static uint32_t storedBefore = 0;
@@ -584,25 +602,58 @@ void syncSlots(const StatusSnapshot& snap) {
   if (snap.timerRunning || snap.teachPhase != TeachPhase::Idle) return;  // nicht mitten im Bezug ins Flash schreiben
 
   uint8_t to = 0;
-  String name, wanted[cfg::kProfileSlots];
+  uint32_t id = 0;
+  String name;
+  static brewdb::Setup bd;
+  bool compare = false;
   {
     std::lock_guard<std::mutex> lock(mtx);
     to = adoptSlot;
+    id = adoptId;
     name = adoptName;
     adoptSlot = 0;
-    if (!to && namesWanted.exchange(false) && setup_.known) {
-      for (size_t i = 0; i < cfg::kProfileSlots; ++i) wanted[i] = setup_.slotSetupName[i];
+    if (to) namesWanted = false;  // nach dem Wechsel kommen neue Angaben von brewdb
+    else if (setup_.known && !jobWaiting && !jobBusy && namesWanted.exchange(false)) {
+      compare = true;
+      bd = setup_;
     }
   }
   if (to) {
+    if (!app().cmdSetSlotSetup(to - 1, id, slotLabel(name))) Serial.println("[brewdb] Setup nicht gespeichert");
     if (to - 1 != active) app().cmdSelectSlot(to - 1);
-    wanted[to - 1] = name;
+    return;
   }
-  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {
-    if (wanted[i].isEmpty() || (!list[i].stored && i + 1 != to)) continue;
-    char n[ProfileSlot::kNameLen];
-    slotpick::copyName(n, sizeof(n), wanted[i].c_str());
-    if (n[0] && (strcmp(n, list[i].name) || !list[i].stored)) app().cmdRenameSlot(i, n);
+  if (!compare || bd.setups.empty()) return;
+
+  const auto nameOf = [&](uint32_t setupId) {
+    for (const brewdb::Gear& g : bd.setups) {
+      if (g.id == setupId) return g.name;
+    }
+    return String();
+  };
+  slotpick::Slot slots[cfg::kProfileSlots];
+  fillSlots(slots, list);
+  const slotpick::Step step = slotpick::reconcile(slots, bd.slotSetup, cfg::kProfileSlots, active, [&](uint32_t setupId) {
+    return nameOf(setupId).length() || bd.setups.size() >= kMaxListed;  // brewdb nennt nur die neuesten
+  });
+  switch (step.todo) {
+    case slotpick::Todo::Take:
+    case slotpick::Todo::Drop:
+      // Schlägt das Speichern fehl, erst mit den nächsten Angaben von brewdb wieder versuchen
+      if (app().cmdSetSlotSetup(step.slot, step.id, slotLabel(nameOf(step.id)))) namesWanted = true;
+      return;
+    case slotpick::Todo::Follow: brewdb::chooseSetup(step.id); return;
+    case slotpick::Todo::Repair: {
+      JsonDocument d;
+      d["setup"] = step.id;
+      change(d, "/setup", step.slot + 1, "", true);
+      return;
+    }
+    default: break;
+  }
+  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {  // auf brewdb umbenannt?
+    const String n = slots[i].setupId ? slotLabel(nameOf(slots[i].setupId)) : String();
+    if (n.length() && n != list[i].name) app().cmdRenameSlot(i, n);
   }
 }
 
@@ -641,24 +692,25 @@ void loop() {
     app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
     if (snap.activeSlot + 1 != slot || slotName != snap.profileName) {
-      if (snap.activeSlot + 1 != slot) {  // bis brewdb antwortet, gilt nur, was je Platz bekannt ist
+      if (snap.activeSlot + 1 != slot) {  // bis brewdb antwortet, gilt nur, was am Gerät bekannt ist
         const uint8_t i = snap.activeSlot;
         brewdb::Setup n;
         n.setups = setup_.setups;
         for (size_t k = 0; k < cfg::kProfileSlots; ++k) {
           n.slotCoffee[k] = setup_.slotCoffee[k];
           n.slotSetup[k] = setup_.slotSetup[k];
-          n.slotSetupName[k] = setup_.slotSetupName[k];
         }
         n.coffee = n.slotCoffee[i];
-        n.setupId = n.slotSetup[i];
-        n.setupName = n.slotSetupName[i];
         setup_ = n;
       }
       slot = snap.activeSlot + 1;
       slotName = snap.profileName;
       setupWanted = true;
       retryMs = 0;
+    }
+    if (!setup_.known) {
+      setup_.setupId = snap.setupId;
+      setup_.setupName = snap.setupId ? snap.profileName : "";
     }
   }
   if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running && !firmwareWanted)) return;
@@ -834,18 +886,15 @@ SetupChoice chooseSetup(uint32_t id) {
   for (const Gear& g : s.setups) {
     if (g.id == id) name = g.name;
   }
-  if (!s.known || name.isEmpty()) return SetupChoice::Busy;
+  if (name.isEmpty()) return SetupChoice::Busy;
   slotpick::Slot slots[cfg::kProfileSlots];
-  for (size_t i = 0; i < cfg::kProfileSlots; ++i) {
-    slots[i].setupId = goneSlots & (1u << i) ? 0 : s.slotSetup[i];
-    slots[i].stored = list[i].stored;
-    slots[i].recordings = list[i].recordings;
-  }
+  fillSlots(slots, list);
   const slotpick::Pick p = slotpick::pick(slots, cfg::kProfileSlots, active, id);
   if (p.slot < 0) return SetupChoice::Full;
   if (!p.assign) {
     std::lock_guard<std::mutex> lock(mtx);
     adoptSlot = p.slot + 1;  // loop() wechselt und benennt
+    adoptId = id;
     adoptName = name;
     return SetupChoice::Switched;
   }

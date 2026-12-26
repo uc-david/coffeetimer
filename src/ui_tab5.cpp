@@ -1060,7 +1060,7 @@ void drawMain() {
   text(status, kMargin + 34, sy, fTitle, statusCol, textdatum_t::middle_left);
   const int left = kMargin + 34 + canvas.textWidth(status) + 24;
   if (left < kMargin + leftW - 120) {  // Profil nur, wenn daneben noch Platz ist
-    String prof = String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
+    String prof = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
     if (snap.profileDefault) prof += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
     // Mit brewdb zählt der Kaffee, nicht der Name der Erkennung
     static brewdb::Setup bd;
@@ -1589,6 +1589,7 @@ void drawBrew(int& y) {
     const brewdb::Setup s = brewdb::setup();
     const char* loading = TR("lädt …", "loading …", "chargement …", "cargando …", "caricamento …");
     const char* none = TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto");
+    drawSection(y, TR("Ausrüstung", "Equipment", "Équipement", "Equipo", "Attrezzatura"));
     if (s.setups.size() || s.setupId) {
       const RowBtn setupBtn[] = {{TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), Act::Tab, static_cast<int>(Tab::Setups), Style::Accent}};
       drawButtonRow(y, "Setup", s.setupSub.c_str(), s.setupId ? s.setupName : String(s.known ? none : loading), setupBtn, 1, s.setupId ? C.accent : C.muted);
@@ -1598,11 +1599,11 @@ void drawBrew(int& y) {
                     s.basketId ? s.basket : String(s.known ? "–" : loading), basketBtn, s.baskets.size() > 1 ? 1 : 0, s.basketId ? C.accent : C.muted);
       y += rowH;
     }
+    drawSection(y, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"));
     const RowBtn coffeeBtn[] = {{TR("WECHSELN", "CHANGE", "CHANGER", "CAMBIAR", "CAMBIA"), Act::BdCoffees, 0, Style::Accent}};
     drawButtonRow(y, TR("Kaffee", "Coffee", "Café", "Café", "Caffè"), s.roaster.c_str(),
                   s.coffee.length() ? s.coffee : String(s.known ? TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto") : loading), coffeeBtn, 1, s.coffee.length() ? C.accent : C.muted);
     y += rowH;
-    // Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit, deshalb stehen sie eingerückt darunter
     const RowBtn recipeBtn[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdRecipes, 0, Style::Accent}};
     drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), "",
                   s.recipe.length() ? s.recipe : String(s.known ? TR("keins", "none", "aucun", "ninguno", "nessuno") : loading),
@@ -1610,10 +1611,12 @@ void drawBrew(int& y) {
     y += rowH;
     if (s.recipeElsewhere) {
       const RowBtn copyBtn[] = {{TR("KOPIEREN", "COPY", "COPIER", "COPIAR", "COPIA"), Act::BdCopyCurrent, 0, Style::Accent}};
-      drawButtonRow(y, TR("      gehört zu einem anderen Setup", "      belongs to another setup", "      appartient à un autre setup", "      pertenece a otro setup", "      appartiene a un altro setup"),
+      drawButtonRow(y, TR("gehört zu einem anderen Setup", "belongs to another setup", "appartient à un autre setup", "pertenece a otro setup", "appartiene a un altro setup"),
                     TR("KOPIEREN legt eins für dieses Setup an", "COPY creates one for this setup", "COPIER en crée un pour ce setup", "COPIAR crea uno para este setup", "COPIA ne crea uno per questo setup"), "", copyBtn, 1, C.warn);
       y += rowH;
     }
+    // Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit
+    drawSection(y, TR("Werte zum Brühen", "Brew values", "Valeurs d’infusion", "Valores de extracción", "Valori di estrazione"));
     const bool compare = s.recipe.length() && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
     const bool differs = compare && s.recipeGrind.length() && s.grind != s.recipeGrind;
     const bool canSave = compare && s.recipeMine && s.grind.length() && s.grind != s.recipeGrind;
@@ -1624,7 +1627,7 @@ void drawBrew(int& y) {
     int n = 0;
     if (canSave) grindBtn[n++] = {TR("INS PROFIL", "TO PROFILE", "AU PROFIL", "AL PERFIL", "NEL PROFILO"), Act::BdGrindSave, 0, Style::Plain};
     grindBtn[n++] = {TR("ÄNDERN", "CHANGE", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::BdGrind, 0, Style::Accent};
-    drawButtonRow(y, TR("      Mahlgrad", "      Grind setting", "      Mouture", "      Molienda", "      Macinatura"), grindHint.c_str(),
+    drawButtonRow(y, TR("Mahlgrad", "Grind setting", "Mouture", "Molienda", "Macinatura"), grindHint.c_str(),
                   s.grind.length() ? s.grind : String(s.known ? "–" : loading), grindBtn, n, s.grind.length() ? (differs ? C.warn : C.accent) : C.muted);
     y += rowH;
     // Mahldauer: Einstellung der Mühle, daneben was das Mikrofon zuletzt gemessen hat
@@ -1641,12 +1644,12 @@ void drawBrew(int& y) {
     if (compare && s.recipeMine && set && !same(s.grindTimeS, s.recipeGrindTimeS)) timeBtn[n++] = {TR("INS PROFIL", "TO PROFILE", "AU PROFIL", "AL PERFIL", "NEL PROFILO"), Act::BdGrindSave, 0, Style::Plain};
     if (!isnan(measured) && !(fabsf(measured - s.grindTimeS) < 0.08f)) timeBtn[n++] = {TR("MESSWERT", "MEASURED", "MESURE", "MEDIDA", "MISURA"), Act::BdGrindMeasured, 0, Style::Plain};
     timeBtn[n++] = {TR("ÄNDERN", "CHANGE", "MODIFIER", "CAMBIAR", "MODIFICA"), Act::BdGrindTime, 0, Style::Accent};
-    drawButtonRow(y, TR("      Mahldauer", "      Grind time", "      Durée de mouture", "      Tiempo de molienda", "      Tempo di macinatura"), timeHint.c_str(),
+    drawButtonRow(y, TR("Mahldauer", "Grind time", "Durée de mouture", "Tiempo de molienda", "Tempo di macinatura"), timeHint.c_str(),
                   set ? grindSeconds(s.grindTimeS) + " s" : String(s.known ? "–" : loading), timeBtn, n, set ? (timeDiffers ? C.warn : C.accent) : C.muted);
     y += rowH;
     const String target = recipeTarget(s.doseG, s.yieldG, s.timeS);
     if (target.length()) {
-      drawInfoRow(y, TR("      Ziel", "      Target", "      Objectif", "      Objetivo", "      Obiettivo"), "", target, C.accent);
+      drawInfoRow(y, TR("Ziel", "Target", "Objectif", "Objetivo", "Obiettivo"), "", target, C.accent);
       y += rowH;
     }
   }
@@ -1665,18 +1668,20 @@ void learnedHint(char* hint, size_t size, const SlotSummary& sl) {
 }
 
 /// Zeile für einen Platz. Mit Setup kommt der Name von brewdb, sonst ist er frei wählbar.
-void drawSlotRow(int& y, uint8_t i, bool active, const char* name, bool named) {
+void drawSlotRow(int& y, uint8_t i, bool active, const char* name, bool named, bool twice = false) {
   const SlotSummary& sl = slotList[i];
   char label[96], hint[160] = "";
   snprintf(label, sizeof(label), "%s%s", name, active ? TR("  – aktiv", "  – active", "  – actif", "  – activo", "  – attivo") : "");
+  if (twice) appendf(hint, sizeof(hint), "%s", TR("doppelt, bitte eins löschen  ·  ", "duplicate, please delete one  ·  ", "en double, supprime-en un  ·  ", "duplicado, borra uno  ·  ", "doppio, eliminane uno  ·  "));
   learnedHint(hint, sizeof(hint), sl);
   RowBtn b[4];
   int n = 0;
+  const bool empty = sl.isDefault && !sl.grinderCount && !sl.noiseCount;
   if (active) b[n++] = {TR("EINLERNEN", "TEACH", "APPRENDRE", "APRENDER", "IMPARA"), Act::Teach, 0, sl.isDefault ? Style::Accent : Style::Plain};
   else b[n++] = {TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::SlotSelect, i, Style::Accent};
   if (named) b[n++] = {TR("NAME", "NAME", "NOM", "NOMBRE", "NOME"), Act::SlotRename, i, Style::Plain};
   b[n++] = {TR("TEXT", "TEXT", "TEXTE", "TEXTO", "TESTO"), Act::SlotText, i, Style::Plain};
-  if (sl.stored) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::SlotDelete, i, Style::Danger};
+  if (sl.stored && !(active && empty && sl.setupId)) b[n++] = {TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"), Act::SlotDelete, i, Style::Danger};
   drawButtonRow(y, label, hint, "", b, n, C.accent);
   y += rowH;
 }
@@ -1692,21 +1697,23 @@ void drawSetups(int& y) {
     brewdb::keepWarm();
   }
   const brewdb::Setup bd = brewdb::setup();
-  const bool linked = on && !bd.setups.empty();
+  // Ohne Verbindung zeigt das Gerät die Setups, zu denen es Aufnahmen hat
+  bool linked = on && !bd.setups.empty();
+  for (const SlotSummary& sl : slotList) linked |= on && sl.setupId;
   setupIds.clear();
   bool shown[cfg::kProfileSlots] = {};
   if (linked) {
     for (const brewdb::Gear& g : bd.setups) {
       setupIds.push_back(g.id);
       int count = 0, nr = 0;
-      const auto here = [&](uint8_t i) { return bd.slotSetup[i] == g.id && (i == active || slotList[i].stored); };
+      const auto here = [&](uint8_t i) { return slotList[i].setupId == g.id; };
       for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) count += here(i);
       for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
         if (!here(i)) continue;
         shown[i] = true;
         String name = g.name;
         if (count > 1) name += " (" + String(++nr) + ")";  // dasselbe Setup auf mehreren Plätzen
-        drawSlotRow(y, i, i == active, name.c_str(), false);
+        drawSlotRow(y, i, i == active, name.c_str(), false, count > 1);
       }
       if (!count) {
         const RowBtn b[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdSetup, static_cast<int>(setupIds.size()) - 1, Style::Accent}};
@@ -1715,6 +1722,11 @@ void drawSetups(int& y) {
         y += rowH;
       }
     }
+    for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+      if (shown[i] || !slotList[i].setupId) continue;
+      shown[i] = true;
+      drawSlotRow(y, i, i == active, slotList[i].name, false);
+    }
     bool rest = false;
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && (i == active || slotList[i].stored);
     if (rest) drawSection(y, TR("Ohne Setup auf brewdb", "Without a setup on brewdb", "Sans setup sur brewdb", "Sin setup en brewdb", "Senza setup su brewdb"));
@@ -1722,7 +1734,8 @@ void drawSetups(int& y) {
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
     if (shown[i] || (linked && i != active && !slotList[i].stored)) continue;
     char name[48];
-    snprintf(name, sizeof(name), "%u. %s", i + 1, slotList[i].name);
+    if (linked) snprintf(name, sizeof(name), "%s", slotList[i].name);
+    else snprintf(name, sizeof(name), "%u. %s", i + 1, slotList[i].name);
     drawSlotRow(y, i, i == active, name, true);
   }
   if (on) {
@@ -1864,7 +1877,9 @@ int drawOverview(int y) {
                                 : (net::connected() ? net::networkName() : String(TR("verbinde …", "connecting …", "connexion …", "conectando …", "connessione …"))),
                 net::connected() ? C.ok : C.warn};
   lines[n++] = {TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), "http://" + net::ip() + "   ·   http://coffeetimer.local", C.text};
-  snprintf(buf, sizeof(buf), "%u: %s%s", snap.activeSlot + 1, snap.profileName,
+  char nr[8] = "";
+  if (!snap.setupId) snprintf(nr, sizeof(nr), "%u: ", snap.activeSlot + 1);
+  snprintf(buf, sizeof(buf), "%s%s%s", nr, snap.profileName,
            snap.profileDefault ? TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)") : "");
   lines[n++] = {"Setup", buf, snap.profileDefault ? C.warn : C.ok};
   if (snap.profileDefault) {
@@ -1931,7 +1946,12 @@ int drawOverview(int y) {
 
 void drawMenu() {
   drawTabs();
-  if (!portrait) text(tabLabel(tab), paneX, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  // Diese Einstellungen und Aufnahmen gelten nur für das aktive Setup
+  const bool perSetup = tab == Tab::Detection || tab == Tab::Learned;
+  if (!portrait) {
+    const String title = String(tabLabel(tab)) + (perSetup ? String("  ·  ") + snap.profileName : String());
+    text(title, paneX, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
+  }
 
   // Liste mit Verschiebung, auf den Bereich unter der Überschrift begrenzt
   const int viewH = paneBottom - paneTop;
@@ -1940,6 +1960,7 @@ void drawMenu() {
   clipTop = paneTop;
   clipBottom = paneBottom;
   int y = paneTop - menuScroll;
+  if (portrait && perSetup) drawSection(y, (String("Setup: ") + snap.profileName).c_str());
   switch (tab) {
     case Tab::Overview: y += drawOverview(y); break;
     case Tab::Brew:     drawBrew(y); break;

@@ -99,6 +99,7 @@ void handleStatus() {
   JsonObject prof = doc["profile"].to<JsonObject>();
   prof["slot"] = s.activeSlot;
   prof["name"] = s.profileName;
+  prof["setup"] = s.setupId;
   prof["isDefault"] = s.profileDefault;
   prof["saveOk"] = s.lastSaveOk;
   prof["valid"] = s.profileValid;
@@ -340,7 +341,10 @@ void handleStatus() {
     // Ändert sich, sobald die Liste der Setups neu geladen werden muss
     String key;
     for (const brewdb::Gear& g : st.setups) key += String(g.id) + g.name + "|";
-    for (uint32_t id : st.slotSetup) key += String(id) + ",";
+    static SlotSummary slots[cfg::kProfileSlots];
+    uint8_t active;
+    app().slots(slots, active);
+    for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + ",";
     su["setupsKey"] = key;
     const brewdb::Import im = brewdb::importStatus();
     bd["import"]["running"] = im.running;
@@ -504,7 +508,7 @@ void handleProfiles() {
   JsonArray arr = doc["slots"].to<JsonArray>();
   for (const SlotSummary& s : list) {
     JsonObject o = arr.add<JsonObject>();
-    o["setup"] = bd.slotSetup[&s - list];
+    o["setup"] = bc.enabled && bc.key[0] ? s.setupId : 0;
     o["name"] = s.name;
     o["stored"] = s.stored;
     o["isDefault"] = s.isDefault;

@@ -533,6 +533,7 @@ void App::snapshot(StatusSnapshot& out) {
 
   out.activeSlot = activeSlot_;
   memcpy(out.profileName, slotName_, sizeof(out.profileName));
+  out.setupId = summaries_[activeSlot_].setupId;
   out.profileDefault = profile_.isDefault();
   out.lastSaveOk = lastSaveOk_;
   out.micGain = micGain_;
@@ -904,6 +905,7 @@ void App::refreshSummariesLocked() {
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
     const bool stored = settings::loadSlot(i, slotBuf());
     summarize(slotBuf(), stored, summaries_[i]);
+    summaries_[i].setupId = settings::loadSetupId(i);
   }
 }
 
@@ -940,15 +942,36 @@ bool App::cmdRenameSlot(uint8_t slot, const String& name) {
   return ok;
 }
 
+bool App::cmdSetSlotSetup(uint8_t slot, uint32_t setupId, const String& name) {
+  if (slot >= cfg::kProfileSlots) return false;
+  {
+    Lock lock(mutex_);
+    if (summaries_[slot].setupId != setupId) {
+      if (!settings::saveSetupId(slot, setupId)) return false;
+      summaries_[slot].setupId = setupId;
+    }
+  }
+  return name.isEmpty() || cmdRenameSlot(slot, name);
+}
+
 bool App::cmdDeleteSlot(uint8_t slot) {
   if (slot >= cfg::kProfileSlots) return false;
   Lock lock(mutex_);
+  // Der aktive bleibt bei seinem Setup, nur die Aufnahmen sind weg
+  const uint32_t setupId = slot == activeSlot_ ? summaries_[slot].setupId : 0;
+  char name[ProfileSlot::kNameLen];
+  memcpy(name, summaries_[slot].name, sizeof(name));
   const bool ok = settings::deleteSlot(slot);
   settings::defaultSlot(slot, slotBuf());
   summarize(slotBuf(), false, summaries_[slot]);
+  summaries_[slot].setupId = setupId;
   if (slot == activeSlot_) {
     teach_.cancel();
     loadSlotLocked(slot);
+    if (setupId) {
+      memcpy(slotName_, name, sizeof(slotName_));
+      return settings::saveSetupId(slot, setupId) && persistLocked(settings::kPartPump) && ok;
+    }
   }
   return ok;
 }
@@ -1069,7 +1092,7 @@ bool App::cmdImportSlot(uint8_t slot, uint8_t parts, const String& pump, const S
   if (slot == activeSlot_ && settingsDirty_) persistLocked(settings::kPartPump);
   ProfileSlot& dst = slotLocked(slot);
   if (parts & settings::kPartPump) {
-    memcpy(dst.name, src->name, sizeof(dst.name));
+    if (!summaries_[slot].setupId) memcpy(dst.name, src->name, sizeof(dst.name));  // sonst gilt der Name des Setups
     dst.pump = src->pump;
     dst.settings = src->settings;
   }

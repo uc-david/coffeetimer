@@ -140,6 +140,11 @@ bool deleteSlot(uint8_t slot);
 /// Ist der Slot belegt (gespeicherte Datei vorhanden)?
 bool slotExists(uint8_t slot);
 
+/// Setup auf brewdb, zu dem die Aufnahmen gehören (eigene Datei /slotN_setup.bin, 0 = keins).
+/// deleteSlot() entfernt sie mit.
+uint32_t loadSetupId(uint8_t slot);
+bool saveSetupId(uint8_t slot, uint32_t id);
+
 /// Trainingsdaten des Klassifikators (eigene Datei /slotN_train.bin).
 /// load: false = keine/ungültige Datei (set ist dann leer).
 bool loadTraining(uint8_t slot, classifier::TrainingSet& set);
