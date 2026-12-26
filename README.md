@@ -198,6 +198,10 @@ Die Karte darf im Betrieb gesteckt, gezogen und gewechselt werden, das Tab5 erke
   (neueste zuerst) zeigt Datum, Setup, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
   ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Setup,
   Maschine und die Brühkurve; **« NEUER** / **ÄLTER »** blättert.
+- **Gelungenen Bezug ins Brühprofil (Tab5, mit brewdb):** Bezug öffnen, *INS PROFIL* zweimal tippen. Kurve, Dosis,
+  Ertrag, Zeit, Mahlgrad und eingestellte Mahldauer ersetzen die im eigenen Brühprofil, mit dem er gebrüht wurde. Titel,
+  Notizen, Temperatur und Ausrüstung bleiben. Der Bezug muss eine Brühkurve haben, schon auf brewdb sein und dort noch zu
+  Kaffee und Setup des Profils passen. Auf brewdb geht dasselbe im Tagebuch.
 - **Webseite:** Bereich *Letzte Bezüge*. Mit Karte kommt die Liste von dort, sonst zeigt er die Bezüge seit dem
   Start. Klick zeigt Angaben und Brühkurve,
   *Kurve als CSV* bzw. *Alle als CSV* lädt die Dateien herunter.

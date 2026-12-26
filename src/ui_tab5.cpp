@@ -176,7 +176,7 @@ enum class Act : uint8_t {
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
   SlotSelect, SlotRename, SlotText, SlotDelete, GearForget, GrinderLink, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
-  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete,
+  SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete, SdSave,
   BdKey, BdToggle, BdSetup, BdCopyCurrent, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
   RcEdit, RcMinus, RcPlus, RcSave,
   WifiScan, WifiPick, WifiOther, WifiAp,
@@ -2999,11 +2999,25 @@ void drawShotDetail() {
   text(sdDate(e.stamp), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
   char buf[64];
   snprintf(buf, sizeof(buf), "%u / %u", (unsigned)(sdSel + 1), (unsigned)sdTotal);
-  constexpr int delW = 190;
+  const int delW = portrait ? 160 : 190;
   const bool sure = pending(Act::SdDelete, sdSel);
   button(x + w - delW, kContentTop - 4, delW, 56, sure ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : TR("LÖSCHEN", "DELETE", "SUPPRIMER", "BORRAR", "ELIMINA"),
          sure ? C.err : C.raised, sure ? C.dark : C.text, Act::SdDelete, sdSel);
-  text(buf, x + w - delW - 24, kContentTop + 24, fText, C.muted, textdatum_t::middle_right);
+  int left = x + w - delW - 24;  // linke Kante der Bedienelemente
+  const brewdb::Config bc = brewdb::config();
+  if (bc.enabled && bc.key[0] && sdCurveN >= 2 && e.stamp[0]) {  // Kurve und Werte ins Brühprofil auf brewdb
+    brewdb::keepWarm();
+    const int saveW = portrait ? 190 : 220;
+    const bool ask = pending(Act::SdSave, sdSel);
+    left += 8 - saveW;
+    button(left, kContentTop - 4, saveW, 56, ask ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : TR("INS PROFIL", "TO PROFILE", "AU PROFIL", "AL PERFIL", "NEL PROFILO"),
+           ask ? C.accent : C.raised, ask ? C.dark : C.text, Act::SdSave, sdSel);
+    left -= 24;
+  }
+  font(fTitle);
+  const int dateRight = x + canvas.textWidth(sdDate(e.stamp)) + 16;
+  font(fText);
+  if (left - canvas.textWidth(buf) > dateRight) text(buf, left, kContentTop + 24, fText, C.muted, textdatum_t::middle_right);  // hochkant fehlt der Platz
 
   // Angaben als Kacheln: Wert groß, Bezeichnung klein
   struct Fact { const char* label; String value; };
@@ -3419,6 +3433,11 @@ void handleAct(const Zone& z) {
       } else {
         toast(TR("Löschen gerade nicht möglich", "Cannot delete right now", "Suppression impossible pour l’instant", "No se puede borrar ahora", "Eliminazione non possibile ora"));
       }
+      break;
+    case Act::SdSave:
+      if (sdSel < 0 || sdSel >= static_cast<int>(sdList.size()) || !confirmTap(z.act, z.arg)) break;
+      if (brewdb::saveShot(sdList[sdSel].stamp)) toast(TR("Übernehme ins Brühprofil …", "Saving to the brew profile …", "Enregistrement dans le profil …", "Guardando en el perfil …", "Salvataggio nel profilo …"));
+      else brewdbBusy();
       break;
     case Act::SdReload:
       sdReload();

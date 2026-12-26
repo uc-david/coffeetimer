@@ -69,6 +69,7 @@ struct Job {
   String adopt;       ///< Setup zugeordnet: danach auf slot wechseln und ihn so nennen
   uint32_t adoptId = 0;
   bool silent = false;  ///< ohne Meldung
+  bool shot = false;    ///< Bezug ins Brühprofil übernehmen (eigene Meldungen)
 };
 Job job;                             ///< geschützt durch mtx
 brewdb::Setup setup_;                ///< geschützt durch mtx
@@ -252,6 +253,8 @@ void runJob(Link& link, const char* key, uint32_t gen) {
   if (!ok) {
     if (code <= 0) msg = TR("brewdb.coffee nicht erreichbar", "brewdb.coffee not reachable", "brewdb.coffee injoignable", "brewdb.coffee no accesible", "brewdb.coffee non raggiungibile");
     else if (code == 401) msg = TR("Schlüssel ungültig oder widerrufen", "Key invalid or revoked", "Clé invalide ou révoquée", "Clave no válida o revocada", "Chiave non valida o revocata");
+    else if (code == 404 && j.shot) msg = TR("Bezug ist (noch) nicht auf brewdb", "Shot is not on brewdb (yet)", "Extraction pas (encore) sur brewdb", "La extracción (aún) no está en brewdb", "Erogazione non (ancora) su brewdb");
+    else if (code == 409) msg = TR("Kein eigenes Brühprofil passt zu diesem Bezug", "None of your brew profiles fits this shot", "Aucun de tes profils ne correspond", "Ningún perfil tuyo corresponde", "Nessun tuo profilo corrisponde");
     else if (code == 404) msg = TR("Auf brewdb nicht mehr vorhanden", "No longer available on brewdb", "N’existe plus sur brewdb", "Ya no existe en brewdb", "Non più presente su brewdb");
     else if (code == 429) msg = TR("Zu viele Anfragen, bitte später noch einmal", "Too many requests, please try later", "Trop de requêtes, réessaie plus tard", "Demasiadas solicitudes, inténtalo más tarde", "Troppe richieste, riprova più tardi");
     else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
@@ -266,6 +269,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
     }
     msg = j.adopt.length() ? String(TR("Setup gewählt: ", "Setup selected: ", "Setup choisi : ", "Setup elegido: ", "Setup scelto: ")) + j.adopt
         : j.path == "/recipes" ? TR("Brühprofil angelegt und ausgewählt", "Brew profile created and selected", "Profil créé et sélectionné", "Perfil creado y seleccionado", "Profilo creato e selezionato")
+        : j.shot ? TR("Bezug ins Brühprofil übernommen", "Shot saved to the brew profile", "Extraction enregistrée dans le profil", "Extracción guardada en el perfil", "Erogazione salvata nel profilo")
                                : TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato");
   } else {
     for (JsonObjectConst o : a["items"].as<JsonArrayConst>()) {
@@ -444,6 +448,15 @@ bool enqueue(const String& id, uint8_t forSlot, uint32_t ended, uint32_t duratio
   return true;
 }
 
+/// "JJJJ-MM-TT hh:mm:ss" von der SD-Karte. @return false ohne Uhrzeit
+bool parseStamp(const char* stamp, struct tm& t) {
+  t = {};
+  if (sscanf(stamp, "%d-%d-%d %d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return false;
+  t.tm_year -= 1900;
+  t.tm_mon -= 1;
+  return true;
+}
+
 /// Kennung aus Gerät und Uhrzeit: derselbe Bezug hat live und von der SD-Karte dieselbe.
 String shotId(const struct tm& t) {
   char id[40];
@@ -488,10 +501,8 @@ void importNext() {
   std::unique_ptr<shotlog::Entry> e(new shotlog::Entry);
   struct tm t = {};
   const bool ok = shotlog::list(count - 1 - imp.done, e.get(), 1) == 1 && !isnan(e->durationS) &&
-                  sscanf(e->stamp, "%d-%d-%d %d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) == 6;
+                  parseStamp(e->stamp, t);
   if (ok) {
-    t.tm_year -= 1900;
-    t.tm_mon -= 1;
     const String id = shotId(t);
     t.tm_isdst = -1;
     const time_t ended = mktime(&t);
@@ -583,6 +594,7 @@ bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0,
   j.adopt = adopt;
   j.adoptId = doc["setup"] | 0u;
   j.silent = silent;
+  j.shot = !doc["save_shot"].isNull();
   doc["slot"] = j.slot;
   serializeJson(doc, j.body);
   return startJob(j);
@@ -962,6 +974,14 @@ bool setGrindTime(float seconds) {
 bool saveGrind() {
   JsonDocument d;
   d["save_grind"] = true;
+  return change(d);
+}
+
+bool saveShot(const char* stamp) {
+  struct tm t;
+  if (!parseStamp(stamp, t)) return false;
+  JsonDocument d;
+  d["save_shot"] = shotId(t);
   return change(d);
 }
 

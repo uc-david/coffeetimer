@@ -128,6 +128,9 @@ bool setGrindTime(float seconds);  ///< NAN = keine
 /// "4.6" -> "4,6": Eingabe mit Punkt oder Komma, gespeichert und gezeigt wird das Komma. "2.5.1" bleibt.
 String commaGrind(const String& grind);
 bool saveGrind();  ///< Mahlgrad und Mahldauer ins eigene Brühprofil übernehmen
+/// Bezug von der SD-Karte (Zeitpunkt wie shotlog::Entry::stamp) ins eigene Brühprofil übernehmen,
+/// mit dem er gebrüht wurde: Kurve, Dosis, Ertrag, Zeit und Mahlgrad. Er muss schon auf brewdb sein.
+bool saveShot(const char* stamp);
 /// Legt ein privates Brühprofil auf brewdb an und wählt es aus.
 bool createRecipe(const Draft& d);
 /// Hat der letzte Auftrag geklappt?
