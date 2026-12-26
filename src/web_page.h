@@ -79,6 +79,8 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   .now td:first-child { color: var(--muted); font-size: 13px; width: 90px; } .now td:last-child { width: 1%; } .now td:nth-child(2) { text-align: left; }
   .now th { text-align: left; color: var(--muted); font-size: 13px; padding: 14px 0 4px; }
   .now button, .pick button { min-width: 0; padding: 8px 12px; font-size: 13px; }
+  .setupline { display: grid; gap: 3px; font-size: 14px; color: var(--muted); } .setupline b { color: var(--text); font-size: 17px; } .setupline i { color: var(--accent); font-style: normal; }
+  .back { float: right; flex: none; min-width: 0; padding: 6px 12px; font-size: 13px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
            padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .3s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -100,12 +102,13 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   <div id="offline" class="offline hidden">Keine Verbindung zum Gerät …</div>
   <nav id="nav">
-    <button data-go="shot">Bezug</button><button data-go="brew">Brühen</button><button data-go="setups">Setups</button><button data-go="detect">Erkennung</button>
+    <button data-go="shot">Bezug</button><button data-go="brew">Brühen</button><button data-go="detect">Erkennung</button>
     <button data-go="scale">Waage</button><button data-go="machine">Maschine</button><button data-go="device">Gerät</button>
   </nav>
 
   <!-- Timer ------------------------------------------------------------- -->
   <section class="card" id="timerCard" data-tab="shot">
+    <div id="profileLine" class="setupline"></div>
     <div id="timer" class="timer" onclick="toggleBigView()" title="Antippen: Timer / Gewicht">0.0<small>s</small></div>
     <div id="weightLine" class="hidden" style="text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums">
       <span id="weight">–</span> <small id="flow" style="font-size:16px;color:var(--muted)"></small>
@@ -114,7 +117,6 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <div id="hint" class="hint"></div>
     <div id="machineLine" class="hint hidden" style="margin-top:4px"></div>
-    <div id="profileLine" class="hint" style="margin-top:4px"></div>
     <div class="meter">
       <label><span>Pegel</span><span id="lvlTxt"></span></label>
       <div class="bar" id="lvlBar"><i></i><b></b></div>
@@ -128,16 +130,9 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="bar" id="clsBar"><i></i><b></b></div>
     </div>
     <div class="row" style="margin-top:14px">
+      <button class="primary" onclick="location.hash = 'setups'">Setup</button>
       <button onclick="post('/api/timer/reset')" title="Timer, Gewicht und Timer der Waage auf 0">Reset</button>
     </div>
-    <div class="row" style="margin-top:8px">
-      <span style="color:var(--muted);align-self:center">Einlernen:</span>
-      <button class="teachStart primary" data-mode="pump" onclick="startTeach('pump')">Pumpe</button>
-      <button class="teachStart" data-mode="grinder" onclick="startTeach('grinder')">Mühle</button>
-      <button class="teachStart" data-mode="noise" onclick="startTeach('noise')">Störgeräusch</button>
-    </div>
-    <small style="color:var(--muted)" id="teachTip">Jede Aufnahme misst zuerst 3 s Ruhe und ist unabhängig von den anderen –
-      die Reihenfolge ist egal. Mühle: neue Mühle oder einer vorhandenen hinzufügen. Störgeräusch: z. B. Milchaufschäumer.</small>
   </section>
 
   <!-- Teach-Modus --------------------------------------------------------- -->
@@ -180,11 +175,12 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
 
   <!-- Brühen: Setup, Kaffee, Brühprofil (brewdb) ----------------------------------------------- -->
-  <section class="card hidden" id="bdSetup" data-tab="brew">
+  <section class="card" id="bdSetup" data-tab="brew">
     <h2>Brühen</h2>
     <table class="now"><tbody>
       <tr><th colspan="3">Ausrüstung</th></tr>
-      <tr id="bdRowSetup"><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
+      <tr><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
+    </tbody><tbody id="bdRows" class="hidden">
       <tr><th colspan="3">Kaffee</th></tr>
       <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
       <tr><td>Brühprofil</td><td id="bdRecipe"></td><td><button onclick="pickBrewdb('recipe')">Wählen</button></td></tr>
@@ -200,11 +196,12 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <table id="bdList" class="pick"></table>
       <div class="row" style="margin-top:8px"><button onclick="closeBrewdbPick()">Schließen</button></div>
     </div>
-    <small style="color:var(--muted)">Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.</small>
+    <small id="bdHint" class="hidden" style="color:var(--muted)">Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.</small>
   </section>
 
   <!-- Setups ------------------------------------------------------------- -->
   <section class="card" data-tab="setups">
+    <button class="back" onclick="location.hash = setupsFrom">Zurück</button>
     <h2>Setups</h2>
     <small style="color:var(--muted)">Ein Setup ist deine Maschine mit Mühle und Sieb. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
     <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jedes Setup speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
@@ -353,6 +350,18 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- Einlernen ---------------------------------------------------------- -->
+  <section class="card" data-tab="detect">
+    <h2>Einlernen</h2>
+    <div class="row">
+      <button class="teachStart primary" data-mode="pump" onclick="startTeach('pump')">Pumpe</button>
+      <button class="teachStart" data-mode="grinder" onclick="startTeach('grinder')">Mühle</button>
+      <button class="teachStart" data-mode="noise" onclick="startTeach('noise')">Störgeräusch</button>
+    </div>
+    <small style="color:var(--muted)" id="teachTip">Jede Aufnahme misst zuerst 3 s Ruhe und ist unabhängig von den anderen –
+      die Reihenfolge ist egal. Mühle: neue Mühle oder einer vorhandenen hinzufügen. Störgeräusch: z. B. Milchaufschäumer.</small>
+  </section>
+
   <!-- Vibration ---------------------------------------------------------- -->
   <section class="card" id="vibCard" data-tab="detect">
     <h2>Erkennung über Vibration</h2>
@@ -499,6 +508,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 <div id="toast" class="toast"></div>
 
 <script>
+let profileName = '', setupsFrom = 'brew';
 const $ = id => document.getElementById(id);
 
 // --- Sprache ---------------------------------------------------------------
@@ -515,7 +525,6 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "KI: klingt nach Pumpe":["AI: sounds like pump","IA : ressemble à la pompe","IA: suena a bomba","IA: sembra la pompa"],
 "Timer, Gewicht und Timer der Waage auf 0":["Reset timer, weight and scale timer","Minuteur, poids et minuteur de la balance à 0","Temporizador, peso y temporizador de báscula a 0","Azzera timer, peso e timer della bilancia"],
 "Reset":["Reset","Réinit.","Reiniciar","Reset"],
-"Einlernen:":["Teach:","Apprendre :","Aprender:","Apprendi:"],
 "Pumpe":["Pump","Pompe","Bomba","Pompa"],
 "Mühle":["Grinder","Moulin","Molino","Macinino"],
 "Störgeräusch":["Noise","Bruit","Ruido","Rumore"],
@@ -539,6 +548,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "auch in {0}":["also in {0}","aussi dans {0}","también en {0}","anche in {0}"],
 "unter Erkennung eine gelernte Mühle zuordnen":["assign a learned grinder under Detection","associer un moulin appris sous Détection","asigna un molino aprendido en Detección","assegna un macinino appreso in Rilevamento"],
 "Aufnahmen dieses Geräts in allen Setups löschen?":["Delete the recordings of this device in all setups?","Supprimer les enregistrements de cet appareil dans tous les setups ?","¿Borrar las grabaciones de este aparato en todos los setups?","Eliminare le registrazioni di questo apparecchio in tutti i setup?"],
+"Zurück":["Back","Retour","Volver","Indietro"],
+"Sieb":["Basket","Panier","Filtro","Filtro"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
 "Brühen":["Brewing","Infusion","Extracción","Estrazione"],
 "Ziel":["Target","Objectif","Objetivo","Obiettivo"],
@@ -974,8 +985,7 @@ function render(s) {
   tEl.style.cursor = weightKnown ? 'pointer' : '';
   $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Aufnahmen gehen beim Neustart verloren!')
                         : s.running ? t('Bezug läuft …') : '';
-  $('profileLine').textContent = 'Setup: ' + s.profile.name +
-    (s.profile.isDefault ? t(' (Standard-Erkennung – Teach empfohlen)') : '');
+  renderSetupLine(s);
   if (s.profile.slot !== lastSlot) { lastSlot = s.profile.slot; settingsLoaded = false; loadProfiles(); }
 
   // Waage
@@ -1282,7 +1292,16 @@ function saveSettings() {
   const body = {}; for (const k in labels) body[k] = parseFloat($(k).value);
   post('/api/settings', body).then(() => toast(t('Einstellungen gespeichert')));
 }
-function startTeach(mode) { post('/api/teach/start', { mode }); }
+function startTeach(mode) { post('/api/teach/start', { mode }); scrollTo(0, 0); }
+/** Über dem Timer wie am Tab5: Setup, Kaffee mit Brühwerten, Maschine mit Mühle und Sieb. */
+function renderSetupLine(s) {
+  const b = s.brewdb, u = b && b.enabled && b.hasKey ? b.setup : {}, sec = u.grindTime === undefined ? '' : bdSec(u.grindTime) + ' s';
+  profileName = s.profile.name;
+  const brew = u.coffee ? [u.coffee, u.grind ? t('Mahlgrad') + ' ' + u.grind + (sec ? ` (${sec})` : '') : sec, bdTarget(u)].filter(Boolean).join(' · ') : '';
+  const html = `<b>${esc(profileName)}${s.profile.isDefault ? esc(t(' (Standard-Erkennung – Teach empfohlen)')) : ''}</b>` +
+    (brew ? `<i>${esc(brew)}</i>` : '') + (u.setupSub ? `<span>${esc(u.setupSub)}</span>` : '');
+  if ($('profileLine')._html !== html) $('profileLine').innerHTML = $('profileLine')._html = html;
+}
 /** Name der von der KI erkannten Klasse. */
 function clsName(c) {
   if (c.kind === 'Muehle') return grinderNames[c.index] || t('Mühle') + ' ' + (c.index + 1);
@@ -1334,9 +1353,11 @@ async function loadProfiles() {
       const info = learned ? (grinder ? t('eingelernt') : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0)))
         : grinder && s.grinders ? t('unter Erkennung eine gelernte Mühle zuordnen') : t('noch nicht eingelernt');
       return `<tr><td>${esc(grinder ? s.grinder : s.machine)}<br><small style="color:var(--muted)">${t(grinder ? 'Mühle' : 'Maschine')} · ${info}${also}</small></td><td style="white-space:nowrap">` +
-        (active ? `<button ${small} onclick="startTeach('${grinder ? 'grinder' : 'pump'}');location.hash = 'shot'">${t('Einlernen')}</button> ` : '') +
+        (active ? `<button ${small} onclick="startTeach('${grinder ? 'grinder' : 'pump'}')">${t('Einlernen')}</button> ` : '') +
         (learned ? `<button ${small} title="${t('Löschen')}" onclick="forgetGear(${id},${grinder})">🗑</button>` : '') + '</td></tr>';
     };
+    // Beim Sieb gibt es nichts einzulernen, es gehört nur zum Setup
+    const sieveRow = g => g && g.basket ? `<tr><td>${esc(g.basket)}<br><small style="color:var(--muted)">${t('Sieb')}</small></td><td></td></tr>` : '';
     const row = (s, i, name, named, twice) => {
       const parts = !named && (s.machineId || s.grinderId);
       const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standard-Erkennung')
@@ -1346,11 +1367,11 @@ async function loadProfiles() {
       const active = i === p.active, empty = s.isDefault && !s.noise && !s.grinders;
       return `<table class="setup${active ? ' on' : ''}"><tr><td><b>${esc(name)}</b>${active ? ' – ' + t('aktiv') : ''}<br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
         `<td style="white-space:nowrap">` +
-        (active ? (parts ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'shot'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
+        (active ? (parts ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'detect'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '') + '</table>';
+        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) + sieveRow(p.setups.find(g => g.id === s.setup)) : '') + '</table>';
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const used = (s, i) => s.stored || i === p.active, shown = new Set(), out = [];
@@ -1358,7 +1379,7 @@ async function loadProfiles() {
       const mine = p.slots.map((s, i) => i).filter(i => p.slots[i].setup === g.id);
       mine.forEach((i, k) => { shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
       if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
-        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} })">${t('Wählen')}</button></td></tr></table>`);
+        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} });leaveSetups()">${t('Wählen')}</button></td></tr></table>`);
     }
     const linked = p.setups.length || p.slots.some(s => s.setup);  // ohne Verbindung: Setups, zu denen es Aufnahmen gibt
     p.slots.forEach((s, i) => { if (!shown.has(i) && (!linked || used(s, i))) out.push(row(s, i, linked ? s.name : `${i + 1}. ${s.name}`, !s.setup)); });
@@ -1376,6 +1397,7 @@ async function slotAction(action, slot, extra) {
   await post('/api/profiles/' + action, Object.assign({ slot }, extra || {}));
   settingsLoaded = false;
   loadProfiles();
+  if (action === 'select') leaveSetups();
 }
 function renameSlot(i) {
   const name = prompt(t('Neuer Name für Setup {0}:', i + 1));
@@ -1540,11 +1562,15 @@ function renderMachine(m) {
   if (!m.connected) machineFilled = false;
 }
 // --- Reiter ------------------------------------------------------------------
+/// Setups ist wie am Tab5 eine Unterseite, erreichbar über die Titelseite und Brühen
+function leaveSetups() { if (setupsFrom === 'shot') location.hash = 'shot'; }
 function showTab(name) {
-  const known = [...document.querySelectorAll('nav [data-go]')].some(b => b.dataset.go === name);
+  const known = name === 'setups' || [...document.querySelectorAll('nav [data-go]')].some(b => b.dataset.go === name);
   if (!known) name = 'shot';
+  if (name === 'setups') scrollTo(0, 0);
+  else setupsFrom = name === 'shot' ? 'shot' : 'brew';
   document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('off', e.dataset.tab !== name));
-  document.querySelectorAll('nav [data-go]').forEach(b => b.classList.toggle('sel', b.dataset.go === name));
+  document.querySelectorAll('nav [data-go]').forEach(b => b.classList.toggle('sel', b.dataset.go === (name === 'setups' ? 'brew' : name)));
   if (name === 'brew' || name === 'setups') fetch('/api/brewdb/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"refresh":true}' }).catch(() => {});
 }
 document.querySelectorAll('nav [data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; scrollTo(0, 0); });
@@ -1559,14 +1585,14 @@ const bdSec = v => { const s = v.toFixed(2).replace(/0$/, ''); return LANG === '
 const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => bdNum(v) + ' g').join(' → '),
                        o.time !== undefined ? o.time.toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
 function renderBrewdbSetup(b) {
-  $('bdSetup').classList.toggle('hidden', !(b.enabled && b.hasKey));
+  const off = !(b.enabled && b.hasKey);  // ohne brewdb bleibt nur die Wahl des Setups
+  for (const id of ['bdRows', 'bdHint']) $(id).classList.toggle('hidden', off);
   const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
   if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
-  $('bdRowSetup').classList.toggle('hidden', !s.setupId && !s.setupsKey.includes('|'));
   $('bdRowTarget').classList.toggle('hidden', !bdTarget(s));
   const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
-  const html = { bdRig: cell(s.setupName, s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : ''), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : ''), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
   const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = mineHere ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
   html.bdGrindTime = cell(gt, [rt && (gt === rt ? t('wie im Brühprofil') : t('im Brühprofil: {0}', rt)), mt && t('zuletzt gemessen: {0}', mt)].filter(Boolean).join(' · '));
   $('bdGrindTimeSave').classList.toggle('hidden', !(mineHere && s.recipeMine && gt && gt !== rt));

@@ -123,6 +123,8 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   startet der Tab5 neu.
 - Damit geht am Tab5 alles, was auch die Webseite kann – außer **Dateien**: Firmware hochladen und
   Setups sichern/einspielen gehen nur über die Webseite.
+- Die **Webseite** ist gleich aufgebaut: *Bezug* zeigt Setup, Kaffee, Brühwerte und Geräte über der Zeit, *SETUP* und
+  *Brühen → Setup → WECHSELN* öffnen die Setups. Eingelernt wird unter *Erkennung* oder direkt am Setup.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
 
 ### Bezüge automatisch an brewdb.coffee senden
@@ -136,7 +138,7 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Sieb anlegen und daraus ein **Setup** zusammenstellen.
    Alles baut darauf auf: **Setup** (Maschine + Mühle + Sieb) → **Brühprofil** (Kaffee + Setup + Brühwerte) → **Bezug**.
    Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Setup. Einlernen musst du dafür nichts neu.
-4. Mit *SETUP* auf der Hauptseite (Tab5) oder unter *Setups* (Webseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
+4. Mit *SETUP* auf der Hauptseite (Tab5 und Webseite) oder unter *Brühen → Setup → WECHSELN* das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
    wechselt mit dem Setup, auch ohne WLAN. Aufnahmen ohne Setup bekommt das erste gewählte. Sind dabei mehrere Mühlen
@@ -389,7 +391,7 @@ und die Antwort auf den letzten Befehl.
 
 - **5 Setups** merkt sich das Gerät – jedes speichert Pumpe, Mühlen, Störgeräusche, Einstellungen und KI-Trainingsdaten.
 - Wechseln, umbenennen, löschen, **exportieren** (Sicherung als Datei) und **importieren** auf der Webseite;
-  wechseln auch am Display (*EINST. → Setup*).
+  wechseln auch am Display (CoreS3: *EINST. → Setup*, Tab5: *SETUP* auf der Hauptseite).
 - Gespeichert wird je Setup in **getrennten Dateien** (Pumpe + Einstellungen, Mühlen, Störgeräusche,
   KI-Trainingsdaten). Jede Änderung schreibt nur ihre eigenen Dateien – ein Pumpen-Teach kann z. B. die Mühlen
   nicht verändern.

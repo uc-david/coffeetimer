@@ -1757,14 +1757,18 @@ void drawSetupCard(int y, int rows, bool active) {
   rowHeadCol = active ? C.accent : C.text;
 }
 
-/// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle.
-void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice) {
+/// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle, Sieb (leer = unbekannt).
+void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice, const String& basket) {
   const settings::GearLink& g = slotList[i].gear;
-  drawSetupCard(y, 1 + (g.machineId != 0) + (g.grinderId != 0), active);
+  drawSetupCard(y, 1 + (g.machineId != 0) + (g.grinderId != 0) + (basket.length() != 0), active);
   drawSlotRow(y, i, active, name, false, twice);
   rowLook = RowLook::Part;
   drawGearRow(y, i, active, false);
   drawGearRow(y, i, active, true);
+  if (basket.length()) {  // nichts einzulernen, gehört nur zum Setup
+    drawInfoRow(y, basket.c_str(), TR("Sieb", "basket", "panier", "filtro", "filtro"), "", C.muted);
+    y += rowH;
+  }
   rowLook = RowLook::Card;
   y += 14;
 }
@@ -1796,7 +1800,7 @@ void drawSetups(int& y) {
         shown[i] = true;
         String name = g.name;
         if (count > 1) name += " (" + String(++nr) + ")";  // dasselbe Setup auf mehreren Plätzen
-        drawSetupRows(y, i, i == active, name.c_str(), count > 1);
+        drawSetupRows(y, i, i == active, name.c_str(), count > 1, g.basket);
       }
       if (!count) {
         const RowBtn b[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdSetup, static_cast<int>(setupIds.size()) - 1, Style::Accent}};
@@ -1819,7 +1823,7 @@ void drawSetups(int& y) {
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
       if (shown[i] || !slotList[i].setupId) continue;
       shown[i] = true;
-      drawSetupRows(y, i, i == active, slotList[i].name, false);
+      drawSetupRows(y, i, i == active, slotList[i].name, false, String());
     }
     bool rest = false;
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && (i == active || slotList[i].stored);

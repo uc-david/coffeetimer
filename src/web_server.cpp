@@ -506,6 +506,7 @@ void handleProfiles() {
     o["id"] = g.id;
     o["name"] = g.name;
     o["sub"] = g.sub;
+    if (g.basket.length()) o["basket"] = g.basket;
     o["machineId"] = g.machineId;
     o["grinderId"] = g.grinderId;
   }

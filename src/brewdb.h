@@ -71,7 +71,7 @@ struct Gear {
   String name;
   String sub;  ///< Maschine, Mühle und Sieb
   uint32_t machineId = 0, grinderId = 0;
-  String machine, grinder;
+  String machine, grinder, basket;
 };
 
 /// Was auf brewdb für das aktive Erkennungsprofil eingestellt ist.

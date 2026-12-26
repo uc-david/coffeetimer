@@ -204,8 +204,9 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     x.grinder = o["grinder"] | "";
     x.machineId = o["machine_id"] | 0u;
     x.grinderId = o["grinder_id"] | 0u;
+    x.basket = o["basket"] | "";
     x.sub = x.machine;
-    for (const String& part : {x.grinder, String(o["basket"] | "")}) {
+    for (const String& part : {x.grinder, x.basket}) {
       if (part.length()) x.sub += (x.sub.length() ? "  ·  " : "") + part;
     }
     return x;
