@@ -19,8 +19,9 @@ namespace blebus {
 // Hilfen für die Unterschiede zur früher genutzten NimBLE-Arduino-1.4-API
 // (Suche und Diensteliste); Waage und Maschine rufen nur diese auf.
 // ---------------------------------------------------------------------------
-/// Sucht blockierend so viele Sekunden und liefert die Ergebnisse.
-inline NimBLEScanResults scan(NimBLEScan* s, uint32_t seconds) { return s->getResults(seconds * 1000, false); }
+/// Sucht blockierend so viele Sekunden und liefert die Ergebnisse. Nur unter Guard aufrufen.
+/// @param stopAt  Adresse, bei der die Suche sofort endet ("" = immer die volle Zeit)
+NimBLEScanResults scan(NimBLEScan* s, uint32_t seconds, const char* stopAt = "");
 /// Gerät Nummer i der Suchergebnisse (mit auto&& binden).
 inline const NimBLEAdvertisedDevice& device(const NimBLEScanResults& r, int i) { return *r.getDevice(i); }
 /// Dienste der Verbindung (refresh = neu vom Gerät lesen).

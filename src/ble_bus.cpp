@@ -37,6 +37,15 @@ std::atomic<bool> blocked{false};
 __NOINIT_ATTR uint32_t initMarker;
 constexpr uint32_t kInitRunning = 0xB1E5747A;
 
+/// Beendet die Suche, sobald das gekoppelte Gerät gefunden ist.
+class StopWhenFound : public NimBLEScanCallbacks {
+ public:
+  String addr;
+  void onResult(const NimBLEAdvertisedDevice* dev) override {
+    if (addr.equalsIgnoreCase(dev->getAddress().toString().c_str())) NimBLEDevice::getScan()->stop();
+  }
+} stopWhenFound;
+
 }  // namespace
 
 namespace blebus {
@@ -77,6 +86,16 @@ bool init() {
   started = true;
   Serial.println("[ble] Bluetooth gestartet");
   return true;
+}
+
+NimBLEScanResults scan(NimBLEScan* s, uint32_t seconds, const char* stopAt) {
+  if (stopAt[0]) {
+    stopWhenFound.addr = stopAt;
+    s->setScanCallbacks(&stopWhenFound);
+  }
+  NimBLEScanResults results = s->getResults(seconds * 1000, false);
+  s->setScanCallbacks(nullptr);
+  return results;
 }
 
 bool blockedAfterCrash() { return blocked.load(); }

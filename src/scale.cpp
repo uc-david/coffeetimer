@@ -696,13 +696,20 @@ bool isScaleName(String name) {
 }
 
 /// Sucht eine Characteristic in allen Services der verbundenen Waage.
+/// Fragt nicht per Funk nach (getCharacteristic() täte das für jede unbekannte Kennung,
+/// bei allen Protokollen zusammen dauert das bis zu 30 s): vorher readChars() aufrufen.
 NimBLERemoteCharacteristic* findChar(const NimBLEUUID& uuid) {
-  auto* services = blebus::services(client, false);
-  if (!services) return nullptr;
-  for (NimBLERemoteService* svc : *services) {
-    if (NimBLERemoteCharacteristic* c = svc->getCharacteristic(uuid)) return c;
+  for (NimBLERemoteService* svc : *blebus::services(client, false)) {
+    for (NimBLERemoteCharacteristic* c : svc->getCharacteristics(false)) {
+      if (c->getUUID() == uuid) return c;
+    }
   }
   return nullptr;
+}
+
+/// Liest alle Dienste und Characteristics der verbundenen Waage einmal.
+void readChars() {
+  for (NimBLERemoteService* svc : *blebus::services(client, true)) svc->getCharacteristics(true);
 }
 
 void disconnect() {
@@ -744,12 +751,13 @@ bool findAndConnect() {
   scan->setActiveScan(true);  // Name steht oft erst in der Scan-Antwort
   scan->setInterval(100);
   scan->setWindow(99);
-  NimBLEScanResults results = blebus::scan(scan, kScanSeconds);
-  collectFound(results);
-
   // Gekoppelt: nur genau diese Adresse. Sonst die erste Waage mit passendem Namen.
   const scale::Config c = scale::config();
   const String bound = c.boundAddr;
+  const uint32_t scanMs = millis();
+  NimBLEScanResults results = blebus::scan(scan, kScanSeconds, c.boundAddr);
+  collectFound(results);
+
   NimBLEAddress address;
   String name;
   bool found = false;
@@ -771,10 +779,12 @@ bool findAndConnect() {
     client = NimBLEDevice::createClient();
     client->setConnectTimeout(5000);  // Millisekunden (esp-nimble-cpp 2.x)
   }
+  const uint32_t connectMs = millis();
   if (!client->connect(address)) return false;
 
   // Protokoll an den vorhandenen Characteristics erkennen.
-  client->getServices(true);
+  const uint32_t readMs = millis();
+  readChars();
   const Protocol* p = nullptr;
   for (const Protocol* cand : kProtocols) {
     NimBLERemoteCharacteristic* n = findChar(cand->notifyUuid());
@@ -803,8 +813,9 @@ bool findAndConnect() {
   proto = p;
   p->start();
   connectedAtMs = lastHeartbeatMs = millis();
-  Serial.printf("[scale] verbunden mit %s (%s, Protokoll %s)\n", name.c_str(),
-                address.toString().c_str(), p->name());
+  Serial.printf("[scale] verbunden mit %s (%s, Protokoll %s), Suche %.1f s, Verbindung %.1f s, Abfrage %.1f s\n",
+                name.c_str(), address.toString().c_str(), p->name(), (connectMs - scanMs) / 1000.0f,
+                (readMs - connectMs) / 1000.0f, (millis() - readMs) / 1000.0f);
   return true;
 }
 

@@ -545,7 +545,7 @@ bool findAndConnect() {
   scan->setActiveScan(true);  // Name steht oft erst in der Scan-Antwort
   scan->setInterval(100);
   scan->setWindow(99);
-  NimBLEScanResults results = blebus::scan(scan, kScanSeconds);
+  NimBLEScanResults results = blebus::scan(scan, kScanSeconds, c.boundAddr);
   collectFound(results);
 
   // Gekoppelt: nur genau diese Adresse. Sonst die erste Maschine mit passendem Namen.
