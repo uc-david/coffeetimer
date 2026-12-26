@@ -369,6 +369,16 @@ void handlePostSettings() {
 String updateError;
 size_t updateTotal = 0;  ///< Dateigröße laut Browser (für die Prozentanzeige)
 
+/// Die Webseite schickt die Datei in Stücken (Header X-File-Offset) und wartet jeweils auf die
+/// Bestätigung. In einem Stück käme sie schneller herein, als sie geschrieben ist: Am Tab5 läuft
+/// dann der Speicher des WLAN-Treibers (ESP-Hosted) voll und das Gerät stürzt ab.
+constexpr uint32_t kChunkTimeoutMs = 20000;  ///< so lange auf das nächste Stück warten
+bool chunked = false;         ///< aktueller Aufruf ist ein Stück
+bool chunkSkip = false;       ///< Stück passt nicht zum Stand (z. B. doppelt gesendet)
+bool chunksPending = false;   ///< es fehlen noch Stücke
+size_t chunkDone = 0;         ///< bisher geschrieben
+uint32_t chunkMs = 0;         ///< letztes Stück
+
 /**
  * Wird vom WebServer für jedes empfangene Stück der Datei aufgerufen.
  * Das Update wird direkt in den freien App-Slot geschrieben – die Datei muss
@@ -377,28 +387,43 @@ size_t updateTotal = 0;  ///< Dateigröße laut Browser (für die Prozentanzeige
 void handleUpdateUpload() {
   HTTPUpload& up = server.upload();
   switch (up.status) {
-    case UPLOAD_FILE_START:
+    case UPLOAD_FILE_START: {
+      const String offset = server.header("X-File-Offset");
+      chunked = offset.length() > 0;
+      chunkMs = millis();
+      chunkSkip = chunked && offset != "0" && (!chunksPending || static_cast<size_t>(offset.toInt()) != chunkDone);
+      if (chunkSkip || (chunked && offset != "0")) break;
+      if (Update.isRunning()) Update.abort();  // Rest eines abgebrochenen Uploads
+      chunkDone = 0;
       updateError = "";
       updateTotal = server.header("X-File-Size").toInt();
       Serial.printf("[update] Upload '%s' (%u Bytes)\n", up.filename.c_str(), (unsigned)updateTotal);
       if (!up.filename.endsWith(".bin")) {
         updateError = TR("Bitte eine .bin-Firmwaredatei wählen (firmware.bin).", "Please choose a .bin firmware file (firmware.bin).", "Veuillez choisir un fichier firmware .bin (firmware.bin).", "Elige un archivo de firmware .bin (firmware.bin).", "Scegli un file firmware .bin (firmware.bin).");
+      } else if (chunked && !updateTotal) {
+        updateError = TR("Dateigröße fehlt", "File size missing", "Taille du fichier manquante", "Falta el tamaño del archivo", "Dimensione del file mancante");
       } else if (!Update.begin(updateTotal > 0 ? updateTotal : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
         updateError = String(TR("Update-Start fehlgeschlagen: ", "Update start failed: ", "Échec du démarrage de la mise à jour : ", "Error al iniciar la actualización: ", "Avvio aggiornamento non riuscito: ")) + Update.errorString();
       }
+      chunksPending = chunked && updateError.isEmpty();
       ui::showUpdateProgress(0, "Firmware-Update (Web)");
       break;
+    }
 
     case UPLOAD_FILE_WRITE:
+      if (chunkSkip) break;
       if (updateError.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize) {
         updateError = String(TR("Schreibfehler: ", "Write error: ", "Erreur d’écriture : ", "Error de escritura: ", "Errore di scrittura: ")) + Update.errorString();
       }
+      chunkDone += up.currentSize;
       if (updateTotal > 0) {
-        ui::showUpdateProgress(static_cast<int>(up.totalSize * 100 / updateTotal), "Firmware-Update (Web)");
+        ui::showUpdateProgress(static_cast<int>(static_cast<uint64_t>(chunkDone) * 100 / updateTotal), "Firmware-Update (Web)");
       }
       break;
 
     case UPLOAD_FILE_END:
+      if (chunkSkip || (chunked && updateError.isEmpty() && chunkDone < updateTotal)) break;
+      chunksPending = false;
       // end(true): Größe aus den empfangenen Daten übernehmen, Prüfsumme testen
       // und den neuen Slot als Startpartition setzen.
       if (updateError.isEmpty() && !Update.end(true)) {
@@ -407,6 +432,7 @@ void handleUpdateUpload() {
       break;
 
     case UPLOAD_FILE_ABORTED:
+      if (chunked) break;  // die Webseite setzt an der erreichten Stelle fort
       Update.abort();
       updateError = TR("Upload abgebrochen", "Upload aborted", "Envoi interrompu", "Subida cancelada", "Caricamento interrotto");
       break;
@@ -415,6 +441,15 @@ void handleUpdateUpload() {
 
 /// Antwort nach Abschluss des Uploads; bei Erfolg Neustart in die neue Firmware.
 void handleUpdateDone() {
+  if (chunked && updateError.isEmpty() && (chunkSkip || chunksPending)) {
+    chunkMs = millis();
+    JsonDocument doc;
+    doc["ok"] = !chunkSkip;
+    doc["next"] = chunkDone;  // hier geht es weiter
+    sendJson(doc);
+    return;
+  }
+  chunksPending = false;
   if (updateError.isEmpty() && Update.isFinished()) {
     ui::showUpdateProgress(100, TR("Update fertig – Neustart …", "Update done – restarting …", "Mise à jour terminée – redémarrage …", "Actualización lista – reiniciando …", "Aggiornamento completato – riavvio …"));
     sendOk(true, TR("Update erfolgreich – Gerät startet neu", "Update successful – device restarting", "Mise à jour réussie – redémarrage de l’appareil", "Actualización correcta – el dispositivo se reinicia", "Aggiornamento riuscito – il dispositivo si riavvia"));
@@ -934,8 +969,8 @@ void begin() {
   server.on("/api/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 
   // Dateigröße wird vom Browser als Header mitgeschickt (für die Fortschrittsanzeige).
-  static const char* headers[] = {"X-File-Size"};
-  server.collectHeaders(headers, 1);
+  static const char* headers[] = {"X-File-Size", "X-File-Offset"};
+  server.collectHeaders(headers, 2);
 
   server.onNotFound([] { server.send(404, "text/plain", TR("Nicht gefunden", "Not found", "Introuvable", "No encontrado", "Non trovato")); });
   server.begin();
@@ -943,6 +978,18 @@ void begin() {
 
 void loop() {
   server.handleClient();
+  // Zwischen den Stücken eines Uploads nicht zurückkehren: Die Oberfläche übermalte den Fortschritt
+  while (chunksPending) {
+    if (millis() - chunkMs >= kChunkTimeoutMs) {
+      chunksPending = false;
+      Update.abort();
+      Serial.println("[update] Upload abgebrochen");
+      ui::showUpdateProgress(-1, TR("Update fehlgeschlagen", "Update failed", "Échec de la mise à jour", "Error en la actualización", "Aggiornamento non riuscito"));
+      break;
+    }
+    server.handleClient();
+    delay(1);
+  }
   if (restartAtMs && static_cast<int32_t>(millis() - restartAtMs) >= 0) {
     ESP.restart();
   }

@@ -1614,7 +1614,7 @@ void drawBrewdbLink(int& y) {
   int n = 0;
   if (c.key[0]) b[n++] = {c.enabled ? TR("AUSSCHALTEN", "TURN OFF", "DÉSACTIVER", "DESACTIVAR", "DISATTIVA") : TR("EINSCHALTEN", "TURN ON", "ACTIVER", "ACTIVAR", "ATTIVA"), Act::BdToggle, 0, c.enabled ? Style::Plain : Style::Accent};
   b[n++] = {TR("SCHLÜSSEL", "KEY", "CLÉ", "CLAVE", "CHIAVE"), Act::BdKey, 0, c.key[0] ? Style::Plain : Style::Accent};
-  const String st = c.key[0] ? brewdb::stateText() : String(TR("Schlüssel auf brewdb.coffee erzeugen: Tagebuch → Geräte", "create a key on brewdb.coffee: Diary → Devices", "crée une clé sur brewdb.coffee : Diary → Devices", "crea una clave en brewdb.coffee: Diary → Devices", "crea una chiave su brewdb.coffee: Diary → Devices"));
+  const String st = c.key[0] ? brewdb::stateText() : String(TR("Schlüssel auf brewdb.coffee erzeugen: Geräte", "create a key on brewdb.coffee: Devices", "crée une clé sur brewdb.coffee : Devices", "crea una clave en brewdb.coffee: Devices", "crea una chiave su brewdb.coffee: Devices"));
   drawButtonRow(y, TR("Bezüge hochladen", "Upload shots", "Envoyer les extractions", "Subir extracciones", "Carica erogazioni"), st.c_str(), "", b, n, C.accent);
   y += rowH;
   if (c.enabled && c.key[0] && shotlog::available()) {

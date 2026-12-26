@@ -126,7 +126,7 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
 Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [brewdb.coffee](https://brewdb.coffee) laden: Zeit, Dosis,
 Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und mit Waage die Brühkurve.
 
-1. Auf brewdb.coffee anmelden, *Tagebuch → Geräte* öffnen und einen Schlüssel erzeugen.
+1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
    Am Tab5 geht das auch direkt: *Menü → Profile → SCHLÜSSEL*.
 3. Unter *Profile* (Tab5 oder Webseite) einstellen, was du gerade trinkst, in dieser Reihenfolge:
@@ -145,7 +145,7 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 Die Auswahl gilt für alle neuen Bezüge. Jedes Erkennungsprofil (Maschine, Ort) merkt sich seine eigene: Wer das
 Profil wechselt, wechselt damit auch Kaffee und Mahlgrad. Gibt es zu einem Kaffee kein Brühprofil, kommt der
 Mahlgrad vom letzten Bezug mit diesem Kaffee. Mühle, Sieb und Maschine werden auf brewdb unter
-*Tagebuch → Geräte* eingestellt.
+*Geräte* eingestellt.
 
 Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
@@ -381,7 +381,7 @@ Das Gerät fragt einmal am Tag bei GitHub nach, ob es eine neuere Version gibt. 
 
 - **Am Display:** *EINST. → Firmware* (Tab5: Reiter *Gerät*), **PRÜFEN** fragt sofort nach, **UPDATE** installiert.
 - **Auf der Webseite des Geräts:** Karte *Firmware-Update*.
-- **Auf brewdb.coffee:** *Tagebuch → Geräte →* dein Gerät. Das Gerät fragt etwa alle 15 Minuten nach und installiert,
+- **Auf brewdb.coffee:** *Geräte →* dein Gerät. Das Gerät fragt etwa alle 15 Minuten nach und installiert,
   sobald es nichts zu tun hat. Die Freigabe gilt für einen Versuch.
 
 Während des Ladens zeigt das Display den Fortschritt, danach startet das Gerät neu. Ohne Ladegerät braucht es mindestens

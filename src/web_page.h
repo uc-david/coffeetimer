@@ -331,7 +331,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="field">
       <label>Schlüssel</label>
       <input type="password" id="bdKey" placeholder="bdb_…" autocomplete="off">
-      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte.
+      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Geräte.
         Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.</small>
     </div>
     <div class="row">
@@ -604,7 +604,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.":["No brew profiles yet. Create or save one on brewdb.coffee.","Aucun profil. Crées-en un ou ajoute un favori sur brewdb.coffee.","Aún no hay perfiles. Crea o guarda uno en brewdb.coffee.","Ancora nessun profilo. Creane o salvane uno su brewdb.coffee."],
 "Mahlgrad für alle neuen Bezüge":["Grind setting for all new shots","Mouture pour toutes les nouvelles extractions","Molienda para todas las extracciones nuevas","Macinatura per tutte le nuove erogazioni"],
 "Warten auf Versand":["Waiting to be sent","En attente d’envoi","Pendientes de envío","In attesa di invio"],
-"Den Schlüssel erzeugst du auf brewdb.coffee unter Tagebuch → Geräte. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Diary → Devices. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Diary → Devices. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Diary → Devices. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Diary → Devices. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
+"Den Schlüssel erzeugst du auf brewdb.coffee unter Geräte. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Devices. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Devices. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Devices. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Devices. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
 "La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
 "E-Mail der La-Marzocco-App":["Email of the La Marzocco app","E-mail de l’app La Marzocco","Correo de la app La Marzocco","E-mail dell’app La Marzocco"],
 "Passwort – nur zum Ändern eintragen":["Password – only enter to change it","Mot de passe – seulement pour le modifier","Contraseña – solo para cambiarla","Password – solo per modificarla"],
@@ -791,6 +791,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Bitte zuerst firmware.bin auswählen":["Please choose firmware.bin first","Veuillez d’abord choisir firmware.bin","Elige primero firmware.bin","Scegli prima firmware.bin"],
 "Nur .bin-Dateien":["Only .bin files","Fichiers .bin uniquement","Solo archivos .bin","Solo file .bin"],
 "Firmware „{0}“ ({1} kB) installieren?":["Install firmware “{0}” ({1} kB)?","Installer le firmware « {0} » ({1} ko) ?","¿Instalar el firmware «{0}» ({1} kB)?","Installare il firmware «{0}» ({1} kB)?"],
+"Update erfolgreich – Gerät startet neu":["Update successful – device restarting","Mise à jour réussie – redémarrage de l’appareil","Actualización correcta – el dispositivo se reinicia","Aggiornamento riuscito – il dispositivo si riavvia"],
 "Upload fehlgeschlagen":["Upload failed","Échec de l’envoi","Error al subir","Caricamento non riuscito"],
 "WLAN-Daten speichern und Gerät neu starten?":["Save Wi-Fi data and restart the device?","Enregistrer le Wi-Fi et redémarrer l’appareil ?","¿Guardar el Wi-Fi y reiniciar el dispositivo?","Salvare il Wi-Fi e riavviare il dispositivo?"],
 "Sprache":["Language","Langue","Idioma","Lingua"],
@@ -1668,24 +1669,45 @@ let updateVersion;
 function installUpdate() {
   if (confirm(t('Version {0} installieren? Das Gerät startet danach neu.', updateVersion))) post('/api/firmware/install');
 }
-function uploadFirmware() {
+// In Stücken mit Bestätigung: Auf einmal gesendet liefe dem Tab5 der WLAN-Speicher über.
+async function sendFirmware(f) {
+  let pos = 0, tries = 0;
+  while (true) {
+    const fd = new FormData(); fd.append('firmware', f.slice(pos, pos + 16384), f.name);
+    let j;
+    try {
+      const r = await fetch('/api/update', { method: 'POST', headers: { 'X-File-Size': f.size, 'X-File-Offset': pos },
+                                             body: fd, signal: AbortSignal.timeout(8000) });
+      j = await r.json();
+    } catch (e) {  // WLAN kurz weg: das Gerät nennt danach die Stelle, an der es weitergeht
+      if (++tries > 3) throw new Error(t('Upload fehlgeschlagen'));
+      await new Promise(done => setTimeout(done, 1000));
+      continue;
+    }
+    if (j.next === undefined) {
+      if (!j.ok) throw new Error(j.message);
+      return j.message;
+    }
+    if (j.next >= f.size) return t('Update erfolgreich – Gerät startet neu');
+    if (j.next > pos) tries = 0;
+    else if (!j.next || ++tries > 3) throw new Error(t('Upload fehlgeschlagen'));
+    pos = j.next;
+    $('fwProg').style.width = (pos / f.size * 100) + '%';
+  }
+}
+async function uploadFirmware() {
   const f = $('fwFile').files[0];
   if (!f) { toast(t('Bitte zuerst firmware.bin auswählen')); return; }
   if (!f.name.endsWith('.bin')) { toast(t('Nur .bin-Dateien')); return; }
   if (!confirm(t('Firmware „{0}“ ({1} kB) installieren?', f.name, (f.size / 1024).toFixed(0)))) return;
-  const fd = new FormData(); fd.append('firmware', f, f.name);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/update');
-  xhr.setRequestHeader('X-File-Size', f.size);
   $('fwProgWrap').classList.remove('hidden'); $('fwBtn').disabled = true;
-  xhr.upload.onprogress = e => { if (e.lengthComputable) $('fwProg').style.width = (e.loaded / e.total * 100) + '%'; };
-  xhr.onload = () => {
-    let msg = t('Fehler'); try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-    toast(msg); $('fwBtn').disabled = false;
-    if (xhr.status === 200) setTimeout(() => location.reload(), 8000);
-  };
-  xhr.onerror = () => { toast(t('Upload fehlgeschlagen')); $('fwBtn').disabled = false; };
-  xhr.send(fd);
+  busy = true;  // Statusabfragen pausieren
+  try {
+    toast(await sendFirmware(f));
+    $('fwProg').style.width = '100%';
+    setTimeout(() => location.reload(), 8000);
+  } catch (e) { toast(e.message); }
+  busy = false; $('fwBtn').disabled = false;
 }
 function saveWifi() {
   if (!confirm(t('WLAN-Daten speichern und Gerät neu starten?'))) return;

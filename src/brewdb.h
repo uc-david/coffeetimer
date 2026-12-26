@@ -5,7 +5,7 @@
  * @brief Bezüge automatisch ins Tagebuch auf brewdb.coffee laden (optional).
  *
  * Das Gerät meldet sich mit einem Schlüssel an, den man auf brewdb.coffee unter
- * Tagebuch → Geräte erzeugt. Das Passwort des Kontos kennt es nie.
+ * Geräte erzeugt. Das Passwort des Kontos kennt es nie.
  *
  * Kaffee, Brühprofil und Mahlgrad lassen sich am Gerät oder auf brewdb wählen. brewdb
  * merkt sie sich je Erkennungsprofil (Platz): Ein Wechsel des Profils stellt alles um.
