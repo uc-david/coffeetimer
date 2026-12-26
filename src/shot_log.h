@@ -6,7 +6,7 @@
  *
  * Steckt eine Karte (FAT32), wird jeder Bezug gespeichert:
  *  - /coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv: Daten des Bezugs als
- *    Kommentarzeilen und die Brühkurve (Zeit, Gewicht, Durchfluss, Kesseltemperatur)
+ *    Kommentarzeilen und die Brühkurve (Zeit, Gewicht, Durchfluss)
  *  - /coffeetimer/bezuege.csv: eine Zeile je Bezug (zum Auswerten in einer Tabelle)
  *
  * Gespeicherte Bezüge lassen sich wieder lesen (Liste, Kurve) – für die
@@ -30,7 +30,6 @@ struct Point {
   uint32_t t;   ///< Bezugszeit in ms
   float g;      ///< Gewicht in g
   float flow;   ///< Durchfluss in g/s
-  float temp = NAN;  ///< Kaffeekessel in °C (NAN = keine Maschine verbunden)
 };
 
 /// Angaben vom Beginn des Bezugs (danach können sie sich schon geändert haben).

@@ -62,8 +62,6 @@ constexpr uint32_t kPollMs = 10000;        ///< Zustand (Kessel, Modus, Tank) so
 /// Sekunden: so lange schneller nachfragen, damit die Anzeige sofort folgt.
 constexpr uint32_t kFastPollMs = 1000;
 constexpr uint32_t kFastPollWindowMs = 10000;
-/// Während eines Bezugs die Kessel so oft lesen (Temperaturverlauf der Brühkurve).
-constexpr uint32_t kBrewPollMs = 1000;
 /// Token automatisch aus der Cloud höchstens so oft holen (abgelehnt bzw. fehlt).
 constexpr uint32_t kCloudRetryMs = 15 * 60 * 1000;
 /// Stack des Cloud-Tasks (TLS-Verbindung); nur während der Abfrage belegt.
@@ -133,7 +131,6 @@ NimBLERemoteCharacteristic* readChr = nullptr;
 NimBLERemoteCharacteristic* writeChr = nullptr;
 NimBLERemoteCharacteristic* shotChr = nullptr;
 uint32_t lastPollMs = 0;
-uint32_t lastBrewPollMs = 0;
 uint32_t fastPollUntilMs = 0;  ///< bis dahin alle kFastPollMs abfragen (nach einem Befehl)
 uint32_t authFailedAtMs = 0;
 uint32_t authFailStreak = 0;  ///< Ablehnungen in Folge (seit letztem Erfolg bzw. neuem Token)
@@ -474,9 +471,13 @@ bool authenticate(const char* token) {
   return false;
 }
 
-/// Liest die Kessel (Ist, Soll, Dampf an/aus). false = keine Antwort.
-bool pollBoilers() {
+/// Liest Kessel, Betriebsart und Wassertank. false = Verbindung gestört.
+bool pollState(bool full) {
   JsonDocument doc;
+  if (!readSetting("machineMode", doc)) return false;
+  const machine::Mode mode = parseMode(doc.as<const char*>());
+
+  doc.clear();
   if (!readSetting("boilers", doc)) return false;
   float coffee = NAN, coffeeTarget = NAN, steam = NAN, steamTarget = NAN;
   int8_t steamOn = -1;
@@ -491,22 +492,6 @@ bool pollBoilers() {
       steamOn = parseBool(b["isEnabled"]);
     }
   }
-  portENTER_CRITICAL(&mux);
-  if (!isnan(coffee)) st.coffeeTemp = coffee;
-  if (!isnan(coffeeTarget)) st.coffeeTarget = coffeeTarget;
-  if (!isnan(steam)) st.steamTemp = steam;
-  if (!isnan(steamTarget)) st.steamTarget = steamTarget;
-  if (steamOn >= 0) st.steamEnabled = steamOn;
-  portEXIT_CRITICAL(&mux);
-  return true;
-}
-
-/// Liest Kessel, Betriebsart und Wassertank. false = Verbindung gestört.
-bool pollState(bool full) {
-  JsonDocument doc;
-  if (!readSetting("machineMode", doc)) return false;
-  const machine::Mode mode = parseMode(doc.as<const char*>());
-  if (!pollBoilers()) return false;
 
   doc.clear();
   int8_t water = -1;
@@ -531,6 +516,11 @@ bool pollState(bool full) {
 
   portENTER_CRITICAL(&mux);
   if (mode != machine::Mode::Unknown) st.mode = mode;
+  if (!isnan(coffee)) st.coffeeTemp = coffee;
+  if (!isnan(coffeeTarget)) st.coffeeTarget = coffeeTarget;
+  if (!isnan(steam)) st.steamTemp = steam;
+  if (!isnan(steamTarget)) st.steamTarget = steamTarget;
+  if (steamOn >= 0) st.steamEnabled = steamOn;
   if (water >= 0) st.waterOk = water;
   if (standby >= 0) {
     st.standbyEnabled = standby;
@@ -845,13 +835,6 @@ void machineTask(void*) {
       if (ok && millis() - lastPollMs >= (fast ? kFastPollMs : kPollMs)) {
         lastPollMs = millis();
         ok = pollState(false);
-      }
-      portENTER_CRITICAL(&mux);
-      const bool brewing = active && !st.backflush;
-      portEXIT_CRITICAL(&mux);
-      if (ok && brewing && millis() - lastBrewPollMs >= kBrewPollMs) {
-        lastBrewPollMs = millis();
-        pollBoilers();  // fällt eine Abfrage aus, fehlt nur ein Wert – deshalb nicht trennen
       }
       if (!ok) {
         Serial.println("[machine] keine Antwort – verbinde neu");

@@ -65,7 +65,7 @@ void startShotRecord(const StatusSnapshot& snap) {
   shotInfo.fromMachine = snap.shotFromMachine;
 }
 
-void addPoint(uint32_t t, float g, float temp) {
+void addPoint(uint32_t t, float g) {
   if (curveN) {
     const Point& last = curve[curveN - 1];
     // Tara während des Bezugs (z. B. automatisch beim Pumpenstart) oder Tasse
@@ -78,7 +78,7 @@ void addPoint(uint32_t t, float g, float temp) {
     }
     if (t < last.t + curveStepMs) return;
   } else if (t > 0) {
-    curve[curveN++] = {0, g, 0.0f, temp};  // Kurve beginnt bei Bezugszeit 0
+    curve[curveN++] = {0, g, 0.0f};  // Kurve beginnt bei Bezugszeit 0
   }
   if (curveN >= kMaxPoints) {  // voll: jeden zweiten Punkt verwerfen
     for (size_t i = 0; i < kMaxPoints / 2; ++i) curve[i] = curve[2 * i];
@@ -93,7 +93,7 @@ void addPoint(uint32_t t, float g, float temp) {
     const Point& ref = curve[j];
     if (t - ref.t >= 200) flow = std::max(0.0f, (g - ref.g) * 1000.0f / (t - ref.t));
   }
-  curve[curveN++] = {t, g, flow, temp};
+  curve[curveN++] = {t, g, flow};
 }
 
 }  // namespace
@@ -125,13 +125,12 @@ void sample(const StatusSnapshot& snap, uint32_t snapMs) {
     curveLastMs = curveStartMs - 1;
   }
   if (!snap.scaleEnabled || !curve) return;
-  const float temp = snap.machineConnected ? snap.machine.coffeeTemp : NAN;
   scale::WeightSample s[16];
   size_t n;
   do {
     n = scale::samplesSince(curveLastMs, s, 16);
     for (size_t i = 0; i < n; ++i) {
-      addPoint(s[i].ms - curveStartMs, s[i].g, temp);
+      addPoint(s[i].ms - curveStartMs, s[i].g);
       curveLastMs = s[i].ms;
     }
   } while (n == 16);

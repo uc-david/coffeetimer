@@ -123,8 +123,7 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
 ### Bezüge automatisch an brewdb.coffee senden
 
 Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [brewdb.coffee](https://brewdb.coffee) laden: Zeit, Dosis,
-Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und mit Waage die Brühkurve
-(Gewicht, Durchfluss und mit verbundener La Marzocco die Temperatur des Kaffeekessels).
+Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und mit Waage die Brühkurve.
 
 1. Auf brewdb.coffee anmelden, *Tagebuch → Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
@@ -163,8 +162,7 @@ Steckt eine microSD-Karte (FAT32) im Tab5, wird jeder Bezug gespeichert, sobald 
 
 - `/coffeetimer/kurven/NNNN_JJJJ-MM-TT_hh-mm-ss.csv`: oben die Daten des Bezugs als `#`-Zeilen
   (Bezugszeit, Dosis, Ertrag, Verhältnis, Mahldauer, Profil, Maschine, Kesseltemperatur), darunter die Brühkurve
-  `zeit_s,gewicht_g,durchfluss_g_s,temperatur_c` (mit Waage). `temperatur_c` ist der Kaffeekessel der verbundenen
-  La Marzocco, während des Bezugs etwa jede Sekunde gelesen. Ohne Maschine und in älteren Dateien fehlt der Wert
+  `zeit_s,gewicht_g,durchfluss_g_s` (mit Waage)
 - `/coffeetimer/bezuege.csv`: eine Zeile je Bezug, z. B. zum Auswerten in einer Tabellenkalkulation.
   Die gemessene Mahldauer steht hinten. Eine ältere Datei bekommt die Spalte beim nächsten Bezug, ihre
   Kessel-Spalten heißen dann `kessel_c` und `kessel_soll_c`
