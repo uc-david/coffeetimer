@@ -406,8 +406,9 @@ Das Gerät fragt einmal am Tag bei GitHub nach, ob es eine neuere Version gibt. 
 
 - **Am Display:** *EINST. → Firmware* (Tab5: Reiter *Gerät*), **PRÜFEN** fragt sofort nach, **UPDATE** installiert.
 - **Auf der Webseite des Geräts:** Karte *Firmware-Update*.
-- **Auf brewdb.coffee:** *Geräte →* dein Gerät. Das Gerät fragt etwa alle 15 Minuten nach und installiert,
-  sobald es nichts zu tun hat. Die Freigabe gilt für einen Versuch.
+- **Auf brewdb.coffee:** *Geräte →* dein Gerät. Ist das Display hell, beginnt das Update nach ein bis zwei
+  Minuten, sonst nach etwa fünf (Tab5: antippen beschleunigt es). Es wartet, bis das Gerät nichts zu tun hat. Die Freigabe
+  gilt für einen Versuch.
 
 Während des Ladens zeigt das Display den Fortschritt, danach startet das Gerät neu. Ohne Ladegerät braucht es mindestens
 30 % Akku. Setups und Einstellungen bleiben erhalten.

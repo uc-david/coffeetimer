@@ -38,8 +38,10 @@ constexpr uint32_t kStack = 12288;
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
 
-constexpr uint32_t kFirmwareMs = 900000;       ///< so oft fragen, ob auf brewdb ein Update freigegeben ist
-constexpr uint32_t kFirmwareWaitMs = 120000;   ///< freigegeben, aber Gerät noch nicht bereit
+/// So oft fragen, ob auf brewdb ein Update freigegeben ist. Bei hellem Display geht es schneller: Dann sagt es die Antwort von /setup.
+constexpr uint32_t kFirmwareMs = 300000;
+constexpr uint32_t kFirmwareWaitMinMs = 10000;   ///< freigegeben, aber Gerät noch nicht bereit: Pause, verdoppelt sich …
+constexpr uint32_t kFirmwareWaitMaxMs = 120000;  ///< … bis hierher (brewdb erlaubt 240 Anfragen je Stunde)
 
 enum class State : uint8_t { Idle, Ok, BadKey, Blocked, Network, Server, NoMemory };
 
@@ -183,6 +185,7 @@ String urlEncode(const String& s) {
 
 /// Antwort von /setup übernehmen. Gilt nur, wenn das Profil nicht inzwischen gewechselt wurde.
 void takeSetup(const JsonDocument& a, uint8_t forSlot) {
+  if ((a["install"] | "")[0]) firmwareWanted = true;  // Update freigegeben: work() fragt gleich danach
   if (forSlot != slot) return;
   setupMs = millis();
   brewdb::Setup s;
@@ -311,7 +314,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
 }
 
 /// Version melden und nachsehen, ob der Benutzer auf brewdb ein Update freigegeben hat. Klappt das
-/// nicht, bleibt es folgenlos: Bezüge gehen vor, in 15 Minuten wird wieder gefragt.
+/// nicht, bleibt es folgenlos: Bezüge gehen vor, in 5 Minuten wird wieder gefragt.
 void askFirmware(Link& link, const char* key) {
   const String path = String("/firmware?board=") + cfg::kBoard + "&version=" + cfg::kVersion;
   JsonDocument a;
@@ -319,7 +322,9 @@ void askFirmware(Link& link, const char* key) {
     return String(request(link, key, p.c_str(), nullptr, a) == 200 && (a["ok"] | false) ? a["install"] | "" : "");
   };
   const String version = approved(path);
-  firmwareEveryMs = version.length() ? kFirmwareWaitMs : kFirmwareMs;
+  static uint32_t waitMs = kFirmwareWaitMinMs;  // nur im Versand-Task
+  firmwareEveryMs = version.length() ? waitMs : kFirmwareMs;
+  waitMs = version.length() ? std::min(waitMs * 2, kFirmwareWaitMaxMs) : kFirmwareWaitMinMs;
   firmwareMs = millis();
   // Mit start=1 ist die Freigabe verbraucht. Erst dann wird installiert, sonst lüde das Gerät eine
   // Version, die nicht startet, immer wieder.
