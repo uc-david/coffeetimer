@@ -274,9 +274,11 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      Bis die Waage eine Dosier-Tara ausgeführt hat, steht groß „tariere …“ statt des Gewichts.
 - **Mahldauer messen** (auch ohne Waage, mit eingelernter Mühle): Das Gerät stoppt, wie lange die Mühle zu hören ist,
   ab etwa 1 s Laufzeit. Die Zeit läuft in der Statuszeile mit und gehört wie die Dosis zum nächsten Bezug innerhalb von
-  15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf brewdb.coffee. Nachmahlen wird addiert: mit
-  Mühlen-Tara, solange die Waage Kaffeemehl zeigt, sonst bis 60 s nach dem letzten Lauf. Mahlen während eines
-  laufenden Bezugs wird nicht gemessen. Die Zeit kommt vom Geräusch und kann von der Anzeige der Mühle leicht abweichen.
+  15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf brewdb.coffee. Nachmahlen wird addiert:
+  immer bis 60 s nach dem letzten Lauf (auch wenn dabei neu tariert wird), mit Mühlen-Tara auch später, solange die
+  Waage Kaffeemehl zeigt. Zwei Portionen innerhalb von 60 s ohne Bezug dazwischen werden deshalb zusammengezählt;
+  *SIEBTRÄGER TARIEREN* dazwischen beginnt neu. Mahlen während eines laufenden Bezugs wird nicht gemessen.
+  Die Zeit kommt vom Geräusch und kann von der Anzeige der Mühle leicht abweichen.
 - **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
   ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim
   letzten Bezug mit der Tasse tariert wurde und ohne Tasse im Minus steht. Dafür zuerst die Tasse abnehmen, dann

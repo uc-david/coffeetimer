@@ -314,8 +314,9 @@ void App::handleGrinder(const AudioFrame& f) {
     const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs &&
                         !isnan(shown) && shown > -2.0f && shown <= cfg::kMaxDoseG;
     const scale::Config sc = scale::config();
-    // Mahldauer: Mit Dosier-Tara entscheidet die Waage, ob nachgemahlen wird, sonst der Abstand
-    grindTopUp_ = recent || (!(sc.grindTare && scale::connected()) && grind_.pendingMs() && grind_.sinceEndMs(f.timestampMs) < cfg::kGrindTopUpMs);
+    // Mahldauer, unabhängig von der Tara: Zum Nachmahlen steckt der Siebträger wieder in der
+    // Mühle, die leere Waage zeigt dann -Siebträger. Deshalb zählt auch der Abstand allein.
+    grindTopUp_ = recent || (grind_.pendingMs() && grind_.sinceEndMs(f.timestampMs) < cfg::kGrindTopUpMs);
     // Läuft ein Bezug, ist es keine Mühle (oder sie stört nur): nie mitten im Bezug tarieren
     if (sc.grindTare && scale::connected() && !recent && !timer_.running()) {
       // Steht der leere Siebträger schon auf der Waage (oder wartet die Taste noch auf
