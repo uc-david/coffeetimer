@@ -392,9 +392,9 @@ size_t readCurve(const char* name, Point* pts, size_t max) {
       n = max / 2;
       step *= 2;
     }
-    float t = 0, g = 0, fl = 0;
-    if (sscanf(line.c_str(), "%f,%f,%f", &t, &g, &fl) < 2) continue;
-    pts[n++] = {static_cast<uint32_t>(lroundf(t * 1000.0f)), g, fl};
+    float t = 0, g = 0, fl = 0, temp = NAN;  // ältere Dateien haben keine Temperatur
+    if (sscanf(line.c_str(), "%f,%f,%f,%f", &t, &g, &fl, &temp) < 2) continue;
+    pts[n++] = {static_cast<uint32_t>(lroundf(t * 1000.0f)), g, fl, temp};
   }
   f.close();
   return n;
@@ -438,9 +438,11 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
   if (!isnan(info.coffeeTemp)) f.printf("# Kaffeekessel_C: %.1f\n", info.coffeeTemp);
   if (!isnan(info.coffeeTarget)) f.printf("# Kaffeekessel_Soll_C: %.1f\n", info.coffeeTarget);
   f.printf("# Firmware: %s\n", cfg::kFirmwareVersion);
-  f.printf("zeit_s,gewicht_g,durchfluss_g_s\n");
+  f.printf("zeit_s,gewicht_g,durchfluss_g_s,temperatur_c\n");
   for (size_t i = 0; i < n; ++i) {
-    f.printf("%.2f,%.1f,%.2f\n", pts[i].t / 1000.0f, pts[i].g, pts[i].flow);
+    f.printf("%.2f,%.1f,%.2f,", pts[i].t / 1000.0f, pts[i].g, pts[i].flow);
+    if (isnan(pts[i].temp)) f.print("\n");
+    else f.printf("%.1f\n", pts[i].temp);
   }
   const bool curveOk = f.getWriteError() == 0;
   f.close();

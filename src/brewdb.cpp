@@ -347,6 +347,10 @@ bool enqueue(const String& id, uint32_t ended, uint32_t durationMs, float dose, 
       a.add(q.t);
       a.add(round1(q.g));
       a.add(round1(q.flow));
+      if (!isnan(q.temp)) {
+        a.add(nullptr);  // Druck: misst das Gerät nicht
+        a.add(round1(q.temp));
+      }
     }
   }
   uint32_t oldest, newest;
