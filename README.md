@@ -99,7 +99,7 @@ löst keinen Button aus.
 
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
-- **Hauptseite:** links Status, das Setup mit Maschine, Mühle und Sieb, Kaffee mit Mahlgrad und Ziel, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+- **Hauptseite:** links Status, das Setup, Kaffee mit Mahlgrad und Ziel, Maschine, Mühle und Sieb, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**

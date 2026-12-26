@@ -1053,7 +1053,7 @@ void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::poi
 String recipeTarget(float dose, float yield, float timeS);
 
 /// Über der großen Zahl: Name des Setups rechts neben dem Status (ab nameLeft, falls dort Platz ist),
-/// darunter Maschine, Mühle und Sieb, dann Kaffee und Brühwerte.
+/// darunter Kaffee und Brühwerte, dann Maschine, Mühle und Sieb.
 void drawSetupInfo(int nameLeft, int statusY) {
   static String name, gear, brew;
   static uint32_t readMs = 0;
@@ -1085,8 +1085,8 @@ void drawSetupInfo(int nameLeft, int statusY) {
     font(f);
     text(fit(t, leftW), kMargin, y, f, col, textdatum_t::middle_left);
   };
-  line(gear, kContentTop + 68, C.muted);
-  line(brew, kContentTop + (gear.length() ? 101 : 68), C.accent);
+  line(brew, kContentTop + 68, C.accent);
+  line(gear, kContentTop + (brew.length() ? 101 : 68), C.muted);
 }
 
 void drawMain() {
