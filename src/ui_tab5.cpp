@@ -2886,9 +2886,11 @@ void drawPick() {
     const int targetW = (target.length() ? canvas.textWidth(target) + 24 : 0) + (recipes ? copyW + 20 : 0);
     if (target.length()) text(target, right, cy, fText, C.muted, textdatum_t::middle_right);
     font(fBold);
-    text(fit(c.title, w - 64 - targetW), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
+    // Bei allen Brühprofilen steht der Kaffee vorn, sonst nennt ihn schon die Überschrift
+    const bool byCoffee = recipes && pickAll && c.coffee.length();
+    text(fit(byCoffee ? c.coffee : c.title, w - 64 - targetW), x + 32, cy - 14, fBold, C.text, textdatum_t::middle_left);
     font(fSmall);
-    String sub = c.sub;
+    String sub = byCoffee ? c.title + "  ·  " + c.sub : c.sub;
     for (const brewdb::Gear& g : pickSetup.setups) {
       if (c.setupId && c.setupId != pickSetup.setupId && g.id == c.setupId) sub += String("  ·  ") + TR("anderes Setup: ", "other setup: ", "autre setup : ", "otro setup: ", "altro setup: ") + g.name;
     }

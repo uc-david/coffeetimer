@@ -47,7 +47,7 @@ void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Po
 struct Choice {
   uint32_t id = 0;
   String title;    ///< Name des Brühprofils bzw. Kaffees
-  String sub;      ///< Kaffee und Rösterei bzw. nur Rösterei
+  String sub;      ///< Rösterei
   float doseG = NAN, yieldG = NAN, timeS = NAN;
   // nur Brühprofile:
   uint32_t coffeeId = 0;

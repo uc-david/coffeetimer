@@ -946,6 +946,7 @@ void begin() {
       o["id"] = c.id;
       o["title"] = c.title;
       o["sub"] = c.sub;
+      if (c.coffee.length()) o["coffee"] = c.coffee;
       if (c.coffeeId) o["coffeeId"] = c.coffeeId;
       if (!isnan(c.doseG)) o["dose"] = c.doseG;
       if (!isnan(c.yieldG)) o["yield"] = c.yieldG;

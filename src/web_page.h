@@ -1595,7 +1595,7 @@ async function loadBrewdbList() {
     const here = o => o.coffeeId && o.coffeeId === bdNow.coffeeId ? 0 : 1;  // Brühprofile des eingestellten Kaffees zuerst
     l.items.sort((a, b) => here(a) - here(b));
     $('bdList').innerHTML = l.items.length
-      ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.title)}<small>${esc(o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
+      ? l.items.map(o => `<tr class="click" onclick="chooseBrewdb(${o.id})"><td>${esc(o.coffee || o.title)}<small>${esc(o.coffee ? o.title + ' · ' + o.sub : o.sub)}</small></td><td>${bdTarget(o)}</td></tr>`).join('')
       : `<tr><td>${t(empty)}</td></tr>`;
   } catch (e) { bdListSeq = -1; }  // beim nächsten Status noch einmal
 }

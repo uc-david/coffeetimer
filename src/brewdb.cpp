@@ -278,7 +278,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.sub = roaster;
       } else {
         ch.title = o["title"] | "";
-        ch.sub = cof + "  ·  " + roaster;
+        ch.sub = roaster;
         if (ch.title.isEmpty()) ch.title = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
         ch.doseG = o["dose"] | NAN;
         ch.yieldG = o["yield"] | NAN;
