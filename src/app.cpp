@@ -8,7 +8,9 @@
 #include "i18n.h"
 
 #include <M5Unified.h>
+#include <esp_core_dump.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
 #include <esp_system.h>
 #include <math.h>
 
@@ -372,6 +374,44 @@ void App::countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]) {
   for (const classifier::Record& r : t.records) perKind[static_cast<int>(r.kind)] += r.count();
 }
 
+namespace {
+
+/// Letzter Absturz aus dem Core-Dump im Flash (bleibt dort bis zum nächsten Absturz, auch über
+/// Updates). Die Adressen übersetzt addr2line mit der firmware.elf desselben Builds.
+void addCrash(String& out) {
+  std::unique_ptr<esp_core_dump_summary_t> s(new (std::nothrow) esp_core_dump_summary_t);
+  if (!s || esp_core_dump_image_check() != ESP_OK || esp_core_dump_get_summary(s.get()) != ESP_OK) return;
+  char buf[200];
+  snprintf(buf, sizeof(buf), "Letzter Absturz: Task %.15s, Build %.9s, PC %08lx", s->exc_task,
+           reinterpret_cast<const char*>(s->app_elf_sha256), (unsigned long)s->exc_pc);
+  out += buf;
+  if (esp_core_dump_get_panic_reason(buf, sizeof(buf)) == ESP_OK) {
+    out += ", ";
+    out += buf;
+  }
+  out += "\n  Aufrufe:";
+  int shown = 0;
+  const auto address = [&](uint32_t a) {
+    snprintf(buf, sizeof(buf), " %08lx", (unsigned long)a);
+    out += buf;
+    ++shown;
+  };
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+  // Ohne Debug-Daten kein Aufrufverlauf: alles auf dem Stack, was auf Programmcode zeigt
+  address(s->ex_info.ra);
+  for (uint32_t i = 0; i + 4 <= s->exc_bt_info.dump_size && shown < 40; i += 4) {
+    uint32_t w;
+    memcpy(&w, s->exc_bt_info.stackdump + i, sizeof(w));
+    if (esp_ptr_executable(reinterpret_cast<const void*>(w))) address(w);
+  }
+#else
+  for (uint32_t i = 0; i < s->exc_bt_info.depth && i < 16; ++i) address(s->exc_bt_info.bt[i]);
+#endif
+  out += '\n';
+}
+
+}  // namespace
+
 void App::diagnosticsText(String& out) {
   Lock lock(mutex_);
   char buf[200];
@@ -411,9 +451,12 @@ void App::diagnosticsText(String& out) {
     }
     add("Letzter Start: %s (Code %d)", why, static_cast<int>(esp_reset_reason()));
   }
-  add("Speicher frei: intern %u kB (min %u kB), PSRAM %u kB",
+  addCrash(out);
+  add("Speicher frei: intern %u kB (min %u kB), DMA %u kB (min %u kB), PSRAM %u kB",
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
+      (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024),
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
   if (battery::voltageMv()) add("Akku: %d %%, %.2f V, %+d mA", battery::level(), battery::voltageMv() / 1000.0f, battery::currentMa());

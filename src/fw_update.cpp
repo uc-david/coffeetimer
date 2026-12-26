@@ -20,7 +20,6 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <new>
 
 #include "app.h"
 #include "battery.h"
@@ -52,7 +51,8 @@ constexpr uint32_t kStallMs = 20000;            ///< so lange darf beim Laden ni
 constexpr int kMinBattery = 30;                 ///< Prozent, ohne Ladegerät
 constexpr int kMaxManifest = 8192;              ///< Bytes
 constexpr int kMaxRedirects = 5;
-constexpr size_t kBlock = 4096;
+constexpr size_t kBlock = 16384;                ///< Bytes je Anfrage beim Laden der Firmware
+constexpr int kAttempts = 4;                    ///< je Stück, falls das WLAN kurz ausfällt
 constexpr uint32_t kStack = 12288;
 
 enum class Phase : uint8_t { Idle, Checking, Installing, Restart };
@@ -83,16 +83,19 @@ struct Connection {
   HTTPClient http;
 };
 
-/// GET mit Weiterleitungen (GitHub liefert Dateien von einem anderen Server aus), je Station eine
-/// neue Verbindung. @return HTTP-Code (negativ: keine Verbindung)
-int get(Connection& c, String url) {
+/// GET mit Weiterleitungen: GitHub liefert Dateien von einem anderen Server aus, url zeigt danach
+/// dorthin. Weitere Anfragen an denselben Server nutzen die offene Verbindung.
+/// @param range  nur diesen Teil laden, z. B. "bytes=0-99" (leer = alles)
+/// @return HTTP-Code (negativ: keine Verbindung)
+int get(Connection& c, String& url, const char* range = "") {
   c.tls.useBuiltinCACertBundle();
   c.http.setConnectTimeout(10000);
   c.http.setTimeout(15000);
-  c.http.setReuse(false);
+  c.http.setReuse(true);
   c.http.setUserAgent("CoffeeTimer/1");
   for (int i = 0; i <= kMaxRedirects; ++i) {
     if (!url.startsWith("https://") || !c.http.begin(c.tls, url)) return HTTPC_ERROR_CONNECTION_REFUSED;
+    if (range[0]) c.http.addHeader("Range", range);
     const int code = c.http.GET();
     if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) return code;
     url = c.http.getLocation();
@@ -100,6 +103,32 @@ int get(Connection& c, String url) {
     c.tls.stop();
   }
   return HTTPC_ERROR_CONNECTION_REFUSED;
+}
+
+/// Ein Stück der Datei vollständig in den Puffer laden.
+Note fetchBlock(Connection& c, String& url, uint32_t from, uint8_t* buf, size_t len) {
+  char range[40];
+  snprintf(range, sizeof(range), "bytes=%lu-%lu", (unsigned long)from, (unsigned long)(from + len - 1));
+  const int code = get(c, url, range);
+  if (code <= 0) return Note::Network;
+  if (code != 206) return Note::Server;
+  if (c.http.getSize() != static_cast<int>(len)) return Note::BadData;
+  size_t done = 0;
+  uint32_t lastMs = millis();
+  while (done < len) {
+    const int avail = c.tls.available();
+    const int n = avail > 0 ? c.tls.read(buf + done, std::min(static_cast<size_t>(avail), len - done)) : 0;
+    if (n > 0) {
+      done += n;
+      lastMs = millis();
+    } else if (!c.tls.connected() || millis() - lastMs >= kStallMs) {
+      return Note::Network;
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+  }
+  c.http.end();  // Verbindung bleibt für das nächste Stück offen
+  return Note::None;
 }
 
 bool signatureOk(const fwupdate::Manifest& m, const char* signature) {
@@ -120,7 +149,8 @@ bool signatureOk(const fwupdate::Manifest& m, const char* signature) {
 /// Angaben zur neuesten Version holen und prüfen.
 Note fetchManifest() {
   Connection c;
-  const int code = get(c, String(kReleases) + "latest/download/" + cfg::kBoard + ".json");
+  String url = String(kReleases) + "latest/download/" + cfg::kBoard + ".json";
+  const int code = get(c, url);
   if (code <= 0) return Note::Network;
   if (code == 404) return Note::NoRelease;
   if (code != 200) return Note::Server;
@@ -149,36 +179,38 @@ Note download() {
     std::lock_guard<std::mutex> lock(mtx);
     m = manifest;
   }
-  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[kBlock]);
+  std::unique_ptr<uint8_t, decltype(&free)> buf(static_cast<uint8_t*>(ps_malloc(kBlock)), &free);
   if (!buf) return Note::NoMemory;
   Connection c;
-  const int code = get(c, String(kReleases) + "download/v" + m.version + "/" + m.board + "-" + m.version + ".bin");
-  if (code <= 0) return Note::Network;
-  if (code != 200) return Note::Server;
-  if (c.http.getSize() != static_cast<int>(m.size)) return Note::BadData;
+  String url = String(kReleases) + "download/v" + m.version + "/" + m.board + "-" + m.version + ".bin";
   if (!Update.begin(m.size, U_FLASH) || !Update.setSHA256(m.sha256)) {
     Update.abort();
     return Note::Flash;
   }
-  uint32_t done = 0, lastMs = millis();
-  while (done < m.size) {
-    const int avail = c.tls.available();
-    const int n = avail > 0 ? c.tls.read(buf.get(), std::min<size_t>({kBlock, static_cast<size_t>(avail), m.size - done})) : 0;
-    if (n > 0) {
-      if (Update.write(buf.get(), n) != static_cast<size_t>(n)) {
-        Serial.printf("[update] Schreibfehler: %s\n", Update.errorString());
-        Update.abort();
-        return Note::Flash;
+  // Stück für Stück anfordern und erst schreiben, wenn es ganz da ist: Beim Löschen und Schreiben
+  // steht der Prozessor. Käme die Datei dabei weiter herein, liefe am Tab5 der Speicher des
+  // WLAN-Treibers (ESP-Hosted) voll und das Gerät stürzte ab.
+  for (uint32_t done = 0; done < m.size;) {
+    const size_t len = std::min<size_t>(kBlock, m.size - done);
+    Note r = Note::Network;
+    for (int attempt = 0; attempt < kAttempts && r == Note::Network; ++attempt) {
+      if (attempt) {
+        c.http.end();
+        c.tls.stop();
+        vTaskDelay(pdMS_TO_TICKS(1000));
       }
-      done += n;
-      lastMs = millis();
-      percent = static_cast<int>(static_cast<uint64_t>(done) * 100 / m.size);
-    } else if (!c.tls.connected() || millis() - lastMs >= kStallMs) {
-      Update.abort();
-      return Note::Network;
-    } else {
-      vTaskDelay(pdMS_TO_TICKS(5));
+      r = fetchBlock(c, url, done, buf.get(), len);
     }
+    if (r == Note::None && Update.write(buf.get(), len) != len) {
+      Serial.printf("[update] Schreibfehler: %s\n", Update.errorString());
+      r = Note::Flash;
+    }
+    if (r != Note::None) {
+      Update.abort();
+      return r;
+    }
+    done += len;
+    percent = static_cast<int>(static_cast<uint64_t>(done) * 100 / m.size);
   }
   if (!Update.end()) {
     Serial.printf("[update] Prüfung fehlgeschlagen: %s\n", Update.errorString());

@@ -16,7 +16,7 @@
 namespace cfg {
 
 /// Version der Firmware. tools/release.py liest sie von hier; vor jeder Veröffentlichung erhöhen.
-#define COFFEE_VERSION "2.2"
+#define COFFEE_VERSION "2.3"
 constexpr const char* kVersion = COFFEE_VERSION;
 /// Mit Datum, wie Webseite und Info-Screen sie anzeigen.
 constexpr const char* kFirmwareVersion = COFFEE_VERSION " (" __DATE__ ")";
