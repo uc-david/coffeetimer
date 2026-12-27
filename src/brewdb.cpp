@@ -215,16 +215,13 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     x.grinder = o["grinder"] | "";
     x.machineId = o["machine_id"] | 0u;
     x.grinderId = o["grinder_id"] | 0u;
-    x.basket = o["basket"] | "";
     const JsonObjectConst rev = o["sounds"];
     x.hasSounds = !rev.isNull();
     x.setupRev = rev["setup"] | 0u;
     x.machineRev = rev["machine"] | 0u;
     x.grinderRev = rev["grinder"] | 0u;
     x.sub = x.machine;
-    for (const String& part : {x.grinder, x.basket}) {
-      if (part.length()) x.sub += (x.sub.length() ? "  ·  " : "") + part;
-    }
+    if (x.grinder.length()) x.sub += (x.sub.length() ? "  ·  " : "") + x.grinder;
     return x;
   };
   const brewdb::Gear rig = gear(a["setup"]);
@@ -237,6 +234,7 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.recipeSetupId = r["setup"] | 0u;
   s.recipe = r["title"] | "";
   if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
+  s.recipeBasket = r["basket"] | "";
   s.recipeGrind = brewdb::commaGrind(r["grind"] | "");
   s.recipeGrindTimeS = r["grind_time"] | NAN;
   s.recipeMine = r["mine"] | false;
@@ -312,6 +310,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.coffee = cof;
         ch.grind = brewdb::commaGrind(o["grind"] | "");
         ch.grindTimeS = o["grind_time"] | NAN;
+        ch.basket = o["basket"] | "";
         ch.mine = o["mine"] | false;
         ch.setupId = o["setup"] | 0u;
       }

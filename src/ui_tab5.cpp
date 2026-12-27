@@ -1069,6 +1069,8 @@ void drawSetupInfo(int nameLeft, int statusY) {
     name = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
     if (snap.profileDefault) name += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
     gear = snap.setupId && bd.setupId == snap.setupId ? bd.setupSub : String();
+    // Das Sieb kommt mit dem Brühprofil. Von einem fremden oder für ein anderes Setup steckt es hier nicht
+    if (bd.recipeMine && !bd.recipeElsewhere && bd.recipeBasket.length()) gear += (gear.length() ? "  ·  " : "") + bd.recipeBasket;
     brew = "";
     if (bd.coffee.length()) {
       brew = bd.coffee;
@@ -1661,7 +1663,7 @@ void drawBrew(int& y) {
                   s.coffee.length() ? s.coffee : String(s.known ? TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto") : loading), coffeeBtn, 1, s.coffee.length() ? C.accent : C.muted);
     y += rowH;
     const RowBtn recipeBtn[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdRecipes, 0, Style::Accent}};
-    drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), "",
+    drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), s.recipeBasket.c_str(),
                   s.recipe.length() ? s.recipe : String(s.known ? TR("keins", "none", "aucun", "ninguno", "nessuno") : loading),
                   recipeBtn, 1, s.recipeElsewhere ? C.warn : s.recipe.length() ? C.accent : C.muted);
     y += rowH;
@@ -1805,17 +1807,14 @@ void drawSetupCard(int y, int h, bool active) {
   rowHeadCol = active ? C.accent : C.text;
 }
 
-/// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle, Sieb (leer = unbekannt).
-void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice, const String& basket) {
+/// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle.
+void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice) {
   const settings::GearLink& g = slotList[i].gear;
-  drawSetupCard(y, rowH + (g.machineId ? gearRowH(i, active, false) : 0) + (g.grinderId ? gearRowH(i, active, true) : 0) + (basket.length() ? plainRowH : 0) + soundRowH(i), active);
+  drawSetupCard(y, rowH + (g.machineId ? gearRowH(i, active, false) : 0) + (g.grinderId ? gearRowH(i, active, true) : 0) + soundRowH(i), active);
   drawSlotRow(y, i, active, name, false, twice);
   rowLook = RowLook::Part;
   drawGearRow(y, i, active, false);
   drawGearRow(y, i, active, true);
-  if (basket.length()) {  // nichts einzulernen, gehört nur zum Setup
-    drawInfoRow(y, basket.c_str(), TR("Sieb", "basket", "panier", "filtro", "filtro"), "", C.muted);
-  }
   if (const int h = soundRowH(i)) {
     const char* label = TR("Aufnahmen", "Recordings", "Enregistrements", "Grabaciones", "Registrazioni");
     const bool conflict = brewdb::soundState(i) == soundsync::State::Conflict;
@@ -1877,7 +1876,7 @@ void drawSetups(int& y) {
   if (linked) {
     if (bd.setups.empty() || !activeId || bd.setups.front().id != activeId) {  // aktiver Platz, dessen Setup brewdb nicht (mehr) kennt
       shown[active] = true;
-      if (activeId) drawSetupRows(y, active, true, slotList[active].name, false, String());
+      if (activeId) drawSetupRows(y, active, true, slotList[active].name, false);
       else drawSlotRow(y, active, true, slotList[active].name, true);
     }
     for (const brewdb::Gear& g : bd.setups) {
@@ -1890,7 +1889,7 @@ void drawSetups(int& y) {
         shown[i] = true;
         String name = g.name;
         if (count > 1) name += " (" + String(std::count_if(slotList, slotList + i + 1, [&](const SlotSummary& sl) { return sl.setupId == g.id; })) + ")";  // dasselbe Setup auf mehreren Plätzen
-        drawSetupRows(y, i, i == active, name.c_str(), count > 1, g.basket);
+        drawSetupRows(y, i, i == active, name.c_str(), count > 1);
       }
       if (!count) {
         const RowBtn b[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdSetup, static_cast<int>(setupIds.size()) - 1, Style::Accent}};
@@ -1915,7 +1914,7 @@ void drawSetups(int& y) {
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
       if (shown[i] || !slotList[i].setupId) continue;
       shown[i] = true;
-      drawSetupRows(y, i, i == active, slotList[i].name, false, String());
+      drawSetupRows(y, i, i == active, slotList[i].name, false);
     }
     bool rest = false;
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && slotList[i].stored;
@@ -1932,7 +1931,7 @@ void drawSetups(int& y) {
     const int used = std::count_if(slotList, slotList + cfg::kProfileSlots, [](const SlotSummary& sl) { return sl.stored || sl.setupId; });
     drawInfoRow(y, TR("Plätze am Gerät", "Places on the device", "Emplacements", "Espacios", "Posti sul dispositivo"), TR("frei belegbar, WÄHLEN holt ein Setup samt Aufnahmen von brewdb", "SELECT gets a setup with its recordings from brewdb", "CHOISIR charge un setup et ses enregistrements depuis brewdb", "ELEGIR trae un setup con sus grabaciones de brewdb", "SCEGLI prende un setup con le registrazioni da brewdb"),
                 String(used) + " / " + String(cfg::kProfileSlots), C.muted);
-    drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine, Mühle und Sieb auf brewdb.coffee unter Geräte anlegen", "create machine, grinder and basket on brewdb.coffee under Devices", "crée machine, moulin et panier sur brewdb.coffee sous Devices", "crea máquina, molino y filtro en brewdb.coffee en Devices", "crea macchina, macinino e filtro su brewdb.coffee in Devices"), "brewdb", C.muted);
+    drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine und Mühle auf brewdb.coffee unter Geräte anlegen", "create machine and grinder on brewdb.coffee under Devices", "crée machine et moulin sur brewdb.coffee sous Devices", "crea máquina y molino en brewdb.coffee en Devices", "crea macchina e macinino su brewdb.coffee in Devices"), "brewdb", C.muted);
   }
   drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("mit brewdb von selbst, als Datei über die Webseite", "automatically with brewdb, as a file via the web page", "automatique avec brewdb, en fichier via la page web", "automático con brewdb, como archivo desde la web", "automatico con brewdb, come file dalla pagina web"),
               TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
@@ -3069,6 +3068,7 @@ void drawPick() {
     text(fit(byCoffee ? c.coffee : c.title, w - 64 - targetW), x + 32, cy - 14, fBold, isCurrent ? C.accent : C.text, textdatum_t::middle_left);
     font(fSmall);
     String sub = byCoffee ? c.title + "  ·  " + c.sub : c.sub;
+    if (c.basket.length()) sub += "  ·  " + c.basket;
     if (isCurrent) sub = String(TR("eingestellt", "selected", "sélectionné", "seleccionado", "selezionato")) + "  ·  " + sub;
     for (const brewdb::Gear& g : pickSetup.setups) {
       if (c.setupId && c.setupId != pickSetup.setupId && g.id == c.setupId) sub += String("  ·  ") + TR("anderes Setup: ", "other setup: ", "autre setup : ", "otro setup: ", "altro setup: ") + g.name;

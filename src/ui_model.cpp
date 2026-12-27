@@ -363,7 +363,7 @@ const char* itemLabelLong(SetItem it) {
 
 const char* itemHint(SetItem it) {
   switch (it) {
-    case SetItem::Profile:      return TR("Maschine mit Mühle und Sieb", "Machine with grinder and basket", "Machine avec moulin et panier", "Máquina con molino y filtro", "Macchina con macinino e filtro");
+    case SetItem::Profile:      return TR("Maschine mit Mühle", "Machine with grinder", "Machine avec moulin", "Máquina con molino", "Macchina con macinino");
     case SetItem::Source:       return TR("Mikrofon, Beschleunigungssensor oder beides", "Microphone, accelerometer or both", "Micro, accéléromètre ou les deux", "Micrófono, acelerómetro o ambos", "Microfono, accelerometro o entrambi");
     case SetItem::VibThreshold: return TR("so viel lauter als der Ruhepegel = Pumpe", "this much louder than idle = pump", "autant au-dessus du calme = pompe", "tanto más fuerte que el reposo = bomba", "tanto più forte del silenzio = pompa");
     case SetItem::Level:        return TR("niedriger = empfindlicher", "lower = more sensitive", "plus bas = plus sensible", "más bajo = más sensible", "più basso = più sensibile");

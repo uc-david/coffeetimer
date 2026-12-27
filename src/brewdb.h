@@ -52,7 +52,7 @@ struct Choice {
   float doseG = NAN, yieldG = NAN, timeS = NAN;
   // nur Brühprofile:
   uint32_t coffeeId = 0;
-  String coffee, grind;
+  String coffee, grind, basket;
   float grindTimeS = NAN;
   bool mine = false;
   uint32_t setupId = 0;  ///< Setup des eigenen Brühprofils (0 = unbekannt)
@@ -66,13 +66,13 @@ struct Draft {
   float doseG = NAN, yieldG = NAN, timeS = NAN, grindTimeS = NAN;
 };
 
-/// Setup auf brewdb: Maschine + Mühle + Sieb.
+/// Setup auf brewdb: Maschine + Mühle.
 struct Gear {
   uint32_t id = 0;
   String name;
-  String sub;  ///< Maschine, Mühle und Sieb
+  String sub;  ///< Maschine und Mühle
   uint32_t machineId = 0, grinderId = 0;
-  String machine, grinder, basket;
+  String machine, grinder;
   /// Stand des Eingelernten auf brewdb (0 = keins). hasSounds: brewdb kennt das überhaupt.
   bool hasSounds = false;
   uint32_t setupRev = 0, machineRev = 0, grinderRev = 0;
@@ -83,10 +83,11 @@ struct Setup {
   bool known = false;   ///< schon vom Server gelesen?
   uint32_t coffeeId = 0;
   String coffee, roaster;
-  uint32_t setupId = 0; ///< Maschine, Mühle und Sieb ("Setup"), 0 = keins
+  uint32_t setupId = 0; ///< Maschine und Mühle ("Setup"), 0 = keins
   String setupName, setupSub;
   uint32_t recipeId = 0;
   String recipe;        ///< Name des Brühprofils ("" = keins)
+  String recipeBasket;  ///< Sieb des Brühprofils ("" = unbekannt)
   float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil
   String grinder, grind;
   float grindTimeS = NAN;        ///< an der Mühle eingestellte Mahldauer

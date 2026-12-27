@@ -137,9 +137,9 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
    Am Tab5 geht das auch direkt: *Menü → Brühen → SCHLÜSSEL*.
-3. Auf brewdb.coffee unter *Geräte* Maschine, Mühle und Sieb anlegen und daraus ein **Setup** zusammenstellen.
-   Alles baut darauf auf: **Setup** (Maschine + Mühle + Sieb) → **Brühprofil** (Kaffee + Setup + Brühwerte) → **Bezug**.
-   Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Setup. Einlernen musst du dafür nichts neu.
+3. Auf brewdb.coffee unter *Geräte* Maschine und Mühle anlegen und daraus ein **Setup** zusammenstellen.
+   Alles baut darauf auf: **Setup** (Maschine + Mühle) → **Brühprofil** (Kaffee + Setup + Sieb + Brühwerte) → **Bezug**.
+   Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Brühprofil. Es wechselt mit dem Brühprofil, geändert wird es auf brewdb.coffee.
 4. Mit *SETUP* auf der Hauptseite (Tab5 und Webseite) oder unter *Brühen → Setup → WECHSELN* das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles

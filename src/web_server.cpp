@@ -329,6 +329,7 @@ void handleStatus() {
     su["grind"] = st.grind;
     su["coffeeId"] = st.coffeeId;
     su["recipeGrind"] = st.recipeGrind;
+    if (st.recipeBasket.length()) su["basket"] = st.recipeBasket;
     if (st.recipeId) su["recipeId"] = st.recipeId;
     su["recipeMine"] = st.recipeMine;
     if (!isnan(st.grindTimeS)) su["grindTime"] = st.grindTimeS;
@@ -509,7 +510,6 @@ void handleProfiles() {
     o["id"] = g.id;
     o["name"] = g.name;
     o["sub"] = g.sub;
-    if (g.basket.length()) o["basket"] = g.basket;
     o["machineId"] = g.machineId;
     o["grinderId"] = g.grinderId;
     o["online"] = g.setupRev || g.machineRev || g.grinderRev;  // Eingelerntes auf brewdb
@@ -959,6 +959,7 @@ void begin() {
       o["sub"] = c.sub;
       if (c.coffee.length()) o["coffee"] = c.coffee;
       if (c.coffeeId) o["coffeeId"] = c.coffeeId;
+      if (c.basket.length()) o["basket"] = c.basket;
       if (!isnan(c.doseG)) o["dose"] = c.doseG;
       if (!isnan(c.yieldG)) o["yield"] = c.yieldG;
       if (!isnan(c.timeS)) o["time"] = c.timeS;
