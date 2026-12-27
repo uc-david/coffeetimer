@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "shot_log.h"
+#include "sound_sync.h"
 
 namespace brewdb {
 
@@ -72,6 +73,9 @@ struct Gear {
   String sub;  ///< Maschine, Mühle und Sieb
   uint32_t machineId = 0, grinderId = 0;
   String machine, grinder, basket;
+  /// Stand des Eingelernten auf brewdb (0 = keins). hasSounds: brewdb kennt das überhaupt.
+  bool hasSounds = false;
+  uint32_t setupRev = 0, machineRev = 0, grinderRev = 0;
 };
 
 /// Was auf brewdb für das aktive Erkennungsprofil eingestellt ist.
@@ -122,7 +126,14 @@ bool chooseCoffee(uint32_t id);
 enum class SetupChoice : uint8_t { Switched, Assigning, Full, Busy };
 /// Setup wählen: wechselt auf seinen Platz oder belegt einen freien. Assigning: brewdb wird gefragt,
 /// das Gerät wechselt erst nach der Bestätigung. Full: kein Platz frei.
-SetupChoice chooseSetup(uint32_t id);
+/// Liegt auf brewdb Eingelerntes dazu, lädt das Gerät es danach. @param into Platz (ab 0), der dafür frei gemacht wird; -1 = automatisch
+SetupChoice chooseSetup(uint32_t id, int into = -1);
+/// Ist das Eingelernte eines Platzes auf brewdb gesichert?
+soundsync::State soundState(uint8_t slot);
+/// Eingelerntes zum Setup von brewdb holen (ersetzt das am Gerät) bzw. dort das andere ersetzen.
+/// @return false ohne Verbindung, während eines Bezugs oder wenn noch ein Auftrag läuft
+bool loadSounds(uint32_t setupId);
+bool saveSounds(uint32_t setupId);
 bool setGrind(const String& grind);
 bool setGrindTime(float seconds);  ///< NAN = keine
 /// "4.6" -> "4,6": Eingabe mit Punkt oder Komma, gespeichert und gezeigt wird das Komma. "2.5.1" bleibt.

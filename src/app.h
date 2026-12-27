@@ -197,8 +197,13 @@ class App {
   bool cmdForgetGear(uint32_t id, bool grinder);
   /// Erkennung über Mikrofon/Vibration und Schwelle; gilt für die Maschine des aktiven Setups.
   void cmdSetVibration(const vibration::Config& c);
-  /// Löscht einen Slot (danach Standardprofil). Der aktive bleibt bei seinem Setup.
-  bool cmdDeleteSlot(uint8_t slot);
+  /// Löscht einen Slot (danach Standardprofil). Der aktive bleibt bei seinem Setup, außer mit keepSetup = false.
+  bool cmdDeleteSlot(uint8_t slot, bool keepSetup = true);
+  /// Weder Bezug noch Einlernen: Aufnahmen dürfen gelesen und ersetzt werden.
+  bool idle();
+  /// Eingelerntes für brewdb lesen bzw. von dort übernehmen (siehe settings::packSound). false auch, wenn nicht idle().
+  bool packSound(soundsync::Kind kind, uint32_t id, uint8_t slot, std::vector<uint8_t>& out);
+  bool cmdUnpackSound(soundsync::Kind kind, uint32_t id, uint8_t slot, const std::vector<uint8_t>& in);
   /// Export als Text (Base64) bzw. Import aus Text in einen Slot.
   /// Export: jeder Teil (Pumpe+Einstellungen, Mühlen, Störgeräusche) und die
   /// KI-Trainingsdaten einzeln als Text.

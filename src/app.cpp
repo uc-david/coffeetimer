@@ -1025,11 +1025,32 @@ bool App::cmdForgetGear(uint32_t id, bool grinder) {
   return ok;
 }
 
-bool App::cmdDeleteSlot(uint8_t slot) {
+bool App::idle() {
+  Lock lock(mutex_);
+  return !timer_.running() && teach_.phase() == TeachPhase::Idle;
+}
+
+bool App::packSound(soundsync::Kind kind, uint32_t id, uint8_t slot, std::vector<uint8_t>& out) {
+  Lock lock(mutex_);
+  if (timer_.running() || teach_.phase() != TeachPhase::Idle) return false;
+  if (settingsDirty_) persistLocked(settings::kPartPump);
+  return settings::packSound(kind, id, slot, out);
+}
+
+bool App::cmdUnpackSound(soundsync::Kind kind, uint32_t id, uint8_t slot, const std::vector<uint8_t>& in) {
+  Lock lock(mutex_);
+  if (timer_.running() || teach_.phase() != TeachPhase::Idle) return false;
+  if (settingsDirty_) persistLocked(settings::kPartPump);
+  const bool ok = settings::unpackSound(kind, id, slot, in);
+  reloadLocked();
+  return ok;
+}
+
+bool App::cmdDeleteSlot(uint8_t slot, bool keepSetup) {
   if (slot >= cfg::kProfileSlots) return false;
   Lock lock(mutex_);
   // Der aktive bleibt bei seinem Setup, nur die Aufnahmen sind weg
-  const settings::GearLink keep = slot == activeSlot_ ? summaries_[slot].gear : settings::GearLink{};
+  const settings::GearLink keep = keepSetup && slot == activeSlot_ ? summaries_[slot].gear : settings::GearLink{};
   char name[ProfileSlot::kNameLen];
   memcpy(name, summaries_[slot].name, sizeof(name));
   bool ok = settings::deleteSlot(slot);

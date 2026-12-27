@@ -465,13 +465,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card" data-tab="device">
     <h2>WLAN</h2>
     <div class="kv" id="netInfo"></div>
+    <table id="netKnown" class="pick"></table>
     <details style="margin-top:10px">
       <summary>WLAN konfigurieren</summary>
       <div style="margin-top:10px">
         <input type="text" id="ssid" placeholder="WLAN-Name (SSID)" autocomplete="off">
         <input type="password" id="pass" placeholder="Passwort">
         <div class="row"><button class="primary" onclick="saveWifi()">Speichern &amp; neu starten</button></div>
-        <small style="color:var(--muted)">Leere SSID = eigenes WLAN „CoffeeTimer-…“ (Access-Point).</small>
+        <small style="color:var(--muted)">Das Gerät merkt sich bis zu 5 WLANs und nimmt das, das da ist. Leere SSID = alle vergessen und eigenes WLAN „CoffeeTimer-…“ (Access-Point).</small>
       </div>
     </details>
   </section>
@@ -509,6 +510,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 <div id="toast" class="toast"></div>
 
 <script>
+let netKnown = [], netKnownKey = '', replaceFor = 0;
 let profileName = '', setupsFrom = 'brew';
 const $ = id => document.getElementById(id);
 
@@ -687,7 +689,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "WLAN-Name (SSID)":["Wi-Fi name (SSID)","Nom du Wi-Fi (SSID)","Nombre de Wi-Fi (SSID)","Nome Wi-Fi (SSID)"],
 "Passwort":["Password","Mot de passe","Contraseña","Password"],
 "Speichern & neu starten":["Save & restart","Enregistrer et redémarrer","Guardar y reiniciar","Salva e riavvia"],
-"Leere SSID = eigenes WLAN „CoffeeTimer-…“ (Access-Point).":["Empty SSID = own Wi-Fi “CoffeeTimer-…” (access point).","SSID vide = Wi-Fi propre « CoffeeTimer-… » (point d’accès).","SSID vacío = Wi-Fi propio «CoffeeTimer-…» (punto de acceso).","SSID vuoto = Wi-Fi proprio «CoffeeTimer-…» (access point)."],
+"Das Gerät merkt sich bis zu 5 WLANs und nimmt das, das da ist. Leere SSID = alle vergessen und eigenes WLAN „CoffeeTimer-…“ (Access-Point).":["The device remembers up to 5 Wi-Fi networks and uses the one that is there. Empty SSID = forget all and open own Wi-Fi “CoffeeTimer-…” (access point).","L’appareil retient jusqu’à 5 Wi-Fi et utilise celui qui est présent. SSID vide = tout oublier et ouvrir un Wi-Fi propre « CoffeeTimer-… » (point d’accès).","El dispositivo recuerda hasta 5 redes Wi-Fi y usa la que esté disponible. SSID vacío = olvidar todas y abrir Wi-Fi propio «CoffeeTimer-…» (punto de acceso).","Il dispositivo ricorda fino a 5 Wi-Fi e usa quello presente. SSID vuoto = dimentica tutti e apri Wi-Fi proprio «CoffeeTimer-…» (access point)."],
 "Diagnose":["Diagnostics","Diagnostic","Diagnóstico","Diagnostica"],
 "Erkennung, Schwellen und Messwerte der letzten 10 Erkennungen. Bei Fehlerkennung (z. B. Mühle): Mühle laufen lassen, dann „Bericht laden“ und kopieren.":["Detection, thresholds and readings of the last 10 detections. On a false detection (e.g. grinder): run the grinder, then “Load report” and copy.","Détection, seuils et mesures des 10 dernières détections. En cas de fausse détection (p. ex. moulin) : faire tourner le moulin, puis « Charger le rapport » et copier.","Detección, umbrales y medidas de las 10 últimas detecciones. Si hay una detección errónea (p. ej. molino): hazlo funcionar, luego «Cargar informe» y copiar.","Rilevamento, soglie e misure degli ultimi 10 rilevamenti. In caso di rilevamento errato (es. macinino): fallo funzionare, poi «Carica rapporto» e copia."],
 "Bericht laden":["Load report","Charger le rapport","Cargar informe","Carica rapporto"],
@@ -740,6 +742,23 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Pumpe (und Mühlen/Störgeräusche) einlernen – jede Aufnahme trainiert die KI.":["Teach the pump (and grinders/noises) – every recording trains the AI.","Apprendre la pompe (et moulins/bruits) – chaque enregistrement entraîne l’IA.","Aprende la bomba (y molinos/ruidos): cada grabación entrena la IA.","Insegna la pompa (e macinini/rumori) – ogni registrazione addestra l’IA."],
 "Modus":["Mode","Mode","Modo","Modalità"],
 "Access-Point":["Access point","Point d’accès","Punto de acceso","Access point"],
+"gemerkt":["saved","enregistré","guardada","salvato"],
+"Vergessen":["Forget","Oublier","Olvidar","Dimentica"],
+"WLAN „{0}“ vergessen?":["Forget Wi-Fi “{0}”?","Oublier le Wi-Fi « {0} » ?","¿Olvidar la Wi-Fi «{0}»?","Dimenticare il Wi-Fi «{0}»?"],
+"Aufnahmen":["Recordings","Enregistrements","Grabaciones","Registrazioni"],
+"Laden":["Load","Charger","Cargar","Carica"],
+"Sichern":["Save","Sauver","Guardar","Salva"],
+"Ersetzen":["Replace","Remplacer","Reemplazar","Sostituisci"],
+"auf brewdb gesichert":["saved on brewdb","sauvegardé sur brewdb","guardado en brewdb","salvato su brewdb"],
+"noch nicht auf brewdb gesichert":["not saved on brewdb yet","pas encore sauvegardé sur brewdb","aún no guardado en brewdb","non ancora salvato su brewdb"],
+"auf brewdb liegen neuere Aufnahmen":["newer recordings on brewdb","enregistrements plus récents sur brewdb","hay grabaciones más nuevas en brewdb","registrazioni più recenti su brewdb"],
+"auf brewdb liegen andere: Welche sollen gelten?":["brewdb has different ones: which should apply?","brewdb en a d’autres : lesquels garder ?","brewdb tiene otras: ¿cuáles valen?","su brewdb ce ne sono altre: quali valgono?"],
+"eingelernt auf brewdb, Wählen lädt es":["learned on brewdb, Select loads it","appris sur brewdb, Choisir le charge","aprendido en brewdb, Elegir lo carga","appreso su brewdb, Scegli lo carica"],
+"Aufnahmen am Gerät durch die von brewdb ersetzen?":["Replace the recordings on the device with those from brewdb?","Remplacer les enregistrements de l’appareil par ceux de brewdb ?","¿Reemplazar las grabaciones del dispositivo por las de brewdb?","Sostituire le registrazioni del dispositivo con quelle di brewdb?"],
+"Aufnahmen auf brewdb durch die von diesem Gerät ersetzen?":["Replace the recordings on brewdb with those from this device?","Remplacer les enregistrements de brewdb par ceux de cet appareil ?","¿Reemplazar las grabaciones de brewdb por las de este dispositivo?","Sostituire le registrazioni su brewdb con quelle di questo dispositivo?"],
+"Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf brewdb bleibt es.":["All places are in use. Which setup should leave the device for “{0}”? It stays on brewdb.","Tous les emplacements sont pris. Quel setup retirer pour « {0} » ? Il reste sur brewdb.","Todos los espacios están ocupados. ¿Qué setup sale del dispositivo para «{0}»? En brewdb se queda.","Tutti i posti sono occupati. Quale setup togliere per «{0}»? Su brewdb resta."],
+"„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf brewdb gesichert und gehen verloren.":["Remove “{0}” from the device? Its recordings are not saved on brewdb and will be lost.","Retirer « {0} » de l’appareil ? Ses enregistrements ne sont pas sauvegardés sur brewdb et seront perdus.","¿Quitar «{0}» del dispositivo? Sus grabaciones no están guardadas en brewdb y se perderán.","Togliere «{0}» dal dispositivo? Le sue registrazioni non sono salvate su brewdb e andranno perse."],
+"„{0}“ vom Gerät nehmen?":["Remove “{0}” from the device?","Retirer « {0} » de l’appareil ?","¿Quitar «{0}» del dispositivo?","Togliere «{0}» dal dispositivo?"],
 "Netz":["Network","Réseau","Red","Rete"],
 "IP":["IP","IP","IP","IP"],
 "✔ Aufnahme OK":["✔ Recording OK","✔ Enregistrement OK","✔ Grabación correcta","✔ Registrazione OK"],
@@ -1088,6 +1107,12 @@ function render(s) {
     : '<span>' + t('Pumpe (und Mühlen/Störgeräusche) einlernen – jede Aufnahme trainiert die KI.') + '</span>';
   $('netInfo').innerHTML = kvs('Modus', t(s.net.ap ? 'Access-Point' : 'WLAN')) +
     kvs('Netz', esc(s.net.name)) + kvs('IP', esc(s.net.ip));
+  const nets = JSON.stringify([s.net.known, LANG]);
+  if (nets !== netKnownKey) {
+    netKnownKey = nets;
+    netKnown = s.net.known || [];
+    $('netKnown').innerHTML = netKnown.map((n, i) => `<tr><td>${esc(n)}<small>${t('gemerkt')}</small></td><td><button onclick="forgetWifi(${i})">${t('Vergessen')}</button></td></tr>`).join('');
+  }
 
   $('fwVersion').textContent = s.firmware || '–';
   $('upState').textContent = s.update.state;
@@ -1344,6 +1369,28 @@ function clearNoise() {
   if (confirm(t('Alle gelernten Störgeräusche löschen?'))) post('/api/noise/clear');
 }
 // --- Setups -------------------------------------------------------------
+let profiles = null;
+const learnedAny = s => !s.isDefault || s.noise || s.grinders;
+function takeSetup(id) {
+  // Der aktive Platz ohne Setup nimmt es immer auf, sonst braucht es einen freien
+  if (profiles.slots[profiles.active].setup && profiles.slots.every((s, i) => s.stored || i === profiles.active)) { replaceFor = id; return loadProfiles(); }
+  bdPost({ setup: id });
+  leaveSetups();
+}
+async function replaceSlot(i) {
+  const s = profiles.slots[i], safe = !learnedAny(s) || s.sound === 'saved' || s.sound === 'newer';
+  if (!confirm(t(safe ? '„{0}“ vom Gerät nehmen?' : '„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf brewdb gesichert und gehen verloren.', s.name))) return;
+  if (!await bdPost({ setup: replaceFor, slot: i })) return;
+  replaceFor = 0;
+  loadProfiles();
+  leaveSetups();
+}
+function loadSounds(id, ask) {
+  if (!ask || confirm(t('Aufnahmen am Gerät durch die von brewdb ersetzen?'))) bdPost({ loadSounds: id });
+}
+function saveSounds(id) {
+  if (confirm(t('Aufnahmen auf brewdb durch die von diesem Gerät ersetzen?'))) bdPost({ saveSounds: id });
+}
 async function loadProfiles() {
   try {
     const p = await (await fetch('/api/profiles', { cache: 'no-store' })).json();
@@ -1361,6 +1408,18 @@ async function loadProfiles() {
     };
     // Beim Sieb gibt es nichts einzulernen, es gehört nur zum Setup
     const sieveRow = g => g && g.basket ? `<tr><td>${esc(g.basket)}<br><small style="color:var(--muted)">${t('Sieb')}</small></td><td></td></tr>` : '';
+    const sounds = { saved: 'auf brewdb gesichert', upload: 'noch nicht auf brewdb gesichert', newer: 'auf brewdb liegen neuere Aufnahmen', conflict: 'auf brewdb liegen andere: Welche sollen gelten?' };
+    const soundRow = s => !sounds[s.sound] ? '' : `<tr><td>${t('Aufnahmen')}<br><small style="color:var(--muted)">${t(sounds[s.sound])}</small></td><td style="white-space:nowrap">` +
+      (s.sound === 'newer' || s.sound === 'conflict' ? `<button ${small} onclick="loadSounds(${s.setup},${s.sound === 'conflict'})">${t('Laden')}</button> ` : '') +
+      (s.sound === 'conflict' ? `<button ${small} onclick="saveSounds(${s.setup})">${t('Sichern')}</button>` : '') + '</td></tr>';
+    profiles = p;
+    const target = p.setups.find(g => g.id === replaceFor);
+    if (target) {  // alle Plätze belegt: Welcher wird frei?
+      $('slotTable').innerHTML = `<p>${t('Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf brewdb bleibt es.', esc(target.name))}</p>` + p.slots.map((s, i) =>
+        `<table class="setup"><tr><td><b>${esc(s.name)}</b><br><small style="color:var(--muted)">${t(sounds[s.sound] || (learnedAny(s) ? 'noch nicht auf brewdb gesichert' : 'noch nicht eingelernt'))}</small></td><td><button ${small} onclick="replaceSlot(${i})">${t('Ersetzen')}</button></td></tr></table>`).join('') +
+        `<div class="row"><button onclick="replaceFor = 0;loadProfiles()">${t('Abbrechen')}</button></div>`;
+      return;
+    }
     const row = (s, i, name, named, twice) => {
       const parts = !named && (s.machineId || s.grinderId);
       const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standard-Erkennung')
@@ -1374,7 +1433,7 @@ async function loadProfiles() {
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) + sieveRow(p.setups.find(g => g.id === s.setup)) : '') + '</table>';
+        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) + sieveRow(p.setups.find(g => g.id === s.setup)) : '') + soundRow(s) + '</table>';
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const shown = new Set(), out = [];
@@ -1386,8 +1445,8 @@ async function loadProfiles() {
     for (const g of first(p.setups, g => g.id === on.setup)) {
       const mine = all.filter(i => p.slots[i].setup === g.id);
       first(mine, i => i === p.active).forEach(i => { const k = mine.indexOf(i); shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
-      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t('noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
-        `<td><button style="min-width:0;padding:6px 10px" onclick="bdPost({ setup: ${g.id} });leaveSetups()">${t('Wählen')}</button></td></tr></table>`);
+      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t(g.online ? 'eingelernt auf brewdb, Wählen lädt es' : 'noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
+        `<td><button style="min-width:0;padding:6px 10px" onclick="takeSetup(${g.id})">${t('Wählen')}</button></td></tr></table>`);
     }
     all.forEach(i => { if (!shown.has(i) && (!linked || p.slots[i].stored)) plain(i); });
     $('slotHint').classList.toggle('hidden', !!linked);
@@ -1796,6 +1855,9 @@ async function uploadFirmware() {
     setTimeout(() => location.reload(), 8000);
   } catch (e) { toast(e.message); }
   busy = false; $('fwBtn').disabled = false;
+}
+function forgetWifi(i) {
+  if (confirm(t('WLAN „{0}“ vergessen?', netKnown[i]))) post('/api/wifi', { forget: netKnown[i] });
 }
 function saveWifi() {
   if (!confirm(t('WLAN-Daten speichern und Gerät neu starten?'))) return;

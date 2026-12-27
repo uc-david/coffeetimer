@@ -16,10 +16,13 @@
 
 #include <Arduino.h>
 
+#include <vector>
+
 #include <new>
 
 #include "classifier.h"
 #include "config.h"
+#include "sound_sync.h"
 
 /**
  * Pegel der Pumpe aus dem Teach. WAS zu hören ist, entscheidet die KI-Erkennung
@@ -183,6 +186,29 @@ bool decodeTraining(const String& in, classifier::TrainingSet& set);
 bool encodePart(const ProfileSlot& in, uint8_t part, String& out);
 bool decodePart(const String& in, uint8_t part, ProfileSlot& out);
 
+/**
+ * Eingelerntes für brewdb, getrennt nach Setup (Störgeräusche, Ruhe, weitere Mühlen), Maschine und Mühle.
+ * @param slot Platz mit diesem Setup (nur bei Kind::Setup gebraucht)
+ */
+/// false = nichts eingelernt
+bool packSound(soundsync::Kind kind, uint32_t id, uint8_t slot, std::vector<uint8_t>& out);
+/// Prüft alles, bevor es etwas ersetzt. false = unbrauchbar oder Schreibfehler
+bool unpackSound(soundsync::Kind kind, uint32_t id, uint8_t slot, const std::vector<uint8_t>& in);
+/// Zählt bei jeder Änderung an gespeicherten Aufnahmen und Einstellungen.
+uint32_t soundChanges();
+
+/// Mit welchem Stand auf brewdb das Gerät zuletzt gleich war.
+struct SyncEntry {
+  uint32_t kind = 0;  ///< soundsync::Kind
+  uint32_t id = 0;
+  soundsync::Base base;
+};
+std::vector<SyncEntry> loadSync();
+bool saveSync(const std::vector<SyncEntry>& list);
+
+bool toBase64(const std::vector<uint8_t>& in, String& out);
+bool fromBase64(const String& in, std::vector<uint8_t>& out);
+
 uint8_t loadActiveSlot();
 void saveActiveSlot(uint8_t slot);
 
@@ -193,8 +219,12 @@ void saveMicGain(uint8_t gain);
 uint8_t loadScreenOffMin();
 void saveScreenOffMin(uint8_t minutes);
 
-void loadWifi(WifiSettings& w);
-void saveWifi(const WifiSettings& w);
+/// Gemerkte WLANs, das zuletzt gespeicherte zuerst (höchstens cfg::kMaxNetworks).
+std::vector<WifiSettings> loadNetworks();
+/// Merkt sich ein WLAN oder ändert sein Passwort. Ist die Liste voll, fällt das älteste weg.
+void saveNetwork(const WifiSettings& w);
+/// Vergisst ein WLAN; leerer Name: alle.
+void forgetNetwork(const String& ssid);
 
 /// Plausibilisiert Einstellungen (z. B. aus der Webseite) auf gültige Bereiche.
 void clamp(DetectorSettings& s);

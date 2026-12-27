@@ -181,9 +181,9 @@ enum class Act : uint8_t {
   SlotSelect, SlotRename, SlotText, SlotDelete, GearForget, GrinderLink, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
   SdShots, SdShotOpen, SdOlder, SdNewer, SdReload, SdDelete, PowerOff, SdSave,
-  BdKey, BdToggle, BdSetup, BdCopyCurrent, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
+  BdKey, BdToggle, BdSetup, BdReplace, BdReplaceCancel, SoundLoad, SoundSave, BdCopyCurrent, BdRecipes, BdCoffees, BdSearch, BdGrind, BdPick, BdImport, BdCopy, BdNew, BdAll, BdGrindSave, BdGrindTime, BdGrindMeasured,
   RcEdit, RcMinus, RcPlus, RcSave,
-  WifiScan, WifiPick, WifiOther, WifiAp,
+  WifiScan, WifiPick, WifiForget, WifiOther, WifiAp,
   // Bildschirmtastatur
   Key, KbShift, KbSymbols, KbBackspace, KbShowPw, KbOk, KbCancel,
 };
@@ -1713,6 +1713,24 @@ void drawBrew(int& y) {
 
 /// Nummern der Setups aus dem letzten Bild (für die Buttons).
 std::vector<uint32_t> setupIds;
+/// Alle Plätze belegt: Für dieses Setup wird gerade ein Platz gesucht (0 = nein).
+uint32_t replaceFor = 0;
+
+/// Ist das Eingelernte eines Platzes auf brewdb gesichert? "" = unbekannt oder nichts eingelernt
+const char* soundText(uint8_t slot) {
+  switch (brewdb::soundState(slot)) {
+    case soundsync::State::Saved:    return TR("auf brewdb gesichert", "saved on brewdb", "sauvegardé sur brewdb", "guardado en brewdb", "salvato su brewdb");
+    case soundsync::State::Upload:   return TR("noch nicht auf brewdb gesichert", "not saved on brewdb yet", "pas encore sauvegardé sur brewdb", "aún no guardado en brewdb", "non ancora salvato su brewdb");
+    case soundsync::State::Newer:    return TR("auf brewdb liegen neuere Aufnahmen", "newer recordings on brewdb", "enregistrements plus récents sur brewdb", "hay grabaciones más nuevas en brewdb", "registrazioni più recenti su brewdb");
+    case soundsync::State::Conflict: return TR("auf brewdb liegen andere: Welche sollen gelten?", "brewdb has different ones: which should apply?", "brewdb en a d’autres : lesquels garder ?", "brewdb tiene otras: ¿cuáles valen?", "su brewdb ce ne sono altre: quali valgono?");
+    default: return "";
+  }
+}
+/// Höhe der Zeile dazu, 0 = keine.
+int soundRowH(uint8_t slot) {
+  const soundsync::State s = brewdb::soundState(slot);
+  return !soundText(slot)[0] ? 0 : s == soundsync::State::Newer || s == soundsync::State::Conflict ? rowH : plainRowH;
+}
 
 /// Was ein Platz gelernt hat: "Pumpe: 2 Aufnahmen, Qualität 83 · 1 Mühle".
 void learnedHint(char* hint, size_t size, const SlotSummary& sl) {
@@ -1790,7 +1808,7 @@ void drawSetupCard(int y, int h, bool active) {
 /// Ganzes Setup auf einem Platz als eine Karte: Kopfzeile, Maschine, Mühle, Sieb (leer = unbekannt).
 void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice, const String& basket) {
   const settings::GearLink& g = slotList[i].gear;
-  drawSetupCard(y, rowH + (g.machineId ? gearRowH(i, active, false) : 0) + (g.grinderId ? gearRowH(i, active, true) : 0) + (basket.length() ? plainRowH : 0), active);
+  drawSetupCard(y, rowH + (g.machineId ? gearRowH(i, active, false) : 0) + (g.grinderId ? gearRowH(i, active, true) : 0) + (basket.length() ? plainRowH : 0) + soundRowH(i), active);
   drawSlotRow(y, i, active, name, false, twice);
   rowLook = RowLook::Part;
   drawGearRow(y, i, active, false);
@@ -1798,8 +1816,34 @@ void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice,
   if (basket.length()) {  // nichts einzulernen, gehört nur zum Setup
     drawInfoRow(y, basket.c_str(), TR("Sieb", "basket", "panier", "filtro", "filtro"), "", C.muted);
   }
+  if (const int h = soundRowH(i)) {
+    const char* label = TR("Aufnahmen", "Recordings", "Enregistrements", "Grabaciones", "Registrazioni");
+    const bool conflict = brewdb::soundState(i) == soundsync::State::Conflict;
+    // Bei verschiedenen Aufnahmen geht eine Seite verloren: nachfragen
+    const RowBtn b[] = {{TR("LADEN", "LOAD", "CHARGER", "CARGAR", "CARICA"), Act::SoundLoad, i, conflict ? Style::Danger : Style::Accent},
+                        {TR("SICHERN", "SAVE", "SAUVER", "GUARDAR", "SALVA"), Act::SoundSave, i, Style::Danger}};
+    drawButtonRow(y, label, soundText(i), "", b, conflict ? 2 : brewdb::soundState(i) == soundsync::State::Newer ? 1 : 0, C.accent, h);
+    y += h;
+  }
   rowLook = RowLook::Card;
   y += 14;
+}
+
+/// Alle Plätze sind belegt: Welcher wird für das gewählte Setup frei?
+void drawReplace(int& y, const String& name) {
+  const RowBtn cancel[] = {{TR("ABBRECHEN", "CANCEL", "ANNULER", "CANCELAR", "ANNULLA"), Act::BdReplaceCancel, 0, Style::Plain}};
+  drawButtonRow(y, name.c_str(), TR("Welches Setup soll dafür vom Gerät? Auf brewdb bleibt es.", "Which setup should leave the device? It stays on brewdb.", "Quel setup retirer de l’appareil ? Il reste sur brewdb.", "¿Qué setup sale del dispositivo? En brewdb se queda.", "Quale setup togliere dal dispositivo? Su brewdb resta."), "", cancel, 1, C.accent);
+  y += rowH + 14;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    char hint[160] = "";
+    learnedHint(hint, sizeof(hint), slotList[i]);
+    const soundsync::State st = brewdb::soundState(i);
+    const bool learned = !slotList[i].isDefault || slotList[i].grinderCount || slotList[i].noiseCount;
+    if (learned) appendf(hint, sizeof(hint), "  ·  %s", soundText(i)[0] ? soundText(i) : TR("nicht auf brewdb gesichert", "not saved on brewdb", "pas sauvegardé sur brewdb", "no guardado en brewdb", "non salvato su brewdb"));
+    const RowBtn b[] = {{TR("ERSETZEN", "REPLACE", "REMPLACER", "REEMPLAZAR", "SOSTITUISCI"), Act::BdReplace, i, Style::Danger}};
+    drawButtonRow(y, slotList[i].name, hint, learned && st != soundsync::State::Saved && st != soundsync::State::Newer ? TR("ungesichert", "unsaved", "non sauvé", "sin guardar", "non salvato") : "", b, 1, C.warn);
+    y += rowH;
+  }
 }
 
 /// Reiter "Setups": jede Maschine bzw. jeder Ort mit dem, was die Erkennung dafür gelernt hat.
@@ -1813,6 +1857,11 @@ void drawSetups(int& y) {
     brewdb::keepWarm();
   }
   brewdb::Setup bd = brewdb::setup();
+  if (replaceFor) {
+    const auto g = std::find_if(bd.setups.begin(), bd.setups.end(), [](const brewdb::Gear& x) { return x.id == replaceFor; });
+    if (on && g != bd.setups.end()) return drawReplace(y, g->name);
+    replaceFor = 0;
+  }
   // Das aktive Setup steht immer oben, sonst bleibt die Reihenfolge
   const uint32_t activeId = slotList[active].setupId;
   std::stable_partition(bd.setups.begin(), bd.setups.end(), [&](const brewdb::Gear& g) { return activeId && g.id == activeId; });
@@ -1851,7 +1900,9 @@ void drawSetups(int& y) {
           machine |= g.machineId && sl.gear.machineId == g.machineId && !sl.isDefault;
           grinder |= g.grinderId && sl.gear.grinderId == g.grinderId && sl.gear.grinderLinked;
         }
-        const String hint = String(machine && grinder ? TR("Maschine und Mühle schon eingelernt", "machine and grinder already learned", "machine et moulin déjà appris", "máquina y molino ya aprendidos", "macchina e macinino già appresi")
+        const bool online = (g.machineRev && !machine) || (g.grinderRev && !grinder) || g.setupRev;
+        const String hint = String(online ? TR("eingelernt auf brewdb, WÄHLEN lädt es", "learned on brewdb, SELECT loads it", "appris sur brewdb, CHOISIR le charge", "aprendido en brewdb, ELEGIR lo carga", "appreso su brewdb, SCEGLI lo carica")
+                                   : machine && grinder ? TR("Maschine und Mühle schon eingelernt", "machine and grinder already learned", "machine et moulin déjà appris", "máquina y molino ya aprendidos", "macchina e macinino già appresi")
                                    : machine ? TR("Maschine schon eingelernt", "machine already learned", "machine déjà apprise", "máquina ya aprendida", "macchina già appresa")
                                    : grinder ? TR("Mühle schon eingelernt", "grinder already learned", "moulin déjà appris", "molino ya aprendido", "macinino già appreso")
                                              : TR("noch nicht eingelernt", "not learned yet", "pas encore appris", "aún no aprendido", "non ancora appreso")) + (g.sub.length() ? "  ·  " + g.sub : String());
@@ -1878,9 +1929,12 @@ void drawSetups(int& y) {
     drawSlotRow(y, i, i == active, name, true);
   }
   if (on) {
+    const int used = std::count_if(slotList, slotList + cfg::kProfileSlots, [](const SlotSummary& sl) { return sl.stored || sl.setupId; });
+    drawInfoRow(y, TR("Plätze am Gerät", "Places on the device", "Emplacements", "Espacios", "Posti sul dispositivo"), TR("frei belegbar, WÄHLEN holt ein Setup samt Aufnahmen von brewdb", "SELECT gets a setup with its recordings from brewdb", "CHOISIR charge un setup et ses enregistrements depuis brewdb", "ELEGIR trae un setup con sus grabaciones de brewdb", "SCEGLI prende un setup con le registrazioni da brewdb"),
+                String(used) + " / " + String(cfg::kProfileSlots), C.muted);
     drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine, Mühle und Sieb auf brewdb.coffee unter Geräte anlegen", "create machine, grinder and basket on brewdb.coffee under Devices", "crée machine, moulin et panier sur brewdb.coffee sous Devices", "crea máquina, molino y filtro en brewdb.coffee en Devices", "crea macchina, macinino e filtro su brewdb.coffee in Devices"), "brewdb", C.muted);
   }
-  drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("Aufnahmen exportieren und importieren geht nur über die Webseite", "exporting and importing recordings only works via the web page", "l’export et l’import se font uniquement via la page web", "exportar e importar solo es posible desde la web", "esportare e importare è possibile solo dalla pagina web"),
+  drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("mit brewdb von selbst, als Datei über die Webseite", "automatically with brewdb, as a file via the web page", "automatique avec brewdb, en fichier via la page web", "automático con brewdb, como archivo desde la web", "automatico con brewdb, come file dalla pagina web"),
               TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
 }
 
@@ -2283,21 +2337,28 @@ void powerOff() {
   M5.Power.powerOff();
 }
 
-/// Neustart nach dem Speichern der WLAN-Daten (wie über die Webseite).
+void restartForWifi(const String& ssid);
+/// Merkt sich das WLAN zusätzlich zu den bisherigen; leerer Name: vergisst alle.
 void saveWifiAndRestart(const String& ssid, const String& password) {
   WifiSettings w;
   w.ssid = ssid;
   w.ssid.trim();
   w.password = password;
-  settings::saveWifi(w);
+  if (w.ssid.isEmpty()) settings::forgetNetwork("");
+  else settings::saveNetwork(w);
+  restartForWifi(w.ssid);
+}
+
+/// Neustart nach dem Speichern der WLAN-Daten (wie über die Webseite).
+void restartForWifi(const String& ssid) {
   app().flushSettings();
   beginFrame();
-  text(w.ssid.isEmpty() ? TR("WLAN gelöscht", "Wi-Fi deleted", "Wi-Fi supprimé", "Wi-Fi borrado", "Wi-Fi eliminato") : TR("WLAN gespeichert", "Wi-Fi saved", "Wi-Fi enregistré", "Wi-Fi guardado", "Wi-Fi salvato"), scrW / 2, scrH / 2 - 30, fTitle, C.accent,
+  text(ssid.isEmpty() ? TR("WLAN gelöscht", "Wi-Fi deleted", "Wi-Fi supprimé", "Wi-Fi borrado", "Wi-Fi eliminato") : TR("WLAN gespeichert", "Wi-Fi saved", "Wi-Fi enregistré", "Wi-Fi guardado", "Wi-Fi salvato"), scrW / 2, scrH / 2 - 30, fTitle, C.accent,
        textdatum_t::middle_center);
-  text(w.ssid.isEmpty() ? TR("Neustart im Access-Point-Modus …", "Restarting in access point mode …", "Redémarrage en mode point d’accès …", "Reiniciando en modo punto de acceso …", "Riavvio in modalità access point …") : TR("Neustart …", "Restarting …", "Redémarrage …", "Reiniciando …", "Riavvio …"), scrW / 2, scrH / 2 + 30, fText,
+  text(ssid.isEmpty() ? TR("Neustart im Access-Point-Modus …", "Restarting in access point mode …", "Redémarrage en mode point d’accès …", "Reiniciando en modo punto de acceso …", "Riavvio in modalità access point …") : TR("Neustart …", "Restarting …", "Redémarrage …", "Reiniciando …", "Riavvio …"), scrW / 2, scrH / 2 + 30, fText,
        C.muted, textdatum_t::middle_center);
   pushFrame();
-  Serial.printf("[ui] WLAN '%s' gespeichert, Neustart\n", w.ssid.c_str());
+  Serial.printf("[ui] WLAN '%s' gespeichert, Neustart\n", ssid.c_str());
   delay(1500);
   ESP.restart();
 }
@@ -2625,6 +2686,9 @@ void drawKeyboard() {
 // ---------------------------------------------------------------------------
 std::vector<net::ScanResult> wifiList;  ///< wie im letzten Bild angezeigt (für das Antippen)
 
+std::vector<String> wifiKnown;          ///< gemerkte WLANs
+constexpr int kWifiAbsent = -1000;      ///< gemerkt, aber gerade nicht zu sehen
+
 void drawWifi() {
   const int x = kMargin, w = scrW - 2 * kMargin;
   text(TR("WLAN einrichten", "Set up Wi-Fi", "Configurer le Wi-Fi", "Configurar Wi-Fi", "Configura Wi-Fi"), x, kContentTop + 24, fTitle, C.accent, textdatum_t::middle_left);
@@ -2636,6 +2700,17 @@ void drawWifi() {
 
   const bool busy = net::scanning();
   wifiList = net::scanResults();
+  // Gemerkte zuerst, auch wenn sie gerade nicht zu sehen sind
+  wifiKnown = net::knownNetworks();
+  const auto isKnown = [&](const net::ScanResult& r) { return std::find(wifiKnown.begin(), wifiKnown.end(), r.ssid) != wifiKnown.end(); };
+  for (const String& ssid : wifiKnown) {
+    if (std::any_of(wifiList.begin(), wifiList.end(), [&](const net::ScanResult& r) { return r.ssid == ssid; })) continue;
+    net::ScanResult r;
+    r.ssid = ssid;
+    r.rssi = kWifiAbsent;
+    wifiList.push_back(r);
+  }
+  std::stable_partition(wifiList.begin(), wifiList.end(), isKnown);
   constexpr int rh = 76, gap = 10;
   int y = kContentTop + 110;
   const int bottom = barY - 16;
@@ -2652,15 +2727,25 @@ void drawWifi() {
     const net::ScanResult& r = wifiList[i];
     card(x, y, w, rh);
     const int level = r.rssi > -60 ? 3 : r.rssi > -72 ? 2 : 1;
-    iconWifi(x + 24, y + rh / 2 + 14, level, C.text);
+    const bool saved = isKnown(r), absent = r.rssi == kWifiAbsent;
+    iconWifi(x + 24, y + rh / 2 + 14, level, absent ? C.line : C.text);
     const bool isCur = r.ssid == connected;
-    const char* right = isCur ? TR("verbunden", "connected", "connecté", "conectado", "collegato") : r.open ? TR("offen", "open", "ouvert", "abierta", "aperta") : TR("mit Passwort", "with password", "avec mot de passe", "con contraseña", "con password");
+    const bool ask = pending(Act::WifiPick, i);
+    int rx = x + w - 24;
+    addZone(x, y, w, rh, Act::WifiPick, i);
+    if (saved) {  // später angelegte Flächen gewinnen
+      const bool sure = pending(Act::WifiForget, i);
+      constexpr int fw = 190;
+      rx -= fw;
+      button(rx, y + (rh - 56) / 2, fw, 56, sure ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : TR("VERGESSEN", "FORGET", "OUBLIER", "OLVIDAR", "DIMENTICA"), sure ? C.err : C.raised, sure ? C.text : C.err, Act::WifiForget, i);
+      rx -= 20;
+    }
+    const char* right = ask ? TR("Verbinden? Startet neu", "Connect? Restarts", "Connecter ? Redémarre", "¿Conectar? Reinicia", "Collegare? Riavvia") : isCur ? TR("verbunden", "connected", "connecté", "conectado", "collegato") : absent ? TR("nicht in Reichweite", "out of range", "hors de portée", "fuera de alcance", "fuori portata") : saved ? TR("gemerkt", "saved", "enregistré", "guardada", "salvato") : r.open ? TR("offen", "open", "ouvert", "abierta", "aperta") : TR("mit Passwort", "with password", "avec mot de passe", "con contraseña", "con password");
     font(fText);
     const int rightW = canvas.textWidth(right);
-    text(right, x + w - 24, y + rh / 2, fText, isCur ? C.ok : C.muted, textdatum_t::middle_right);
+    text(right, rx, y + rh / 2, fText, ask ? C.accent : isCur ? C.ok : C.muted, textdatum_t::middle_right);
     font(fTitle);
-    text(fit(r.ssid, w - 110 - rightW - 40), x + 80, y + rh / 2, fTitle, C.text, textdatum_t::middle_left);
-    addZone(x, y, w, rh, Act::WifiPick, i);
+    text(fit(r.ssid, rx - x - 80 - rightW - 20), x + 80, y + rh / 2, fTitle, C.text, textdatum_t::middle_left);
   }
   // Name selbst eingeben (verstecktes WLAN) und Access-Point-Modus
   card(x, y, w, rh);
@@ -2670,7 +2755,7 @@ void drawWifi() {
   const bool conf = pending(Act::WifiAp, 0);
   card(x, y, w, rh, conf ? C.err : C.card);
   font(fBold);
-  text(fit(conf ? TR("SICHER? WLAN-Daten löschen und neu starten", "SURE? Delete Wi-Fi data and restart", "SÛR ? Effacer le Wi-Fi et redémarrer", "¿SEGURO? Borrar Wi-Fi y reiniciar", "SICURO? Elimina Wi-Fi e riavvia") : TR("Kein WLAN – eigenes WLAN (Access-Point) öffnen", "No Wi-Fi – open own Wi-Fi (access point)", "Pas de Wi-Fi – ouvrir un Wi-Fi propre (point d’accès)", "Sin Wi-Fi – abrir Wi-Fi propio (punto de acceso)", "Nessun Wi-Fi – apri Wi-Fi proprio (access point)"),
+  text(fit(conf ? TR("SICHER? Alle WLANs vergessen und neu starten", "SURE? Forget all Wi-Fi and restart", "SÛR ? Oublier tous les Wi-Fi et redémarrer", "¿SEGURO? Olvidar todas y reiniciar", "SICURO? Dimentica tutti e riavvia") : TR("Kein WLAN – eigenes WLAN (Access-Point) öffnen", "No Wi-Fi – open own Wi-Fi (access point)", "Pas de Wi-Fi – ouvrir un Wi-Fi propre (point d’accès)", "Sin Wi-Fi – abrir Wi-Fi propio (punto de acceso)", "Nessun Wi-Fi – apri Wi-Fi proprio (access point)"),
            w - 48),
        x + 24, y + rh / 2, fBold, conf ? C.text : C.muted, textdatum_t::middle_left);
   addZone(x, y, w, rh, Act::WifiAp);
@@ -3173,6 +3258,7 @@ void handleAct(const Zone& z) {
       screen = Screen::Menu;
       tab = Tab::Setups;
       setupsFromMain = true;
+      replaceFor = 0;
       menuScroll = 0;
       break;
     case Act::Menu:
@@ -3238,6 +3324,7 @@ void handleAct(const Zone& z) {
     case Act::Tab:
       tab = static_cast<Tab>(z.arg);
       setupsFromMain = false;
+      replaceFor = 0;
       menuScroll = 0;
       clearConfirm();
       pendingAct = Act::None;
@@ -3382,7 +3469,8 @@ void handleAct(const Zone& z) {
       if (z.arg >= static_cast<int>(setupIds.size())) break;
       switch (brewdb::chooseSetup(setupIds[z.arg])) {
         case brewdb::SetupChoice::Full:
-          toast(TR("Alle Plätze sind belegt, bitte zuerst ein Setup löschen", "All slots are in use, please delete a setup first", "Tous les emplacements sont pris, supprime d’abord un setup", "Todos los espacios están ocupados, borra primero un setup", "Tutti gli slot sono occupati, elimina prima un setup"));
+          replaceFor = setupIds[z.arg];
+          menuScroll = 0;
           break;
         case brewdb::SetupChoice::Busy: brewdbBusy(); break;
         default:  // die Meldung kommt mit der Antwort von brewdb
@@ -3390,6 +3478,25 @@ void handleAct(const Zone& z) {
           break;
       }
       break;
+    case Act::BdReplace:
+      if (!confirmTap(z.act, z.arg)) break;
+      if (brewdb::chooseSetup(replaceFor, z.arg) == brewdb::SetupChoice::Busy) {
+        brewdbBusy();
+        break;
+      }
+      replaceFor = 0;
+      if (setupsFromMain) screen = Screen::Main;
+      break;
+    case Act::BdReplaceCancel: replaceFor = 0; break;
+    case Act::SoundLoad:
+    case Act::SoundSave: {
+      const uint32_t id = slotList[z.arg % cfg::kProfileSlots].setupId;
+      const bool load = z.act == Act::SoundLoad;
+      if ((!load || brewdb::soundState(z.arg) == soundsync::State::Conflict) && !confirmTap(z.act, z.arg)) break;
+      if (load ? brewdb::loadSounds(id) : brewdb::saveSounds(id)) toast(load ? TR("Aufnahmen werden geladen …", "Loading recordings …", "Chargement …", "Cargando grabaciones …", "Caricamento …") : TR("Aufnahmen werden gesichert …", "Saving recordings …", "Sauvegarde …", "Guardando grabaciones …", "Salvataggio …"));
+      else brewdbBusy();
+      break;
+    }
     case Act::BdAll:
       pickAll = !pickAll;
       pickScroll = 0;
@@ -3471,9 +3578,21 @@ void handleAct(const Zone& z) {
     case Act::WifiScan: net::startScan(); break;
     case Act::WifiPick:
       if (z.arg < (int)wifiList.size()) {
+        const String& ssid = wifiList[z.arg].ssid;
+        if (std::find(wifiKnown.begin(), wifiKnown.end(), ssid) != wifiKnown.end()) {  // Passwort ist gespeichert
+          if (net::connected() && net::networkName() == ssid) break;
+          if (confirmTap(z.act, z.arg) && net::preferNetwork(ssid)) restartForWifi(ssid);
+          break;
+        }
         kbPendingSsid = wifiList[z.arg].ssid;
         openKeyboard(KbPurpose::WifiPass, 0, TR("Passwort für „", "Password for “", "Mot de passe pour « ", "Contraseña para “", "Password per “") + kbPendingSsid + "“",
                      wifiList[z.arg].open ? TR("offenes WLAN – leer lassen", "open Wi-Fi – leave empty", "Wi-Fi ouvert – laisser vide", "Wi-Fi abierta – dejar vacío", "Wi-Fi aperto – lascia vuoto") : TR("WLAN-Passwort", "Wi-Fi password", "Mot de passe Wi-Fi", "Contraseña Wi-Fi", "Password Wi-Fi"), "", 63, true);
+      }
+      break;
+    case Act::WifiForget:
+      if (z.arg < (int)wifiList.size() && confirmTap(z.act, z.arg)) {
+        net::forgetNetwork(wifiList[z.arg].ssid);
+        toast(TR("WLAN vergessen", "Wi-Fi forgotten", "Wi-Fi oublié", "Wi-Fi olvidada", "Wi-Fi dimenticato"));
       }
       break;
     case Act::WifiOther:

@@ -76,9 +76,7 @@ void setup() {
   scale::begin();  // optionale Waage (Bluetooth nur, wenn eingeschaltet)
   machine::begin();  // optionale La-Marzocco-Maschine (ebenfalls Bluetooth)
 
-  WifiSettings wifi;
-  settings::loadWifi(wifi);
-  net::begin(wifi);
+  net::begin(settings::loadNetworks());
   brewdb::begin();
   web::begin();
   ota::begin();

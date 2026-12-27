@@ -172,6 +172,7 @@ void handleStatus() {
   netObj["ip"] = net::ip();
   netObj["name"] = net::networkName();
   netObj["ap"] = net::apActive();
+  for (const String& n : net::knownNetworks()) netObj["known"].add(n);
 
   doc["firmware"] = cfg::kFirmwareVersion;
   JsonObject up = doc["update"].to<JsonObject>();
@@ -343,10 +344,11 @@ void handleStatus() {
     su["recipeElsewhere"] = st.recipeElsewhere;
     // Ändert sich, sobald die Liste der Setups neu geladen werden muss
     String key;
-    for (const brewdb::Gear& g : st.setups) key += String(g.id) + g.name + g.sub + "|";
+    for (const brewdb::Gear& g : st.setups) key += String(g.id) + g.name + g.sub + (g.setupRev || g.machineRev || g.grinderRev ? "*" : "") + "|";
     static SlotSummary slots[cfg::kProfileSlots];
     uint8_t active;
     app().slots(slots, active);
+    for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) key += static_cast<int>(brewdb::soundState(i));
     for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + "/" + sl.gear.machineId + "/" + sl.gear.grinderId + (sl.gear.grinderLinked ? "+" : "-") + sl.recordings + ",";
     su["setupsKey"] = key;
     const brewdb::Import im = brewdb::importStatus();
@@ -510,6 +512,7 @@ void handleProfiles() {
     if (g.basket.length()) o["basket"] = g.basket;
     o["machineId"] = g.machineId;
     o["grinderId"] = g.grinderId;
+    o["online"] = g.setupRev || g.machineRev || g.grinderRev;  // Eingelerntes auf brewdb
   }
   JsonArray arr = doc["slots"].to<JsonArray>();
   for (const SlotSummary& s : list) {
@@ -532,6 +535,10 @@ void handleProfiles() {
     o["noise"] = s.noiseCount;
     o["grinders"] = s.grinderCount;
     o["quality"] = s.quality;
+    if (linked) {
+      static const char* const kStates[] = {"", "", "saved", "upload", "newer", "conflict"};  // soundsync::State
+      o["sound"] = kStates[static_cast<uint8_t>(brewdb::soundState(&s - list))];
+    }
   }
   sendJson(doc);
 }
@@ -625,11 +632,17 @@ void handleWifi() {
     sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
     return;
   }
+  if (in["forget"].is<const char*>()) {  // gilt sofort, ohne Neustart
+    const String ssid = in["forget"].as<String>();
+    if (ssid.length()) net::forgetNetwork(ssid);
+    return sendOk(ssid.length() > 0, TR("WLAN vergessen", "Wi-Fi forgotten", "Wi-Fi oublié", "Wi-Fi olvidada", "Wi-Fi dimenticato"));
+  }
   WifiSettings w;
   w.ssid = in["ssid"] | "";
   w.password = in["password"] | "";
   w.ssid.trim();
-  settings::saveWifi(w);
+  if (w.ssid.isEmpty()) settings::forgetNetwork("");
+  else settings::saveNetwork(w);
   sendOk(true, w.ssid.isEmpty() ? TR("WLAN gelöscht – Neustart im AP-Modus", "Wi-Fi deleted – restarting in AP mode", "Wi-Fi supprimé – redémarrage en mode AP", "Wi-Fi borrado – reiniciando en modo AP", "Wi-Fi eliminato – riavvio in modalità AP")
                                 : TR("Gespeichert – Gerät startet neu", "Saved – device restarting", "Enregistré – redémarrage de l’appareil", "Guardado – el dispositivo se reinicia", "Salvato – il dispositivo si riavvia"));
   restartAtMs = millis() + 1000;
@@ -902,7 +915,8 @@ void begin() {
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
                            : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
   });
-  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"setup": id}, {"grind": "14"},
+  // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"setup": id, "slot": n} (slot ab 0: diesen Platz dafür leeren),
+  // {"loadSounds": Setup}, {"saveSounds": Setup}, {"grind": "14"},
   // {"grindTime": 8.5} (0 = keine), {"saveGrind": true}, {"refresh": true}
   server.on("/api/brewdb/setup", HTTP_POST, [] {
     JsonDocument in;
@@ -918,10 +932,12 @@ void begin() {
     else if (in["recipe"].is<uint32_t>()) ok = brewdb::chooseRecipe(in["recipe"]);
     else if (in["coffee"].is<uint32_t>()) ok = brewdb::chooseCoffee(in["coffee"]);
     else if (in["setup"].is<uint32_t>()) {
-      const brewdb::SetupChoice r = brewdb::chooseSetup(in["setup"]);
+      const brewdb::SetupChoice r = brewdb::chooseSetup(in["setup"], in["slot"] | -1);
       if (r == brewdb::SetupChoice::Full) return sendOk(false, TR("Alle Plätze sind belegt, bitte zuerst ein Setup löschen", "All slots are in use, please delete a setup first", "Tous les emplacements sont pris, supprime d’abord un setup", "Todos los espacios están ocupados, borra primero un setup", "Tutti gli slot sono occupati, elimina prima un setup"));
       ok = r != brewdb::SetupChoice::Busy;
-    } else if (in["grind"].is<const char*>()) ok = brewdb::setGrind(in["grind"].as<String>());
+    } else if (in["loadSounds"].is<uint32_t>()) ok = brewdb::loadSounds(in["loadSounds"]);
+    else if (in["saveSounds"].is<uint32_t>()) ok = brewdb::saveSounds(in["saveSounds"]);
+    else if (in["grind"].is<const char*>()) ok = brewdb::setGrind(in["grind"].as<String>());
     else if (in["grindTime"].is<float>()) {
       const float t = in["grindTime"];
       ok = t <= 600.0f && brewdb::setGrindTime(t > 0.0f ? t : NAN);

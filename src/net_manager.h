@@ -4,7 +4,9 @@
  * @file net_manager.h
  * @brief WLAN-Verwaltung mit Access-Point-Fallback, mDNS und NTP.
  *
- * - Sind WLAN-Zugangsdaten gespeichert, wird eine Verbindung versucht.
+ * - Sind WLANs gespeichert, wird eine Verbindung versucht. Bei mehreren sucht das
+ *   Gerät zuerst, welche da sind, und nimmt das zuletzt gewählte davon. Reißt die Verbindung ab
+ *   (Gerät an einen anderen Ort getragen), sucht es von neuem.
  * - Gelingt das nicht (oder ist nichts konfiguriert), öffnet das Gerät einen
  *   eigenen Access-Point "CoffeeTimer-XXXX" (offen, IP 192.168.4.1). Über die
  *   Webseite können dort die WLAN-Daten eingetragen werden.
@@ -21,7 +23,7 @@
 namespace net {
 
 /// Startet den Verbindungsaufbau (nicht blockierend).
-void begin(const WifiSettings& wifi);
+void begin(const std::vector<WifiSettings>& networks);
 
 /// Zyklisch aus loop() aufrufen: Zustandsüberwachung, AP-Fallback.
 void loop();
@@ -52,5 +54,12 @@ void startScan();
 bool scanning();
 /// Ergebnis der letzten Suche: je Name einmal, stärkstes Signal zuerst.
 std::vector<ScanResult> scanResults();
+
+/// Namen der gemerkten WLANs, das zuletzt gewählte zuerst.
+std::vector<String> knownNetworks();
+/// Gemerktes WLAN an die erste Stelle setzen; gilt ab dem nächsten Start. false = nicht gemerkt
+bool preferNetwork(const String& ssid);
+/// Vergisst ein WLAN (leer: alle). Eine bestehende Verbindung bleibt bis zum nächsten Start.
+void forgetNetwork(const String& ssid);
 
 }  // namespace net

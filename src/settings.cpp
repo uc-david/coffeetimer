@@ -13,6 +13,7 @@
 #include <mbedtls/base64.h>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -33,6 +34,11 @@ constexpr uint32_t kSetupMagic = 0x53544350;  // "PCTS"
 constexpr uint32_t kMachineMagic = 0x4D544350;  // "PCTM"
 constexpr uint32_t kGrinderMagic = 0x48544350;  // "PCTH"
 constexpr uint32_t kGearVersion = 1;
+constexpr uint32_t kBundleMagic = 0x42544350;  // "PCTB" Eingelerntes eines Setups für brewdb
+constexpr uint32_t kBundleVersion = 1;
+constexpr uint32_t kSyncMagic = 0x59544350;  // "PCTY"
+constexpr uint32_t kSyncVersion = 1;
+constexpr const char* kSyncPath = "/sync.bin";
 constexpr uint32_t kTrainMagic = 0x54544350;  // "PCTT" Trainingsdaten des Klassifikators
 /// Trainingsdaten haben ihr eigenes, unverändertes Format.
 constexpr uint32_t kTrainVersion = 1;
@@ -55,6 +61,7 @@ static_assert(sizeof(GrinderProfile) == 88, "Profil-Format geändert: kPartVersi
 
 Preferences prefs;
 bool fsOk = false;
+std::atomic<uint32_t> changeCount{1};
 
 /// Wert begrenzen; ungültige Zahl (NaN/unendlich) -> Ersatzwert.
 void fix(float& v, float lo, float hi, float fallback) {
@@ -176,6 +183,7 @@ String partPath(uint8_t slot, uint8_t part) {
  * vollständige Datei übrig (siehe recoverTempFiles).
  */
 bool writeFile(const String& path, const std::vector<uint8_t>& data) {
+  if (path != kSyncPath) ++changeCount;
   const String tmp = path + ".tmp";
   File f = LittleFS.open(tmp, "w");
   if (!f) return false;
@@ -383,7 +391,11 @@ bool loadTrainFile(const String& path, classifier::TrainingSet& set) {
 
 bool saveTrainFile(const String& path, const classifier::TrainingSet& set) {
   if (!fsOk) return false;
-  if (set.records.empty()) return !LittleFS.exists(path) || LittleFS.remove(path);
+  if (set.records.empty()) {
+    if (!LittleFS.exists(path)) return true;
+    ++changeCount;
+    return LittleFS.remove(path);
+  }
   std::vector<uint8_t> buf;
   serializeTraining(set, buf);
   return writeFile(path, buf);
@@ -617,6 +629,7 @@ bool deleteSlot(uint8_t slot) {
   if (!fsOk || slot >= cfg::kProfileSlots) return false;
   const GearLink l = loadLink(slot);
   bool ok = true;
+  ++changeCount;
   for (const String& p : {partPath(slot, kPartPump), partPath(slot, kPartNoise), partPath(slot, kPartGrinders),
                           trainPath(slot), setupPath(slot)}) {
     if (LittleFS.exists(p)) ok = LittleFS.remove(p) && ok;
@@ -730,6 +743,7 @@ bool forgetMachine(uint32_t id) {
 bool forgetGrinder(uint32_t id) {
   if (!id) return false;
   bool ok = true;
+  ++changeCount;
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
     GearLink l = loadLink(i);
     if (l.grinderId != id || !l.grinderLinked) continue;
@@ -766,7 +780,6 @@ bool saveVibration(uint8_t slot, uint8_t mode, float thresholdDb) {
   return writeMachine(id, m);
 }
 
-namespace {
 /// Bytes -> Base64-Text.
 bool toBase64(const std::vector<uint8_t>& in, String& out) {
   size_t len = 0;
@@ -788,7 +801,6 @@ bool fromBase64(const String& in, std::vector<uint8_t>& out) {
   out.resize(len);
   return true;
 }
-}  // namespace
 
 bool encodeTraining(const classifier::TrainingSet& set, String& out) {
   std::vector<uint8_t> buf;
@@ -815,6 +827,172 @@ bool decodePart(const String& in, uint8_t part, ProfileSlot& out) {
   return true;
 }
 
+uint32_t soundChanges() { return changeCount; }
+
+namespace {
+void append(std::vector<uint8_t>& out, const std::vector<uint8_t>& more) { out.insert(out.end(), more.begin(), more.end()); }
+
+/// Nächster Block mit Kopf (Teil-Datei): rückt pos weiter. false = zu kurz
+bool nextBlock(const std::vector<uint8_t>& in, size_t& pos, const uint8_t*& data, size_t& len) {
+  PartHeader h{};
+  if (in.size() - pos < sizeof(h)) return false;
+  memcpy(&h, in.data() + pos, sizeof(h));
+  if (h.size > kMaxPartBytes || in.size() - pos - sizeof(h) < h.size) return false;
+  data = in.data() + pos;
+  len = sizeof(h) + h.size;
+  pos += len;
+  return true;
+}
+
+/// Rest von in als Trainingsdaten (leer = keine).
+bool restTraining(const std::vector<uint8_t>& in, size_t pos, TrainingSet& set) {
+  set.records.clear();
+  return pos == in.size() || parseTraining(in.data() + pos, in.size() - pos, set);
+}
+
+/// Unbenutzte Einträge leeren, damit gleiche Aufnahmen auch gleiche Bytes ergeben.
+void clearUnused(ProfileSlot& s) {
+  for (size_t i = s.noise.count; i < cfg::kMaxNoises; ++i) s.noise.entries[i] = {};
+  for (size_t i = 0; i < cfg::kMaxGrinders; ++i) {
+    char name[GrinderProfile::kNameLen] = {};
+    if (i < s.grinders.count) strlcpy(name, s.grinders.names[i], sizeof(name));
+    else s.grinders.entries[i] = {};
+    memcpy(s.grinders.names[i], name, sizeof(name));
+  }
+}
+
+bool packGear(uint32_t id, std::vector<uint8_t>& out) {
+  std::vector<uint8_t> train;
+  if (!readFile(gearPath(id), out, kMaxPartBytes)) return false;
+  if (readFile(gearTrainPath(id), train, 1024 * 1024)) append(out, train);
+  return true;
+}
+
+/// Mühle ist jetzt gelernt: allen Setups mit ihr zuordnen, in denen noch keine zugeordnet ist.
+bool linkLearnedGrinder(uint32_t id) {
+  NoiseProfile::Entry e;
+  if (!readGrinder(id, e)) return false;
+  bool ok = true;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    GearLink l = loadLink(i);
+    if (l.grinderId != id || l.grinderLinked) continue;
+    ProfileSlot s;
+    TrainingSet set;
+    const bool stored = loadRaw(i, s);
+    loadTrainFile(trainPath(i), set);
+    if (!insertGrinder(s, set, e)) continue;  // schon drei andere Mühlen gelernt
+    nameFirstGrinder(s, l);
+    if (stored) ok = saveRaw(i, s, kPartGrinders) && saveTrainFile(trainPath(i), set) && ok;
+    l.grinderLinked = true;
+    ok = saveLink(i, l) && ok;
+  }
+  return ok;
+}
+}  // namespace
+
+bool packSound(soundsync::Kind kind, uint32_t id, uint8_t slot, std::vector<uint8_t>& out) {
+  out.clear();
+  if (!fsOk || !id) return false;
+  if (kind == soundsync::Kind::Machine) {
+    MachinePart m;
+    return readMachine(id, m) && !m.pump.isDefault() && packGear(id, out);
+  }
+  if (kind == soundsync::Kind::Grinder) {
+    NoiseProfile::Entry e;
+    return readGrinder(id, e) && packGear(id, out);
+  }
+  const GearLink l = loadLink(slot);
+  ProfileSlot s;
+  TrainingSet all, set;
+  if (l.setupId != id || !loadRaw(slot, s)) return false;
+  loadTrainFile(trainPath(slot), all);
+  if (l.grinderLinked && s.grinders.count) removeGrinder(s, all, 0);  // die Mühle des Setups wird für sich gesichert
+  for (const classifier::Record& r : all.records) {
+    if (r.kind != Kind::Pump) set.records.push_back(r);
+  }
+  if (!s.noise.count && !s.grinders.count && set.records.empty()) return false;
+  clearUnused(s);
+  const PartHeader h{kBundleMagic, kBundleVersion, 0};
+  out.resize(sizeof(h));
+  memcpy(out.data(), &h, sizeof(h));
+  std::vector<uint8_t> part;
+  for (uint8_t p : {kPartNoise, kPartGrinders}) {
+    if (!serializePart(s, p, part)) return false;
+    append(out, part);
+  }
+  serializeTraining(set, part);
+  append(out, part);
+  return true;
+}
+
+bool unpackSound(soundsync::Kind kind, uint32_t id, uint8_t slot, const std::vector<uint8_t>& in) {
+  if (!fsOk || !id) return false;
+  size_t pos = 0, len = 0;
+  const uint8_t* p = nullptr;
+  PartHeader h{};
+  TrainingSet set;
+  if (!nextBlock(in, pos, p, len)) return false;
+  memcpy(&h, p, sizeof(h));
+
+  if (kind != soundsync::Kind::Setup) {
+    const bool machine = kind == soundsync::Kind::Machine;
+    if (h.magic != (machine ? kMachineMagic : kGrinderMagic) || h.version != kGearVersion ||
+        h.size != (machine ? sizeof(MachinePart) : sizeof(NoiseProfile::Entry)) || !restTraining(in, pos, set)) return false;
+    for (const classifier::Record& r : set.records) {
+      if (r.index || (r.kind != Kind::Background && r.kind != (machine ? Kind::Pump : Kind::Grinder))) return false;
+    }
+    const bool ok = saveTrainFile(gearTrainPath(id), set) && writeFile(gearPath(id), std::vector<uint8_t>(p, p + len));
+    return ok && (machine || linkLearnedGrinder(id));
+  }
+
+  if (h.magic != kBundleMagic || h.version != kBundleVersion || h.size) return false;
+  ProfileSlot from, to;
+  if (!nextBlock(in, pos, p, len) || !parsePart(p, len, kPartNoise, from)) return false;
+  if (!nextBlock(in, pos, p, len) || !parsePart(p, len, kPartGrinders, from) || !restTraining(in, pos, set)) return false;
+  sanitize(from);
+  const GearLink l = loadLink(slot);
+  if (l.setupId != id) return false;
+  TrainingSet own, out;
+  loadSlot(slot, to);
+  loadTraining(slot, own);
+  // Die Mühle des Setups bleibt an erster Stelle, alles andere kommt von brewdb
+  const uint8_t first = l.grinderLinked && to.grinders.count ? 1 : 0;
+  to.noise = from.noise;
+  to.grinders.count = first;
+  for (uint8_t i = 0; i < from.grinders.count && to.grinders.count < cfg::kMaxGrinders; ++i) {
+    to.grinders.entries[to.grinders.count] = from.grinders.entries[i];
+    memcpy(to.grinders.names[to.grinders.count++], from.grinders.names[i], GrinderProfile::kNameLen);
+  }
+  copyOf(own, out, Kind::Pump);
+  if (first) copyOf(own, out, Kind::Grinder, 0);
+  copyOf(countOf(set, Kind::Background) ? set : own, out, Kind::Background);
+  for (uint8_t i = 0; i < to.noise.count; ++i) copyOf(set, out, Kind::Noise, i, i);
+  for (uint8_t i = first; i < to.grinders.count; ++i) copyOf(set, out, Kind::Grinder, i - first, i);
+  return saveRaw(slot, to, kPartAll) && saveTrainFile(trainPath(slot), out);
+}
+
+std::vector<SyncEntry> loadSync() {
+  std::vector<uint8_t> buf;
+  std::vector<SyncEntry> list;
+  PartHeader h{};
+  if (!fsOk || !readFile(kSyncPath, buf, kMaxPartBytes) || buf.size() < sizeof(h)) return list;
+  memcpy(&h, buf.data(), sizeof(h));
+  if (h.magic != kSyncMagic || h.version != kSyncVersion || h.size != buf.size() - sizeof(h) || h.size % sizeof(SyncEntry)) return list;
+  list.resize(h.size / sizeof(SyncEntry));
+  if (h.size) memcpy(static_cast<void*>(list.data()), buf.data() + sizeof(h), h.size);
+  return list;
+}
+
+bool saveSync(const std::vector<SyncEntry>& list) {
+  if (!fsOk) return false;
+  const PartHeader h{kSyncMagic, kSyncVersion, static_cast<uint32_t>(list.size() * sizeof(SyncEntry))};
+  std::vector<uint8_t> buf(sizeof(h) + h.size), old;
+  memcpy(buf.data(), &h, sizeof(h));
+  if (h.size) memcpy(buf.data() + sizeof(h), list.data(), h.size);
+  if (readFile(kSyncPath, old, kMaxPartBytes) && old == buf) return true;  // unverändert: Flash schonen
+  return writeFile(kSyncPath, buf);
+}
+
 uint8_t loadActiveSlot() {
   const uint8_t s = prefs.getUChar("slot", 0);
   return s < cfg::kProfileSlots ? s : 0;
@@ -832,14 +1010,46 @@ uint8_t loadScreenOffMin() { return prefs.getUChar("scrOff", cfg::kScreenOffMinD
 
 void saveScreenOffMin(uint8_t minutes) { prefs.putUChar("scrOff", minutes); }
 
-void loadWifi(WifiSettings& w) {
-  w.ssid = prefs.getString("ssid", "");
-  w.password = prefs.getString("pass", "");
+namespace {
+/// Das erste WLAN behält die bisherigen Schlüssel "ssid" und "pass", damit ältere Firmware es weiter findet.
+String wifiKey(const char* base, size_t i) { return i ? base + String(i) : String(base); }
+
+void writeNetworks(const std::vector<WifiSettings>& list) {
+  for (size_t i = 0; i < cfg::kMaxNetworks; ++i) {
+    const WifiSettings w = i < list.size() ? list[i] : WifiSettings{};
+    const String ssid = wifiKey("ssid", i), pass = wifiKey("pass", i);
+    if (prefs.isKey(ssid.c_str()) ? prefs.getString(ssid.c_str(), "") != w.ssid : w.ssid.length() > 0) prefs.putString(ssid.c_str(), w.ssid);
+    if (prefs.isKey(pass.c_str()) ? prefs.getString(pass.c_str(), "") != w.password : w.password.length() > 0) prefs.putString(pass.c_str(), w.password);
+  }
+}
+}  // namespace
+
+std::vector<WifiSettings> loadNetworks() {
+  std::vector<WifiSettings> list;
+  for (size_t i = 0; i < cfg::kMaxNetworks; ++i) {
+    const String ssid = wifiKey("ssid", i), pass = wifiKey("pass", i);
+    if (!prefs.isKey(ssid.c_str())) continue;
+    WifiSettings w;
+    w.ssid = prefs.getString(ssid.c_str(), "");
+    if (prefs.isKey(pass.c_str())) w.password = prefs.getString(pass.c_str(), "");
+    if (w.ssid.length()) list.push_back(w);
+  }
+  return list;
 }
 
-void saveWifi(const WifiSettings& w) {
-  prefs.putString("ssid", w.ssid);
-  prefs.putString("pass", w.password);
+void saveNetwork(const WifiSettings& w) {
+  if (w.ssid.isEmpty()) return;
+  std::vector<WifiSettings> list = loadNetworks();
+  list.erase(std::remove_if(list.begin(), list.end(), [&](const WifiSettings& o) { return o.ssid == w.ssid; }), list.end());
+  list.insert(list.begin(), w);
+  if (list.size() > cfg::kMaxNetworks) list.resize(cfg::kMaxNetworks);
+  writeNetworks(list);
+}
+
+void forgetNetwork(const String& ssid) {
+  std::vector<WifiSettings> list = loadNetworks();
+  list.erase(std::remove_if(list.begin(), list.end(), [&](const WifiSettings& o) { return ssid.isEmpty() || o.ssid == ssid; }), list.end());
+  writeNetworks(list);
 }
 
 void clamp(DetectorSettings& s) {

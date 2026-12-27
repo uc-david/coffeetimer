@@ -35,6 +35,7 @@ constexpr size_t kMaxQueue = 50;           ///< danach fällt der älteste Bezug
 constexpr size_t kMaxPoints = 300;         ///< mehr Punkte speichert brewdb nicht
 constexpr uint32_t kKeepWarmMs = 20000;    ///< Verbindung nach der letzten Nutzung noch offen halten
 constexpr uint32_t kStack = 12288;
+constexpr uint32_t kSoundQuietMs = 10000;  ///< so lange nach der letzten Änderung wartet das Sichern des Eingelernten
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
 
@@ -71,6 +72,7 @@ struct Job {
   String adopt;       ///< Setup zugeordnet: danach auf slot wechseln und ihn so nennen
   uint32_t adoptId = 0;
   bool silent = false;  ///< ohne Meldung
+  bool clear = false;   ///< Platz vor dem Zuordnen leeren
   bool shot = false;    ///< Bezug ins Brühprofil übernehmen (eigene Meldungen)
 };
 Job job;                             ///< geschützt durch mtx
@@ -90,6 +92,15 @@ std::atomic<bool> namesWanted{false};  ///< Platznamen mit den Setups auf brewdb
 std::atomic<uint32_t> goneSlots{0};    ///< am Gerät gelöschte Plätze (Bitmaske), die brewdb noch kennt
 std::atomic<bool> firmwareWanted{false};             ///< nach freigegebenem Update fragen
 std::atomic<uint32_t> firmwareMs{0}, firmwareEveryMs{60000};  ///< letzte Frage danach und Abstand
+/// Auftrag zum Eingelernten eines Setups. First: gerade auf einen Platz gelegt, nur holen, was hier fehlt.
+struct SoundJob {
+  enum class Mode : uint8_t { None, First, Load, Save } mode = Mode::None;
+  uint32_t setupId = 0;
+};
+SoundJob soundJob;                     ///< geschützt durch mtx
+std::atomic<bool> soundsWanted{false};
+std::atomic<uint8_t> soundStates[cfg::kProfileSlots] = {};  ///< soundsync::State je Platz
+bool adoptClear = false;               ///< geschützt durch mtx; adoptSlot vorher ganz leeren
 brewdb::Import imp;                  ///< Hochladen von der SD-Karte, nur im loop-Task
 
 /// Dateinamen sind laufende Nummern, damit die Reihenfolge erhalten bleibt.
@@ -205,6 +216,11 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     x.machineId = o["machine_id"] | 0u;
     x.grinderId = o["grinder_id"] | 0u;
     x.basket = o["basket"] | "";
+    const JsonObjectConst rev = o["sounds"];
+    x.hasSounds = !rev.isNull();
+    x.setupRev = rev["setup"] | 0u;
+    x.machineRev = rev["machine"] | 0u;
+    x.grinderRev = rev["grinder"] | 0u;
     x.sub = x.machine;
     for (const String& part : {x.grinder, x.basket}) {
       if (part.length()) x.sub += (x.sub.length() ? "  ·  " : "") + part;
@@ -237,6 +253,7 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   std::lock_guard<std::mutex> lock(mtx);
   setup_ = s;
   namesWanted = true;
+  soundsWanted = true;
 }
 
 /// Auftrag vom Display oder der Webseite ausführen und die Meldung dazu ablegen.
@@ -270,6 +287,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
       adoptSlot = j.slot;
       adoptId = j.adoptId;
       adoptName = j.adopt;
+      adoptClear = j.clear;
     }
     msg = j.adopt.length() ? String(TR("Setup gewählt: ", "Setup selected: ", "Setup choisi : ", "Setup elegido: ", "Setup scelto: ")) + j.adopt
         : j.path == "/recipes" ? TR("Brühprofil angelegt und ausgewählt", "Brew profile created and selected", "Profil créé et sélectionné", "Perfil creado y seleccionado", "Profilo creato e selezionato")
@@ -333,6 +351,217 @@ void askFirmware(Link& link, const char* key) {
     Serial.printf("[brewdb] Update auf %s freigegeben\n", version.c_str());
     fwupdate::installApproved();
   }
+}
+
+/// Ein Teil des Eingelernten, das am Gerät liegen kann.
+struct SoundUnit {
+  soundsync::Kind kind = soundsync::Kind::Setup;
+  uint32_t id = 0;
+  uint8_t slot = 0;
+  bool has = false;
+  uint32_t hash = 0;
+  soundsync::Base base;
+  uint32_t refused = 0;  ///< Prüfsumme, die brewdb nicht annimmt: nicht endlos wiederholen
+};
+
+uint32_t& revOf(brewdb::Gear& g, soundsync::Kind kind) {
+  return kind == soundsync::Kind::Setup ? g.setupRev : kind == soundsync::Kind::Machine ? g.machineRev : g.grinderRev;
+}
+uint32_t idOf(const brewdb::Gear& g, soundsync::Kind kind) {
+  return kind == soundsync::Kind::Setup ? g.id : kind == soundsync::Kind::Machine ? g.machineId : g.grinderId;
+}
+
+/// Stand auf brewdb nach einer Antwort dazu nachführen.
+void setRev(soundsync::Kind kind, uint32_t id, uint32_t rev) {
+  std::lock_guard<std::mutex> lock(mtx);
+  for (brewdb::Gear& g : setup_.setups) {
+    if (idOf(g, kind) == id) revOf(g, kind) = rev;
+  }
+}
+
+/// Was liegt am Gerät? Liest den Flash nur nach Änderungen. @return false, wenn gerade gebrüht oder eingelernt wird
+bool readUnits(std::vector<SoundUnit>& units) {
+  static uint32_t seen = 0;
+  const uint32_t now = settings::soundChanges();
+  if (now == seen) return true;
+  if (!app().idle()) return false;
+  static SlotSummary list[cfg::kProfileSlots];
+  uint8_t active = 0;
+  app().slots(list, active);
+  const std::vector<settings::SyncEntry> bases = settings::loadSync();
+  std::vector<SoundUnit> fresh;
+  std::vector<uint8_t> data;
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    const settings::GearLink& l = list[i].gear;
+    const struct { soundsync::Kind kind; uint32_t id; } parts[] = {
+        {soundsync::Kind::Machine, l.machineId}, {soundsync::Kind::Grinder, l.grinderId}, {soundsync::Kind::Setup, l.setupId}};
+    for (const auto& p : parts) {  // Reihenfolge zählt beim Laden: Das Setup baut auf der Mühle auf
+      const auto same = [&](const SoundUnit& u) { return u.kind == p.kind && u.id == p.id; };
+      if (!p.id || std::any_of(fresh.begin(), fresh.end(), same)) continue;
+      SoundUnit u;
+      const auto old = std::find_if(units.begin(), units.end(), same);
+      if (old != units.end()) u.refused = old->refused;
+      u.kind = p.kind;
+      u.id = p.id;
+      u.slot = i;
+      u.has = app().packSound(p.kind, p.id, i, data);
+      if (!u.has && !app().idle()) return false;  // gerade begonnen: Das heißt nicht, dass nichts da ist
+      u.hash = u.has ? soundsync::hashOf(data.data(), data.size()) : 0;
+      for (const settings::SyncEntry& e : bases) {
+        if (e.kind == static_cast<uint32_t>(p.kind) && e.id == p.id) u.base = e.base;
+      }
+      fresh.push_back(u);
+    }
+  }
+  units.swap(fresh);
+  seen = now;
+  return true;
+}
+
+void saveBases(const std::vector<SoundUnit>& units) {
+  std::vector<settings::SyncEntry> list;
+  for (const SoundUnit& u : units) {
+    if (u.base.rev) list.push_back({static_cast<uint32_t>(u.kind), u.id, u.base});
+  }
+  if (!settings::saveSync(list)) Serial.println("[brewdb] Stand des Eingelernten nicht gespeichert");
+}
+
+/// Eingelerntes sichern und holen. @return 0 = fertig, sonst HTTP-Code des Fehlers (negativ: keine Verbindung)
+int syncSounds(Link& link, const char* key, uint32_t gen) {
+  static std::vector<SoundUnit> units;  // nur im Versand-Task
+  std::vector<brewdb::Gear> gears;
+  SoundJob todo;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!setup_.known) return 0;
+    gears = setup_.setups;
+    todo = soundJob;
+  }
+  using soundsync::Kind;
+  using soundsync::State;
+  if (!readUnits(units)) {  // loop() wartet, bis Bezug oder Einlernen vorbei ist
+    soundsWanted = true;
+    return 0;
+  }
+  const auto gearOf = [&](const SoundUnit& u) -> brewdb::Gear* {
+    for (brewdb::Gear& g : gears) {
+      if (g.hasSounds && idOf(g, u.kind) == u.id) return &g;
+    }
+    return nullptr;
+  };
+  const auto stateOf = [&](const SoundUnit& u) {
+    brewdb::Gear* g = gearOf(u);
+    return g ? soundsync::judge(u.has, u.hash, u.base, revOf(*g, u.kind)) : State::Unknown;
+  };
+  const auto know = [&](const SoundUnit& u, uint32_t rev) {
+    for (brewdb::Gear& g : gears) {
+      if (idOf(g, u.kind) == u.id) revOf(g, u.kind) = rev;
+    }
+    setRev(u.kind, u.id, rev);
+  };
+  int failed = 0;
+  size_t loaded = 0, saved = 0;
+  bool broken = false;
+  std::vector<uint8_t> data;
+  for (SoundUnit& u : units) {
+    if (gen != generation || jobWaiting) {
+      soundsWanted = true;
+      return 0;
+    }
+    const State st = stateOf(u);
+    const auto wanted = [&](const brewdb::Gear& g) { return g.id == todo.setupId && idOf(g, u.kind) == u.id; };
+    const bool mine = todo.mode != SoundJob::Mode::None && std::any_of(gears.begin(), gears.end(), wanted);
+    const bool get = mine && ((st == State::Newer && todo.mode != SoundJob::Mode::Save) || (st == State::Conflict && todo.mode == SoundJob::Mode::Load));
+    const bool put = (st == State::Upload && u.refused != u.hash) || (st == State::Conflict && mine && todo.mode == SoundJob::Mode::Save);
+    if (!get && !put) continue;
+    const String path = String("/sounds/") + (u.kind == Kind::Setup ? "setup/" : u.kind == Kind::Machine ? "machine/" : "grinder/") + u.id;
+    JsonDocument a;
+    if (get) {
+      const int code = request(link, key, path.c_str(), nullptr, a);
+      if (code == 404 && fromApi(a)) {
+        know(u, 0);
+        continue;
+      }
+      if (code != 200 || !(a["ok"] | false)) {
+        failed = code == 200 ? 500 : code;
+        break;
+      }
+      if (gen != generation) {
+        soundsWanted = true;
+        return 0;
+      }
+      const uint32_t rev = a["rev"] | 0u;
+      if (!settings::fromBase64(a["data"] | "", data) || !app().cmdUnpackSound(u.kind, u.id, u.slot, data)) {
+        broken = true;
+        break;
+      }
+      u.has = app().packSound(u.kind, u.id, u.slot, data);
+      u.hash = u.has ? soundsync::hashOf(data.data(), data.size()) : 0;
+      u.base = {rev, u.hash};
+      know(u, rev);
+      ++loaded;
+    } else {
+      if (!app().packSound(u.kind, u.id, u.slot, data)) continue;
+      const uint32_t hash = soundsync::hashOf(data.data(), data.size());
+      String text, body;
+      if (!settings::toBase64(data, text)) continue;
+      brewdb::Gear* g = gearOf(u);
+      body.reserve(text.length() + 48);
+      body += "{\"base\":";
+      body += g ? revOf(*g, u.kind) : 0u;
+      body += ",\"data\":\"";
+      body += text;
+      body += "\"}";
+      text = String();
+      const int code = request(link, key, path.c_str(), &body, a);
+      if (code == 409 && fromApi(a)) {  // inzwischen hat ein anderes Gerät gesichert
+        know(u, a["rev"] | 0u);
+        continue;
+      }
+      if (fromApi(a) && (code == 400 || code == 404 || code == 413)) {
+        u.refused = hash;
+        Serial.printf("[brewdb] Eingelerntes nicht angenommen (HTTP %d)\n", code);
+        continue;
+      }
+      if (code != 200 || !(a["ok"] | false)) {
+        failed = code == 200 ? 500 : code;
+        break;
+      }
+      u.has = true;
+      u.hash = hash;
+      u.base = {a["rev"] | 0u, hash};
+      know(u, u.base.rev);
+      ++saved;
+    }
+  }
+  if (loaded || saved) {
+    saveBases(units);
+    Serial.printf("[brewdb] Eingelerntes: %u geladen, %u gesichert\n", (unsigned)loaded, (unsigned)saved);
+  }
+
+  static SlotSummary list[cfg::kProfileSlots];
+  uint8_t active = 0;
+  app().slots(list, active);
+  for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
+    State all = State::Unknown;
+    const settings::GearLink& l = list[i].gear;
+    for (const SoundUnit& u : units) {
+      if (u.id != (u.kind == Kind::Setup ? l.setupId : u.kind == Kind::Machine ? l.machineId : l.grinderId)) continue;
+      all = soundsync::combine(all, stateOf(u));
+    }
+    soundStates[i] = static_cast<uint8_t>(all);
+  }
+  if (failed) return failed;  // Auftrag bleibt stehen und kommt nach der Pause wieder
+  std::lock_guard<std::mutex> lock(mtx);
+  if (todo.mode != SoundJob::Mode::None && soundJob.mode == todo.mode && soundJob.setupId == todo.setupId) {
+    soundJob = SoundJob{};
+    const bool load = todo.mode != SoundJob::Mode::Save;
+    if (broken) jobResult = TR("Aufnahmen konnten nicht übernommen werden", "Recordings could not be applied", "Enregistrements non repris", "No se pudieron aplicar las grabaciones", "Registrazioni non applicate");
+    else if (load ? loaded : saved) jobResult = load ? TR("Aufnahmen von brewdb geladen", "Recordings loaded from brewdb", "Enregistrements chargés depuis brewdb", "Grabaciones cargadas de brewdb", "Registrazioni caricate da brewdb")
+                                                     : TR("Aufnahmen auf brewdb gesichert", "Recordings saved to brewdb", "Enregistrements sauvegardés sur brewdb", "Grabaciones guardadas en brewdb", "Registrazioni salvate su brewdb");
+    if (broken || (load ? loaded : saved)) ++jobSeq;
+  }
+  return 0;
 }
 
 void work(Link& link) {
@@ -408,6 +637,13 @@ void work(Link& link) {
       Serial.printf("[brewdb] Bezug %lu gesendet\n", (unsigned long)oldest);
     } else {
       Serial.printf("[brewdb] Bezug %lu verworfen (HTTP %d)\n", (unsigned long)oldest, code);
+    }
+  }
+  if (gen == generation && !jobWaiting && soundsWanted.exchange(false)) {
+    const int code = syncSounds(link, c.key, gen);
+    if (code) {
+      soundsWanted = true;  // nach der Pause noch einmal
+      return fail(code < 0 ? State::Network : code == 401 ? State::BadKey : code == 403 ? State::Blocked : State::Server, code);
     }
   }
   if (gen == generation && !jobWaiting && firmwareWanted.exchange(false)) askFirmware(link, c.key);
@@ -592,7 +828,7 @@ bool startJob(const Job& j) {
 }
 
 /// Änderung für das aktive Erkennungsprofil, oder forSlot (ab 1) einem Setup zuordnen.
-bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0, const String& adopt = String(), bool silent = false) {
+bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0, const String& adopt = String(), bool silent = false, bool clear = false) {
   Job j;
   j.kind = Job::Kind::Change;
   j.path = path;
@@ -600,6 +836,7 @@ bool change(JsonDocument& doc, const char* path = "/setup", uint8_t forSlot = 0,
   j.adopt = adopt;
   j.adoptId = doc["setup"] | 0u;
   j.silent = silent;
+  j.clear = clear;
   j.shot = !doc["save_shot"].isNull();
   doc["slot"] = j.slot;
   serializeJson(doc, j.body);
@@ -624,6 +861,16 @@ void syncSlots(const StatusSnapshot& snap) {
   uint8_t active = 0;
   app().slots(list, active);
   uint32_t stored = 0;
+  // Neu Eingelerntes sichern, sobald eine Weile nichts mehr geändert wurde
+  static uint32_t changes = 0, changedMs = 0;
+  if (settings::soundChanges() != changes) {
+    changes = settings::soundChanges();
+    changedMs = millis() | 1;
+  }
+  if (changedMs && millis() - changedMs >= kSoundQuietMs && !snap.timerRunning && snap.teachPhase == TeachPhase::Idle) {
+    changedMs = 0;
+    soundsWanted = true;
+  }
   for (size_t i = 0; i < cfg::kProfileSlots; ++i) stored |= list[i].stored ? 1u << i : 0;
   const uint32_t dropped = storedBefore & ~stored & ~(1u << active);  // der aktive bleibt bei seinem Setup, nur die Aufnahmen sind weg
   storedBefore = stored;
@@ -637,13 +884,15 @@ void syncSlots(const StatusSnapshot& snap) {
   uint32_t id = 0;
   String name;
   static brewdb::Setup bd;
-  bool compare = false;
+  bool compare = false, clear = false;
   {
     std::lock_guard<std::mutex> lock(mtx);
     to = adoptSlot;
     id = adoptId;
     name = adoptName;
     adoptSlot = 0;
+    clear = adoptClear;
+    adoptClear = false;
     if (to) {
       namesWanted = false;  // nach dem Wechsel kommen neue Angaben von brewdb
       bd = setup_;
@@ -665,8 +914,20 @@ void syncSlots(const StatusSnapshot& snap) {
     }
     return l;
   };
+  // Neu am Gerät: gleich holen, was auf brewdb dazu eingelernt ist und hier fehlt
+  const auto fetch = [&](uint32_t setupId) {
+    std::lock_guard<std::mutex> lock(mtx);
+    soundJob = {SoundJob::Mode::First, setupId};
+    soundsWanted = true;
+  };
   if (to) {
+    const bool fresh = clear || list[to - 1].setupId != id;
+    if (clear) {
+      app().cmdDeleteSlot(to - 1, false);
+      storedBefore &= ~(1u << (to - 1));  // auf brewdb gehört der Platz schon dem neuen Setup
+    }
     if (!app().cmdLinkSlot(to - 1, linkOf(id), slotLabel(name))) Serial.println("[brewdb] Setup nicht gespeichert");
+    else if (fresh) fetch(id);
     if (to - 1 != active) app().cmdSelectSlot(to - 1);
     return;
   }
@@ -687,7 +948,10 @@ void syncSlots(const StatusSnapshot& snap) {
     case slotpick::Todo::Take:
     case slotpick::Todo::Drop:
       // Schlägt das Speichern fehl, erst mit den nächsten Angaben von brewdb wieder versuchen
-      if (app().cmdLinkSlot(step.slot, linkOf(step.id), slotLabel(nameOf(step.id)))) namesWanted = true;
+      if (app().cmdLinkSlot(step.slot, linkOf(step.id), slotLabel(nameOf(step.id)))) {
+        namesWanted = true;
+        if (step.id) fetch(step.id);
+      }
       return;
     case slotpick::Todo::Follow: brewdb::chooseSetup(step.id); return;
     case slotpick::Todo::Repair: {
@@ -731,12 +995,14 @@ void begin() {
 void loop() {
   // Erkennungsprofil gewechselt oder umbenannt: dessen Einstellung holen
   static uint32_t lastSlotMs = 0;
+  static bool quiet = false;  ///< weder Bezug noch Einlernen: Eingelerntes darf übertragen werden
   if (!lastSlotMs || millis() - lastSlotMs >= 500) {
     lastSlotMs = millis();
     static StatusSnapshot snap;
     app().snapshot(snap);
     if (!snap.timerRunning && millis() - firmwareMs >= firmwareEveryMs) firmwareWanted = true;
     syncSlots(snap);
+    quiet = !snap.timerRunning && snap.teachPhase == TeachPhase::Idle;
     app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
     if (snap.activeSlot + 1 != slot || slotName != snap.profileName) {
@@ -761,7 +1027,8 @@ void loop() {
       setup_.setupName = snap.setupId ? snap.profileName : "";
     }
   }
-  if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running && !firmwareWanted)) return;
+  const bool sounds = soundsWanted && quiet;
+  if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running && !firmwareWanted && !sounds)) return;
   {
     std::lock_guard<std::mutex> lock(mtx);
     if (!cfg_.enabled || !cfg_.key[0]) return;
@@ -769,7 +1036,7 @@ void loop() {
   if (!testWanted && !jobWaiting && retryMs && millis() - lastTryMs < retryMs) return;
   // Die Zertifikatsprüfung braucht die Uhrzeit. Neben der La-Marzocco-Cloud wird es eng im Speicher.
   if (!net::connected() || time(nullptr) < cfg::kValidEpoch || machine::fetchingCloudToken() || machine::startingBackflush() || fwupdate::active()) return;
-  if (!waiting && !testWanted && !setupWanted && !jobWaiting && !firmwareWanted) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
+  if (!waiting && !testWanted && !setupWanted && !jobWaiting && !firmwareWanted && !sounds) {  // nur noch die SD-Karte: nicht während eines Bezugs lesen
     static StatusSnapshot snap;
     app().snapshot(snap);
     if (!snap.timerRunning) importNext();
@@ -805,9 +1072,11 @@ void setConfig(const Config& c) {
     cfg_ = c;
     setup_ = Setup{};
     adoptSlot = 0;
+    soundJob = SoundJob{};
     ++generation;
   }
   goneSlots = 0;
+  for (auto& s : soundStates) s = 0;
   setupWanted = true;
   state = State::Idle;
   retryMs = 0;
@@ -919,7 +1188,7 @@ bool chooseCoffee(uint32_t id) {
   return change(d);
 }
 
-SetupChoice chooseSetup(uint32_t id) {
+SetupChoice chooseSetup(uint32_t id, int into) {
   static SlotSummary list[cfg::kProfileSlots];
   uint8_t active = 0;
   app().slots(list, active);
@@ -931,22 +1200,41 @@ SetupChoice chooseSetup(uint32_t id) {
   if (name.isEmpty()) return SetupChoice::Busy;
   slotpick::Slot slots[cfg::kProfileSlots];
   fillSlots(slots, list);
-  const slotpick::Pick p = slotpick::pick(slots, cfg::kProfileSlots, active, id);
+  slotpick::Pick p = slotpick::pick(slots, cfg::kProfileSlots, active, id);
+  const bool clear = into >= 0 && into < static_cast<int>(cfg::kProfileSlots) && (p.slot < 0 || p.assign);
+  if (clear) p = {into, true};
   if (p.slot < 0) return SetupChoice::Full;
   if (!p.assign) {
     std::lock_guard<std::mutex> lock(mtx);
     adoptSlot = p.slot + 1;  // loop() wechselt und benennt
     adoptId = id;
     adoptName = name;
+    adoptClear = false;
     return SetupChoice::Switched;
   }
   JsonDocument d;
   d["setup"] = id;
   d["name"] = name;
-  if (!change(d, "/setup", p.slot + 1, name)) return SetupChoice::Busy;
+  if (!change(d, "/setup", p.slot + 1, name, false, clear)) return SetupChoice::Busy;
   goneSlots &= ~(1u << p.slot);  // der Platz ist wieder vergeben
   return SetupChoice::Assigning;
 }
+
+soundsync::State soundState(uint8_t slot) {
+  return slot < cfg::kProfileSlots ? static_cast<soundsync::State>(soundStates[slot].load()) : soundsync::State::Unknown;
+}
+
+static bool startSounds(SoundJob::Mode mode, uint32_t setupId) {
+  if (!setupId || !net::connected() || !app().idle()) return false;
+  std::lock_guard<std::mutex> lock(mtx);
+  if (!cfg_.enabled || !cfg_.key[0] || soundJob.mode != SoundJob::Mode::None) return false;
+  soundJob = {mode, setupId};
+  soundsWanted = true;
+  retryMs = 0;
+  return true;
+}
+bool loadSounds(uint32_t setupId) { return startSounds(SoundJob::Mode::Load, setupId); }
+bool saveSounds(uint32_t setupId) { return startSounds(SoundJob::Mode::Save, setupId); }
 
 String commaGrind(const String& grind) {
   String out = grind;

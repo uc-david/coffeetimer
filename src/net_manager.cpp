@@ -13,16 +13,24 @@
 #include <algorithm>
 
 #include "config.h"
+#include "wifi_pick.h"
 
 namespace {
 
-enum class State { Idle, Connecting, Connected, AccessPoint };
+enum class State { Idle, Searching, Connecting, Connected, AccessPoint };
 
 State state = State::Idle;
 uint32_t connectStartMs = 0;
 bool mdnsStarted = false;
 bool ntpStarted = false;
 String apName;
+
+std::vector<WifiSettings> known;   ///< gespeicherte WLANs
+uint8_t tryOrder[cfg::kMaxNetworks] = {};
+size_t tryPos = 0;                 ///< Position in tryOrder
+uint32_t searchMs = 0;             ///< Beginn der Suche nach den eigenen WLANs
+uint32_t lostMs = 0;               ///< Verbindung weg seit (0 = steht)
+bool apOn = false;
 
 bool scanRunning = false;
 std::vector<net::ScanResult> scanList;
@@ -65,8 +73,13 @@ void startMdns() {
   }
 }
 
-/// Startet den eigenen Access-Point; Heim-WLAN wird parallel weiter versucht.
+/// Startet den eigenen Access-Point; das zuletzt versuchte WLAN läuft parallel weiter, bei mehreren sucht loop() erneut.
 void startAccessPoint() {
+  connectStartMs = millis();
+  if (apOn) {
+    state = State::AccessPoint;
+    return;
+  }
   uint8_t mac[6];
   WiFi.macAddress(mac);
   char name[32];
@@ -75,31 +88,59 @@ void startAccessPoint() {
 
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(apName.c_str());
+  apOn = true;
   state = State::AccessPoint;
   startMdns();
   Serial.printf("[wifi] Access-Point '%s' aktiv, IP %s\n", apName.c_str(),
                 WiFi.softAPIP().toString().c_str());
 }
 
+void connectTo(const WifiSettings& w) {
+  if (!apOn) WiFi.mode(WIFI_STA);
+  WiFi.begin(w.ssid.c_str(), w.password.c_str());
+  state = State::Connecting;
+  connectStartMs = millis();
+  Serial.printf("[wifi] verbinde mit '%s' …\n", w.ssid.c_str());
+}
+
+/// Welche der gespeicherten WLANs sind da? Weiter geht es in loop().
+void searchKnown() {
+  WiFi.disconnect();  // sucht sonst nicht, solange ein Verbindungsversuch läuft
+  if (!apOn) WiFi.mode(WIFI_STA);
+  net::startScan();
+  state = State::Searching;
+  searchMs = millis();
+}
+
+/// Suche fertig (oder abgelaufen): Reihenfolge festlegen und das erste versuchen.
+void startTrying() {
+  bool seen[cfg::kMaxNetworks] = {};
+  for (size_t i = 0; i < known.size(); ++i) {
+    for (const net::ScanResult& r : scanList) seen[i] |= r.ssid == known[i].ssid;
+  }
+  wifipick::order(seen, known.size(), tryOrder);
+  tryPos = 0;
+  connectTo(known[tryOrder[0]]);
+}
+
 }  // namespace
 
 namespace net {
 
-void begin(const WifiSettings& wifi) {
+void begin(const std::vector<WifiSettings>& networks) {
   WiFi.persistent(false);  // Zugangsdaten verwalten wir selbst (settings.cpp)
   WiFi.setHostname(cfg::kHostname);
   WiFi.setAutoReconnect(true);
 
-  if (wifi.ssid.isEmpty()) {
+  known = networks;
+  if (known.size() > cfg::kMaxNetworks) known.resize(cfg::kMaxNetworks);
+  if (known.empty()) {
     Serial.println("[wifi] kein WLAN konfiguriert");
     startAccessPoint();
     return;
   }
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(wifi.ssid.c_str(), wifi.password.c_str());
-  state = State::Connecting;
-  connectStartMs = millis();
-  Serial.printf("[wifi] verbinde mit '%s' …\n", wifi.ssid.c_str());
+  if (known.size() > 1) searchKnown();
+  else connectTo(known[0]);
 }
 
 void loop() {
@@ -107,10 +148,24 @@ void loop() {
   const bool staUp = WiFi.status() == WL_CONNECTED;
 
   switch (state) {
+    case State::Searching:
+      if (!scanRunning || millis() - searchMs > cfg::kWifiScanTimeoutMs) startTrying();
+      break;
+
     case State::Connecting:
       if (staUp) {
+        if (apOn) {
+          WiFi.softAPdisconnect(true);
+          WiFi.mode(WIFI_STA);
+          apOn = false;
+        }
         state = State::Connected;
       } else if (millis() - connectStartMs > cfg::kWifiConnectTimeoutMs) {
+        if (++tryPos < known.size()) {
+          WiFi.disconnect();
+          connectTo(known[tryOrder[tryPos]]);
+          break;
+        }
         Serial.println("[wifi] Verbindung fehlgeschlagen -> Access-Point");
         startAccessPoint();
       }
@@ -121,7 +176,20 @@ void loop() {
       if (staUp) {
         WiFi.softAPdisconnect(true);
         WiFi.mode(WIFI_STA);
+        apOn = false;
         state = State::Connected;
+      } else if (known.size() > 1 && !scanRunning && !WiFi.softAPgetStationNum() && millis() - connectStartMs > cfg::kWifiRetryMs) {
+        searchKnown();  // nicht, solange jemand über den Access-Point auf der Webseite ist
+      }
+      break;
+
+    case State::Connected:
+      // Kurze Ausfälle behebt das automatische Neuverbinden
+      if (staUp) lostMs = 0;
+      else if (!lostMs) lostMs = millis() | 1;
+      else if (known.size() > 1 && !scanRunning && millis() - lostMs > cfg::kWifiLostMs) {
+        lostMs = 0;
+        searchKnown();
       }
       break;
 
@@ -140,7 +208,7 @@ void loop() {
 
 bool connected() { return WiFi.status() == WL_CONNECTED; }
 
-bool apActive() { return state == State::AccessPoint; }
+bool apActive() { return apOn; }
 
 String ip() {
   if (connected()) return WiFi.localIP().toString();
@@ -169,5 +237,30 @@ bool scanning() {
 }
 
 std::vector<ScanResult> scanResults() { return scanList; }
+
+std::vector<String> knownNetworks() {
+  std::vector<String> names;
+  for (const WifiSettings& w : known) names.push_back(w.ssid);
+  return names;
+}
+
+bool preferNetwork(const String& ssid) {
+  for (const WifiSettings& w : known) {
+    if (w.ssid != ssid) continue;
+    settings::saveNetwork(w);
+    return true;
+  }
+  return false;
+}
+
+void forgetNetwork(const String& ssid) {
+  settings::forgetNetwork(ssid);
+  // Während der Suche und der Versuche zeigen Nummern in die Liste: danach gilt sie neu
+  if (state == State::Searching || state == State::Connecting) {
+    WiFi.disconnect();
+    startAccessPoint();
+  }
+  known = settings::loadNetworks();
+}
 
 }  // namespace net

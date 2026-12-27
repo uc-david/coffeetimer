@@ -49,7 +49,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
    `http://192.168.4.1` öffnen, unter *WLAN* die Zugangsdaten eintragen → das Gerät startet neu.
 5. Danach ist die Webseite unter `http://coffeetimer.local` bzw. der IP oben im Display erreichbar.
 
-Nur 2,4-GHz-WLAN. Ist das Netz nicht erreichbar, öffnet das Gerät nach 15 s wieder den Access-Point und
+Nur 2,4-GHz-WLAN. Ist keins der gemerkten Netze erreichbar, öffnet das Gerät nach 15 s je Netz wieder den Access-Point und
 versucht die Verbindung im Hintergrund weiter.
 
 ## Erste Schritte
@@ -147,7 +147,8 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
    eingelernt, unter *Gelernt* (Webseite: *Erkennung*) mit *ZUORDNEN* die richtige wählen, die übrigen bleiben.
    Bisherige Aufnahmen teilt das Gerät beim ersten Kontakt mit brewdb selbst auf, die alten Dateien bleiben im Ordner
    `/sicherung` seines Speichers. Ein Gerät merkt sich bis zu fünf Setups. Für weitere zuerst eins löschen: Das entfernt
-   nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Bekommt das Gerät auf brewdb ein
+   nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Sind alle Plätze belegt und du wählst ein
+   weiteres, fragt das Gerät, welches dafür weg soll. Bekommt das Gerät auf brewdb ein
    anderes Setup, wechselt es von selbst dorthin.
 5. Unter *Brühen* einstellen, was du gerade zubereitest:
    1. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
@@ -162,6 +163,18 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
    **Neues Brühprofil am Tab5:** *Brühprofil → WÄHLEN*, dann bei einem vorhandenen *KOPIEREN* oder unten *NEU*. Name,
    Kaffee, Dosis, Ertrag, Zeit, Mahlgrad und Mahldauer anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
    Das Profil ist auf brewdb zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
+
+### Gerät mitnehmen oder tauschen
+
+- **WLAN:** Das Gerät merkt sich bis zu fünf WLANs und verbindet sich mit dem, das da ist, auch wenn es eingeschaltet den Ort
+  wechselt. Sind mehrere da, gewinnt das zuletzt gewählte. Tab5: *Menü → Gerät → WLAN → ÄNDERN*, dort auch *VERGESSEN*.
+- **Eingelerntes:** Pumpe mit Einstellungen und Vibration (je Maschine), Mahlgeräusch (je Mühle), Störgeräusche und Ruhe (je Setup)
+  samt KI-Trainingsdaten sichert das Gerät etwa 10 s nach der letzten Änderung auf brewdb. Das sind Klangbilder, keine Tonaufnahmen.
+- **Setup holen:** *Setups → WÄHLEN* legt ein Setup von brewdb auf einen Platz und lädt, was dazu eingelernt ist. Das Setup
+  wechselt nie von selbst mit dem WLAN.
+- **Woanders neu eingelernt:** Dann steht beim Setup *neuere Aufnahmen auf brewdb*, *LADEN* holt sie. Wurde an zwei Geräten
+  Verschiedenes eingelernt, entscheidest du: *LADEN* nimmt die von brewdb, *SICHERN* die vom Gerät.
+- **Nur am Gerät** bleiben WLAN-Passwörter, der Zugang zur La Marzocco und die gekoppelte Waage.
 
 Änderst du etwas auf brewdb, übernimmt es der Tab5 innerhalb einer Minute, solange das Display an ist, sonst kurz nach
 dem Aufwecken. Während eines Bezugs oder beim Mahlen fragt er nicht nach.
