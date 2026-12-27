@@ -295,12 +295,14 @@ void App::handleFrame(AudioFrame& f) {
 void App::handleGrinder(const AudioFrame& f) {
   const bool on = detector_.status().grinderOn;
   if (!on && grinderWasOn_) {
-    grinderOffMs_ = f.timestampMs ? f.timestampMs : 1;
+    // Nach RESET während des Mahlens zählt dieser Lauf nicht, der nächste beginnt neu
+    grinderOffMs_ = grindDiscard_ ? 0 : f.timestampMs ? f.timestampMs : 1;
     // Während eines Bezugs ist es keine Mühle (oder sie mahlt schon für einen anderen)
-    if (detector_.grinderRunMs() && !timer_.running()) {
+    if (!grindDiscard_ && detector_.grinderRunMs() && !timer_.running()) {
       grind_.finished(detector_.grinderEndMs() - detector_.grinderRunMs(), detector_.grinderEndMs(), grindTopUp_);
       Serial.printf("[detect] Mahldauer %.1f s%s\n", grind_.pendingMs() / 1000.0f, grindTopUp_ ? " (mit Nachmahlen)" : "");
     }
+    grindDiscard_ = false;
   }
   // Erneuter Start kurz nach dem Stopp: derselbe Mahlvorgang (Erkennung flackert)
   const bool sameSession = grinderOffMs_ && f.timestampMs - grinderOffMs_ < cfg::kGrinderSessionMs;
@@ -556,7 +558,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.grinderOn = detector_.status().grinderOn;
   out.grindMs = grind_.pendingMs();
   if (out.grinderOn && !timer_.running()) {
-    out.grindMs = (grindTopUp_ ? out.grindMs : 0) + detector_.grinderRunMs();
+    out.grindMs = grindDiscard_ ? 0 : (grindTopUp_ ? out.grindMs : 0) + detector_.grinderRunMs();
   }
   out.lastGrindMs = grind_.lastMs();
   out.clsReady = classifier_.ready();
@@ -807,6 +809,14 @@ bool App::cmdDeleteNoise(uint8_t index) {
 void App::cmdResetTimer(bool withScale) {
   Lock lock(mutex_);
   timer_.reset();
+  if (withScale) {
+    // Mahlvorgang verwerfen (z. B. Bohnen leer): Mahldauer und Dosis gehören zusammen
+    grind_.clear();
+    grindDiscard_ = grinderWasOn_;
+    grinderOffMs_ = 0;  // der nächste Mühlenstart ist ein neuer Mahlvorgang
+    doseG_ = prevDoseG_ = NAN;
+    grinderTareMs_ = 0;
+  }
   // Alles auf 0: auch Gewicht (Tara, beendet die Dosier-Tara) und Timer der Waage
   if (withScale && scale::connected()) {
     scale::tare();

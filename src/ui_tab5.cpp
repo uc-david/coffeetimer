@@ -575,6 +575,9 @@ void iconNoise(int cx, int cy, int s, uint16_t col) {
   }
 }
 
+/// Balken (1..3) zur Signalstärke in dBm.
+int wifiLevel(int rssi) { return rssi > -60 ? 3 : rssi > -72 ? 2 : 1; }
+
 /// WLAN-Stärke als drei Balken (level 0..3).
 void iconWifi(int x, int bottom, int level, uint16_t col) {
   for (int i = 0; i < 3; ++i) {
@@ -619,34 +622,37 @@ int chip(int right, int cy, const char* label, uint16_t dot) {
   return x;
 }
 
+/// Setup, wie es auf der Hauptseite heißt.
+String setupTitle() {
+  String name = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
+  if (snap.profileDefault) name += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
+  return name;
+}
+
+/// Steht das Setup in der Kopfzeile? Hochkant fehlt dort meist der Platz, dann zeigt es drawSetupInfo().
+bool setupInHeader = false;
+
+/// Kopfzeile; auf der Hauptseite mit dem Setup neben der Uhrzeit.
 void drawHeader() {
   canvas.fillRect(0, 0, scrW, kHeaderH, C.card);
   const int cy = kHeaderH / 2;
   char clock[24];
   datetime::format(clock, sizeof(clock));
   iconCup(kMargin + 18, cy + 2, 40, C.accent, C.card);
-  text(clock[0] ? clock : "Coffee Timer", kMargin + 52, cy, fTitle, C.accent, textdatum_t::middle_left);
+  const char* title = clock[0] ? clock : "Coffee Timer";
+  text(title, kMargin + 52, cy, fTitle, C.accent, textdatum_t::middle_left);
+  const int setupLeft = kMargin + 52 + canvas.textWidth(title) + 28;
 
   int right = drawBattery(scrW - kMargin, cy) - 28;
-  // WLAN
-  String netTxt;
+  // WLAN: Balken = Empfang, grün = im Heimnetz, orange = eigener Access-Point. Die IP steht im Menü.
   uint16_t col = C.muted;
   int level = 0;
   if (net::connected()) {
-    netTxt = net::ip();
     col = C.ok;
-    level = 3;
+    level = wifiLevel(net::rssi());
   } else if (net::apActive()) {
-    netTxt = "AP " + net::ip();
-    col = C.warn;
-    level = 2;
-  } else {
-    netTxt = TR("WLAN …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …", "Wi-Fi …");
-  }
-  if (!portrait) {  // hochkant fehlt der Platz, die IP steht in der Übersicht
-    text(netTxt, right, cy, fBold, col, textdatum_t::middle_right);
-    font(fBold);
-    right -= canvas.textWidth(netTxt) + 12;
+    col = C.run;  // in allen Farbschemas orange, C.warn ist teils gelb
+    level = 3;
   }
   iconWifi(right - 30, cy + 14, level, col);
   right -= 30 + 24;
@@ -656,6 +662,12 @@ void drawHeader() {
   }
   if (snap.scaleEnabled) {
     right = chip(right, cy, TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), snap.scaleConnected ? C.ok : C.faint) - 12;
+  }
+  const String setup = screen == Screen::Main ? setupTitle() : String();
+  setupInHeader = setup.length() && right - setupLeft >= 120;
+  if (setupInHeader) {
+    font(fBold);
+    text(fit(setup, right - setupLeft), setupLeft, cy, fBold, C.text, textdatum_t::middle_left);
   }
 }
 
@@ -1056,18 +1068,20 @@ void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::poi
 
 String recipeTarget(float dose, float yield, float timeS);
 
-/// Über der großen Zahl: Name des Setups rechts neben dem Status (ab nameLeft, falls dort Platz ist),
-/// darunter Kaffee und Brühwerte, dann Maschine, Mühle und Sieb.
+/// Über der großen Zahl: Brühprofil rechts neben dem Status (ab nameLeft, falls dort Platz ist),
+/// darunter Kaffee und Brühwerte, dann Maschine, Mühle und Sieb. Das Setup steht in der Kopfzeile,
+/// passt es dort nicht hin, vor Maschine und Mühle.
 void drawSetupInfo(int nameLeft, int statusY) {
-  static String name, gear, brew;
+  static String recipe, gear, brew;
+  static bool elsewhere = false;
   static uint32_t readMs = 0;
   static uint8_t slot = 0xFF;
   if (!readMs || millis() - readMs > 1000 || slot != snap.activeSlot) {
     readMs = millis();
     slot = snap.activeSlot;
     const brewdb::Setup bd = brewdb::setup();
-    name = snap.setupId ? String(snap.profileName) : String("Setup ") + String(snap.activeSlot + 1) + ": " + snap.profileName;
-    if (snap.profileDefault) name += TR(" (Standard)", " (default)", " (par défaut)", " (estándar)", " (standard)");
+    recipe = bd.recipe;
+    elsewhere = bd.recipeElsewhere;
     gear = snap.setupId && bd.setupId == snap.setupId ? bd.setupSub : String();
     // Das Sieb kommt mit dem Brühprofil. Von einem fremden oder für ein anderes Setup steckt es hier nicht
     if (bd.recipeMine && !bd.recipeElsewhere && bd.recipeBasket.length()) gear += (gear.length() ? "  ·  " : "") + bd.recipeBasket;
@@ -1081,8 +1095,13 @@ void drawSetupInfo(int nameLeft, int statusY) {
     }
   }
   const int right = kMargin + leftW;
-  font(fTitle);
-  if (nameLeft < right - 120) text(fit(name, right - nameLeft), right, statusY, fTitle, C.text, textdatum_t::middle_right);
+  if (recipe.length() && nameLeft < right - 120) {
+    font(fTitle);
+    SmoothFont& f = canvas.textWidth(recipe) <= right - nameLeft ? fTitle : fBold;
+    font(f);
+    // Gehört es zu einem anderen Setup, warnt die Farbe wie im Menü
+    text(fit(recipe, right - nameLeft), right, statusY, f, elsewhere ? C.warn : C.text, textdatum_t::middle_right);
+  }
   // Zu lange Zeilen (hochkant) zuerst kleiner, dann gekürzt
   const auto line = [&](const String& t, int y, uint16_t col) {
     if (!t.length()) return;
@@ -1092,7 +1111,8 @@ void drawSetupInfo(int nameLeft, int statusY) {
     text(fit(t, leftW), kMargin, y, f, col, textdatum_t::middle_left);
   };
   line(brew, kContentTop + 68, C.accent);
-  line(gear, kContentTop + (brew.length() ? 101 : 68), C.muted);
+  const String setup = setupInHeader ? String() : setupTitle();
+  line(setup + (setup.length() && gear.length() ? "  ·  " : "") + gear, kContentTop + (brew.length() ? 101 : 68), C.muted);
 }
 
 void drawMain() {
@@ -1219,7 +1239,7 @@ void drawResetMenu() {
   constexpr int gap = 20;
   const int fullW = scrW - 2 * kMargin;
   const int h1 = 200;
-  tile(kMargin, y, fullW, h1, TR("ALLES AUF 0", "RESET ALL", "TOUT À 0", "TODO A 0", "AZZERA TUTTO"), TR("Bezugszeit, Gewicht und Timer der Waage", "shot time, weight and scale timer", "durée, poids et minuteur de la balance", "tiempo, peso y temporizador de la báscula", "tempo, peso e timer della bilancia"), C.accent, C.dark,
+  tile(kMargin, y, fullW, h1, TR("ALLES AUF 0", "RESET ALL", "TOUT À 0", "TODO A 0", "AZZERA TUTTO"), TR("Bezugszeit, Mahldauer, Gewicht und Timer der Waage", "shot time, grind time, weight and scale timer", "durée, temps de mouture, poids et minuteur de la balance", "tiempo, tiempo de molienda, peso y temporizador de la báscula", "tempo, tempo di macinatura, peso e timer della bilancia"), C.accent, C.dark,
        Act::ResetAll, nullptr);
   const int y2 = y + h1 + gap;
   const int avail = barY - 24 - y2;
@@ -2725,7 +2745,7 @@ void drawWifi() {
   for (int i = 0; i < nets; ++i, y += rh + gap) {
     const net::ScanResult& r = wifiList[i];
     card(x, y, w, rh);
-    const int level = r.rssi > -60 ? 3 : r.rssi > -72 ? 2 : 1;
+    const int level = wifiLevel(r.rssi);
     const bool saved = isKnown(r), absent = r.rssi == kWifiAbsent;
     iconWifi(x + 24, y + rh / 2 + 14, level, absent ? C.line : C.text);
     const bool isCur = r.ssid == connected;

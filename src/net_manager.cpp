@@ -21,6 +21,8 @@ enum class State { Idle, Searching, Connecting, Connected, AccessPoint };
 
 State state = State::Idle;
 uint32_t connectStartMs = 0;
+int staRssi = 0;                   ///< letzte Messung in dBm, 0 = noch keine
+uint32_t rssiMs = 0;
 bool mdnsStarted = false;
 bool ntpStarted = false;
 String apName;
@@ -197,6 +199,16 @@ void loop() {
       break;
   }
 
+  // Nicht bei jedem Bild messen: Beim Tab5 geht jede Abfrage über den Funk-Koprozessor
+  if (!staUp) {
+    staRssi = 0;
+    rssiMs = 0;
+  } else if (!rssiMs || millis() - rssiMs >= cfg::kWifiRssiMs) {
+    rssiMs = millis() | 1;
+    const int v = WiFi.RSSI();
+    if (v) staRssi = v;  // 0 = Abfrage fehlgeschlagen
+  }
+
   // Einmalige Dienste nach erfolgreicher Verbindung zum Heimnetz.
   if (state == State::Connected && staUp && !ntpStarted) {
     Serial.printf("[wifi] verbunden, IP %s\n", WiFi.localIP().toString().c_str());
@@ -209,6 +221,8 @@ void loop() {
 bool connected() { return WiFi.status() == WL_CONNECTED; }
 
 bool apActive() { return apOn; }
+
+int rssi() { return staRssi; }
 
 String ip() {
   if (connected()) return WiFi.localIP().toString();

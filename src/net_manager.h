@@ -34,6 +34,8 @@ bool connected();
 /// true, wenn der eigene Access-Point aktiv ist.
 bool apActive();
 
+/// Empfangsstärke des Heim-WLANs in dBm, alle paar Sekunden gemessen.
+int rssi();
 
 /// Aktuelle IP-Adresse (Heimnetz oder AP) als Text.
 String ip();

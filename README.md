@@ -47,7 +47,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
    - Tab5: `pio run -e m5stack-tab5 -t upload`
 4. Ohne WLAN-Daten öffnet das Gerät den Access-Point **CoffeeTimer-XXXX** (offen). Damit verbinden,
    `http://192.168.4.1` öffnen, unter *WLAN* die Zugangsdaten eintragen → das Gerät startet neu.
-5. Danach ist die Webseite unter `http://coffeetimer.local` bzw. der IP oben im Display erreichbar.
+5. Danach ist die Webseite unter `http://coffeetimer.local` bzw. der IP erreichbar (CoreS3: oben im Display, Tab5: *Menü → Übersicht*).
 
 Nur 2,4-GHz-WLAN. Ist keins der gemerkten Netze erreichbar, öffnet das Gerät nach 15 s je Netz wieder den Access-Point und
 versucht die Verbindung im Hintergrund weiter.
@@ -78,7 +78,7 @@ automatisch gemessenen Raumpegel. Das ist nur eine Notlösung – zuverlässig w
 - Waagenzeile mit Gewicht bzw. Zeit und Durchfluss.
 - Messbalken der Erkennung (Pegel, KI „klingt nach Pumpe“, ggf. Vibration).
 - **TEACH** · **RESET** · **INFO**
-- **RESET** ohne Waage: Bezugszeit auf 0. Mit verbundener Waage öffnet sich eine Auswahl: **ALLES AUF 0**
+- **RESET** ohne Waage: Bezugszeit, Mahldauer und Dosis auf 0. Mit verbundener Waage öffnet sich eine Auswahl: **ALLES AUF 0**
   oder einzeln **BEZUGSZEIT** (Zeit am Display), **GEWICHT** (Waage tarieren) und **WAAGEN-ZEIT** (Timer an der
   Waage).
 
@@ -99,7 +99,7 @@ löst keinen Button aus.
 
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
-- **Hauptseite:** links Status, das Setup, Kaffee mit Mahlgrad und Ziel, Maschine, Mühle und Sieb, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+- **Hauptseite:** oben neben der Uhrzeit das Setup (hochkant bei Maschine und Mühle) und rechts das WLAN (Balken = Empfang, grün = Heimnetz, orange = eigener Access-Point), links Status, das Brühprofil, Kaffee mit Mahlgrad und Ziel, Maschine, Mühle und Sieb, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
@@ -324,7 +324,8 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
   15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf brewdb.coffee. Nachmahlen wird addiert:
   immer bis 60 s nach dem letzten Lauf (auch wenn dabei neu tariert wird), mit Mühlen-Tara auch später, solange die
   Waage Kaffeemehl zeigt. Zwei Portionen innerhalb von 60 s ohne Bezug dazwischen werden deshalb zusammengezählt;
-  *SIEBTRÄGER TARIEREN* dazwischen beginnt neu. Mahlen während eines laufenden Bezugs wird nicht gemessen.
+  *SIEBTRÄGER TARIEREN* dazwischen beginnt neu. *RESET* (*ALLES AUF 0*) verwirft Mahldauer und Dosis, z. B. wenn die Bohnen
+  ausgegangen sind; läuft die Mühle dabei noch, zählt auch dieser Lauf nicht. Mahlen während eines laufenden Bezugs wird nicht gemessen.
   Die Zeit kommt vom Geräusch und kann von der Anzeige der Mühle leicht abweichen.
 - **Siebträger erkennen:** Der leere Siebträger gilt als aufgelegt, wenn die Waage sein gespeichertes Gewicht
   ±5 g zeigt – oder wenn das Gewicht beim Auflegen um so viel springt. Das klappt auch, wenn die Waage beim

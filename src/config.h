@@ -226,6 +226,8 @@ constexpr uint32_t kWifiRetryMs = 60000;
 constexpr uint32_t kWifiLostMs = 20000;
 /// Länger darf eine Suche nicht dauern.
 constexpr uint32_t kWifiScanTimeoutMs = 15000;
+/// Abstand der Messungen der Empfangsstärke.
+constexpr uint32_t kWifiRssiMs = 5000;
 
 /// Ab diesem Zeitstempel (Unix-Sekunden) gilt die Systemzeit als gestellt (Jahr > 2020).
 constexpr int64_t kValidEpoch = 1600000000;

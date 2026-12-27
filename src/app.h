@@ -224,7 +224,7 @@ class App {
   void cmdSetMicGain(uint8_t gain);
   /**
    * Timer auf 0.
-   * @param withScale  mit verbundener Waage zusätzlich Tara und deren Timer auf 0
+   * @param withScale  alles auf 0: auch Mahldauer und Dosis für den nächsten Bezug, mit verbundener Waage Tara und deren Timer
    */
   void cmdResetTimer(bool withScale = true);
   void cmdClearHistory();
@@ -314,6 +314,7 @@ class App {
   bool grinderWasOn_ = false;
   GrindTimer grind_;            ///< gemessene Mahldauer
   bool grindTopUp_ = false;     ///< der laufende Mühlenlauf ist Nachmahlen
+  bool grindDiscard_ = false;   ///< RESET während des Mahlens: der laufende Mühlenlauf zählt nicht
   uint32_t grinderOffMs_ = 0;   ///< letzter Stopp der Mühle (0 = noch nie)
   bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis
