@@ -23,8 +23,10 @@
 #include "net_manager.h"
 #include "scale.h"
 #include "shot_log.h"
+#include "shot_recorder.h"
 #include "vibration.h"
 #include "ui.h"
+#include "ui_model.h"
 #include "web_page.h"
 
 namespace {
@@ -66,6 +68,119 @@ void fillSettings(JsonObject o, const DetectorSettings& s) {
   o["minShotSeconds"] = s.minShotSeconds;
 }
 
+/// Zubereitungsart im JSON, wie in bezuege.csv.
+const char* kindCode(filter::Kind k) {
+  return k == filter::Kind::Filter ? "filter" : k == filter::Kind::Timed ? "aeropress" : "espresso";
+}
+
+/// Woher Art und Rezept des aktiven Setups kommen: Was brewdb vorgibt, lässt sich hier nicht ändern.
+void guideSource(uint32_t setupId, bool& kindFixed, bool& recipeFixed) {
+  kindFixed = recipeFixed = false;
+  const brewdb::Config c = brewdb::config();
+  if (!c.enabled || !c.key[0] || !setupId) return;
+  const brewdb::Setup s = brewdb::setup();
+  kindFixed = s.known && s.kindKnown && s.setupId == setupId;
+  recipeFixed = kindFixed && s.guided;
+}
+
+/// Geführtes Brühen: Ablauf, Rezept und Töne.
+void fillGuide(JsonObject o, const StatusSnapshot& s) {
+  const filter::View& v = s.filter;
+  o["text"] = uimodel::guideText(s);
+  o["buttonId"] = static_cast<int>(s.filterButton);
+  o["button"] = String(uimodel::guideButton(s));
+  o["dosing"] = v.phase == filter::Phase::Dose;
+  o["brewing"] = v.phase == filter::Phase::Brewing;
+  o["done"] = v.phase == filter::Phase::Done;
+  o["act"] = v.phase == filter::Phase::Brewing && (v.task == filter::Task::Pour || v.task == filter::Task::Press || v.task == filter::Task::Over);
+  if (!isnan(v.doseG)) o["dose"] = v.doseG;
+  if (!isnan(v.waterG)) o["water"] = v.waterG;
+  o["ms"] = v.elapsedMs;
+  o["waitMs"] = v.waitMs;
+  o["totalMs"] = v.plan.totalMs;
+  JsonArray plan = o["plan"].to<JsonArray>();
+  for (uint8_t i = 0; i < v.plan.count; ++i) {
+    JsonArray p = plan.add<JsonArray>();
+    p.add(v.plan.steps[i].startMs);
+    p.add(v.plan.steps[i].untilG);
+  }
+  o["flowing"] = v.flowingMs > 0;
+  o["pouring"] = v.phase == filter::Phase::Brewing && v.task == filter::Task::Pour;
+  if (!isnan(v.lastGs)) o["lastGs"] = v.lastGs;
+  static const char* const kPace[] = {"", "slow", "good", "fast"};  // filter::Pace
+  const filter::Pace p = uimodel::guidePace(s);
+  o["pace"] = kPace[static_cast<uint8_t>(p)];
+  o["paceText"] = String(uimodel::paceText(p));
+  o["sound"] = s.filterSound;
+  const filter::Recipe& r = s.filterRecipe;
+  JsonObject rec = o["recipe"].to<JsonObject>();
+  rec["dose"] = r.doseG;
+  rec["water"] = r.waterG;
+  rec["bloom"] = r.bloomG;
+  rec["bloomTime"] = r.bloomS;
+  rec["pours"] = r.pours;
+  rec["total"] = r.totalS;
+  rec["press"] = r.pressS;
+  rec["planned"] = r.planned;
+  rec["rate"] = r.pourGs;
+}
+
+/// Zahl aus der Webseite übernehmen, wenn sie dabei ist. @return false außerhalb des Bereichs
+bool readNumber(JsonVariant in, float lo, float hi, float& out) {
+  if (in.isNull()) return true;
+  if (!in.is<float>()) return false;
+  const float v = in.as<float>();
+  if (!(v >= lo && v <= hi)) return false;
+  out = v;
+  return true;
+}
+
+/// Art, Töne und Rezept des aktiven Setups: {"kind": "filter"}, {"sound": 0..2} oder {"recipe": {…}}
+void handleBrewSetup() {
+  JsonDocument in;
+  if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
+  static StatusSnapshot s;
+  app().snapshot(s);
+  bool kindFixed, recipeFixed;
+  guideSource(s.setupId, kindFixed, recipeFixed);
+  const char* const wrong = TR("Ungültige Werte", "Invalid values", "Valeurs invalides", "Valores no válidos", "Valori non validi");
+
+  if (in["kind"].is<const char*>()) {
+    if (kindFixed) return sendOk(false, TR("Die Zubereitung legt das Setup auf brewdb fest", "The brew method is set by the setup on brewdb", "La préparation est définie par le setup sur brewdb", "La preparación la define el setup en brewdb", "La preparazione è definita dal setup su brewdb"));
+    const String code = in["kind"].as<String>();
+    for (const filter::Kind k : {filter::Kind::Espresso, filter::Kind::Filter, filter::Kind::Timed}) {
+      if (code != kindCode(k)) continue;
+      const bool ok = app().cmdSetKind(s.activeSlot, k);
+      if (ok) recorder::clear();
+      return sendOk(ok, ok ? "" : TR("Erst fertig brühen", "Finish brewing first", "Termine d’abord", "Termina primero", "Prima finisci"));
+    }
+    return sendOk(false, wrong);
+  }
+  if (!s.filterOn) return sendOk(false, wrong);
+  if (in["sound"].is<int>()) {
+    const int level = in["sound"];
+    if (level < 0 || level > 2) return sendOk(false, wrong);
+    app().cmdSetSound(level);
+    return sendOk();
+  }
+  JsonObject rec = in["recipe"];
+  if (rec.isNull()) return sendOk(false, wrong);
+  if (recipeFixed) return sendOk(false, TR("Das Rezept kommt vom Brühprofil auf brewdb", "The recipe comes from the brew profile on brewdb", "La recette vient du profil sur brewdb", "La receta viene del perfil en brewdb", "La ricetta arriva dal profilo su brewdb"));
+  filter::Recipe r = s.filterRecipe;
+  float bloomS = r.bloomS, pours = r.pours, totalS = r.totalS, pressS = r.pressS;
+  if (!readNumber(rec["dose"], filter::kMinDoseG, filter::kMaxDoseG, r.doseG) || !readNumber(rec["water"], 20.0f, 2000.0f, r.waterG) ||
+      !readNumber(rec["bloom"], 0.0f, 1000.0f, r.bloomG) || !readNumber(rec["bloomTime"], 0.0f, 300.0f, bloomS) ||
+      !readNumber(rec["pours"], 1.0f, filter::kMaxSteps - 1, pours) || !readNumber(rec["total"], 0.0f, filter::kMaxBrewMs / 1000 - 60, totalS) ||
+      !readNumber(rec["rate"], 0.0f, filter::kMaxTargetGs, r.pourGs) || !readNumber(rec["press"], 0.0f, 300.0f, pressS)) return sendOk(false, wrong);
+  r.bloomS = lroundf(bloomS);
+  r.pours = lroundf(pours);
+  r.totalS = lroundf(totalS);
+  r.pressS = lroundf(pressS);
+  if (r.bloomG > 0 && !r.bloomS) r.bloomS = 40;
+  app().cmdFilterRecipe(s.activeSlot, r);
+  sendOk(true, TR("Gespeichert", "Saved", "Enregistré", "Guardado", "Salvato"));
+}
+
 // --- Routen-Handler --------------------------------------------------------
 
 void handleRoot() {
@@ -82,6 +197,14 @@ void handleStatus() {
   doc["timerMs"] = s.timerMs;
   doc["pumpOn"] = s.pumpRunning;
   doc["uptimeMs"] = millis();
+  doc["kind"] = kindCode(s.kind);
+  if (s.filterOn) fillGuide(doc["guide"].to<JsonObject>(), s);
+  {
+    bool kindFixed, recipeFixed;
+    guideSource(s.setupId, kindFixed, recipeFixed);
+    doc["kindFixed"] = kindFixed;
+    doc["recipeFixed"] = recipeFixed;
+  }
   doc["audioFrames"] = s.audioFrames;
 
   JsonObject live = doc["live"].to<JsonObject>();
@@ -134,6 +257,7 @@ void handleStatus() {
     if (!isnan(s.history[i].weightG)) h["g"] = s.history[i].weightG;
     if (!isnan(s.history[i].doseG)) h["dose"] = s.history[i].doseG;
     if (s.history[i].grindMs) h["grindMs"] = s.history[i].grindMs;
+    h["kind"] = kindCode(s.history[i].kind);
   }
 
   JsonObject teach = doc["teach"].to<JsonObject>();
@@ -350,7 +474,7 @@ void handleStatus() {
     uint8_t active;
     app().slots(slots, active);
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) key += static_cast<int>(brewdb::soundState(i));
-    for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + "/" + sl.gear.machineId + "/" + sl.gear.grinderId + (sl.gear.grinderLinked ? "+" : "-") + sl.recordings + ",";
+    for (const SlotSummary& sl : slots) key += String(sl.setupId) + sl.name + "/" + sl.gear.machineId + "/" + sl.gear.grinderId + (sl.gear.grinderLinked ? "+" : "-") + sl.recordings + static_cast<int>(sl.kind) + ",";
     su["setupsKey"] = key;
     const brewdb::Import im = brewdb::importStatus();
     bd["import"]["running"] = im.running;
@@ -512,6 +636,7 @@ void handleProfiles() {
     o["sub"] = g.sub;
     o["machineId"] = g.machineId;
     o["grinderId"] = g.grinderId;
+    if (g.kindKnown) o["kind"] = kindCode(g.kind);
     o["online"] = g.setupRev || g.machineRev || g.grinderRev;  // Eingelerntes auf brewdb
   }
   JsonArray arr = doc["slots"].to<JsonArray>();
@@ -530,6 +655,7 @@ void handleProfiles() {
     }
     o["name"] = s.name;
     o["stored"] = s.stored;
+    o["kind"] = kindCode(s.kind);
     o["isDefault"] = s.isDefault;
     o["recordings"] = s.recordings;
     o["noise"] = s.noiseCount;
@@ -604,6 +730,7 @@ void handleSdShots() {
     o["profile"] = x.profile;
     o["machine"] = x.machine;
     o["fromMachine"] = x.fromMachine;
+    o["kind"] = kindCode(x.kind);
     o["file"] = x.curve;
   }
   sendJson(doc);
@@ -662,9 +789,21 @@ void begin() {
     // Body {"mode": "pump" | "noise" | "grinder"}
     JsonDocument in;
     deserializeJson(in, server.arg("plain"));
-    app().cmdStartTeach(TeachController::modeFromName(in["mode"] | "pump"));
-    sendOk();
+    const bool ok = app().cmdStartTeach(TeachController::modeFromName(in["mode"] | "pump"));
+    sendOk(ok, ok ? "" : TR("Beim geführten Brühen gibt es nichts einzulernen", "Guided brewing needs no teaching", "Rien à apprendre pour la préparation guidée", "La preparación guiada no necesita aprendizaje", "La preparazione guidata non richiede apprendimento"));
   });
+  // Geführtes Brühen: die Aktionstaste, Body {"button": n} wie zuletzt in guide.buttonId
+  server.on("/api/brew/button", HTTP_POST, [] {
+    JsonDocument in;
+    deserializeJson(in, server.arg("plain"));
+    const int n = in["button"] | -1;
+    if (n < 0 || n > static_cast<int>(filter::Button::Restart)) return sendOk(false, TR("Ungültige Werte", "Invalid values", "Valeurs invalides", "Valores no válidos", "Valori non validi"));
+    const filter::Button b = static_cast<filter::Button>(n);
+    const bool ok = app().cmdFilterButton(b);
+    if (ok && b == filter::Button::Restart) recorder::clear();
+    sendOk(ok, ok ? "" : TR("Hat sich gerade geändert, bitte noch einmal", "It just changed, please try again", "Vient de changer, réessaie", "Acaba de cambiar, inténtalo de nuevo", "È appena cambiato, riprova"));
+  });
+  server.on("/api/brew/setup", HTTP_POST, handleBrewSetup);
   // Profil-Slots
   server.on("/api/profiles", HTTP_GET, handleProfiles);
   server.on("/api/profiles/export", HTTP_GET, handleProfileExport);
@@ -791,7 +930,7 @@ void begin() {
   });
   server.on("/api/scale/tare", HTTP_POST, [] {
     if (!scale::connected()) return sendOk(false, TR("Waage nicht verbunden", "Scale not connected", "Balance non connectée", "Báscula no conectada", "Bilancia non collegata"));
-    scale::tare();
+    if (!app().cmdTare()) return sendOk(false, TR("Beim Brühen wird nicht tariert", "No taring while brewing", "Pas de tarage pendant la préparation", "No se tara durante la preparación", "Nessuna tara durante la preparazione"));
     sendOk(true, TR("Tariert", "Tared", "Tarée", "Tarada", "Tarata"));
   });
   // Kaffeemaschine: Einstellungen {"enabled", "shotSource", "cloudUser", "cloudPass"}

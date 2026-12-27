@@ -40,7 +40,7 @@ constexpr const char* kCurveDir = "/coffeetimer/kurven";
 constexpr const char* kSummary = "/coffeetimer/bezuege.csv";
 constexpr const char* kSummaryNew = "/coffeetimer/bezuege.neu";  ///< entsteht beim Löschen eines Bezugs
 
-/// Kopfzeile von bezuege.csv. Neue Spalten nur hinten anfügen, list() zählt von vorn.
+/// Kopfzeile von bezuege.csv. zeit_von: maschine, erkennung, filter oder aeropress. Bei "filter" steht unter ertrag_g das aufgegossene Wasser. Neue Spalten nur hinten anfügen, list() zählt von vorn.
 constexpr char kHeader[] =
     "zeitpunkt,bezugszeit_s,dosis_g,ertrag_g,verhaeltnis,profil,maschine,kessel_c,kessel_soll_c,zeit_von,kurve,mahldauer_s\n";
 /// Vor der Mahldauer. Gleich lang, damit sie sich an Ort und Stelle ersetzen lässt.
@@ -319,6 +319,7 @@ size_t list(size_t first, Entry* out, size_t max) {
     e.coffeeTemp = toFloat(fld[7]);
     e.coffeeTarget = toFloat(fld[8]);
     e.fromMachine = fld[9] == "maschine";
+    e.kind = fld[9] == "filter" ? filter::Kind::Filter : fld[9] == "aeropress" ? filter::Kind::Timed : filter::Kind::Espresso;
     strlcpy(e.curve, fld[10].c_str(), sizeof(e.curve));
     e.grindS = toFloat(fld[11]);
   }
@@ -428,9 +429,9 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
   f.printf("# Coffee Timer - Bezug\n");
   f.printf("# Zeitpunkt: %s\n", stamp);
   f.printf("# Bezugszeit_s: %.1f\n", rec.durationMs / 1000.0f);
-  f.printf("# Zeit_von: %s\n", info.fromMachine ? "Maschine" : "Mikrofon/Vibration");
+  f.printf("# Zeit_von: %s\n", info.kind == filter::Kind::Filter ? "Filterkaffee (Waage)" : info.kind == filter::Kind::Timed ? "AeroPress (Taste)" : info.fromMachine ? "Maschine" : "Mikrofon/Vibration");
   if (!isnan(rec.doseG)) f.printf("# Dosis_g: %.1f\n", rec.doseG);
-  if (!isnan(rec.weightG)) f.printf("# Ertrag_g: %.1f\n", rec.weightG);
+  if (!isnan(rec.weightG)) f.printf("# %s: %.1f\n", info.kind == filter::Kind::Filter ? "Wasser_g" : "Ertrag_g", rec.weightG);
   if (!isnan(ratio)) f.printf("# Verhaeltnis: 1:%.2f\n", ratio);
   if (rec.grindMs) f.printf("# Mahldauer_s: %.1f\n", rec.grindMs / 1000.0f);
   f.printf("# Profil: %s\n", info.profile);
@@ -456,7 +457,7 @@ bool save(const ShotRecord& rec, const ShotInfo& info, const Point* pts, size_t 
              rec.durationMs / 1000.0f, num(rec.doseG, 1).c_str(), num(rec.weightG, 1).c_str(),
              num(ratio, 2).c_str(), csvText(info.profile).c_str(), csvText(info.machine).c_str(),
              num(info.coffeeTemp, 1).c_str(), num(info.coffeeTarget, 1).c_str(),
-             info.fromMachine ? "maschine" : "erkennung", path + strlen(kDir) + 1,
+             info.kind == filter::Kind::Filter ? "filter" : info.kind == filter::Kind::Timed ? "aeropress" : info.fromMachine ? "maschine" : "erkennung", path + strlen(kDir) + 1,
              num(rec.grindMs ? rec.grindMs / 1000.0f : NAN, 1).c_str());
     sumOk = s.getWriteError() == 0;
     s.close();

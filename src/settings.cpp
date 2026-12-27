@@ -1000,6 +1000,73 @@ uint8_t loadActiveSlot() {
 
 void saveActiveSlot(uint8_t slot) { prefs.putUChar("slot", slot); }
 
+namespace {
+/// Aufbau des NVS-Eintrags "filtN". Ändert sich FilterSetup, kFilterVersion erhöhen.
+constexpr uint32_t kFilterVersion = 2;
+struct FilterBlob {
+  uint32_t version;
+  FilterSetup f;
+};
+/// Aufbau bis Version 1, ohne Gießgeschwindigkeit.
+struct FilterBlobV1 {
+  uint32_t version;
+  filter::Kind kind;
+  struct {
+    float doseG, waterG, bloomG;
+    uint16_t bloomS;
+    uint8_t pours;
+    uint16_t totalS, pressS;
+    uint8_t planned;
+    uint16_t planS[filter::kMaxSteps];
+    float planG[filter::kMaxSteps];
+  } r;
+  uint8_t sound;
+};
+bool readFilterV1(const char* key, FilterSetup& f) {
+  FilterBlobV1 b{};
+  if (prefs.getBytesLength(key) != sizeof(b) || prefs.getBytes(key, &b, sizeof(b)) != sizeof(b) || b.version != 1) return false;
+  f.kind = b.kind;
+  f.sound = b.sound;
+  filter::Recipe& r = f.recipe;
+  r.doseG = b.r.doseG;
+  r.waterG = b.r.waterG;
+  r.bloomG = b.r.bloomG;
+  r.bloomS = b.r.bloomS;
+  r.pours = b.r.pours;
+  r.totalS = b.r.totalS;
+  r.pressS = b.r.pressS;
+  r.planned = b.r.planned;
+  memcpy(r.planS, b.r.planS, sizeof(r.planS));
+  memcpy(r.planG, b.r.planG, sizeof(r.planG));
+  return true;
+}
+String filterKey(uint8_t slot) { return String("filt") + slot; }
+}  // namespace
+
+FilterSetup loadFilter(uint8_t slot) {
+  FilterBlob b{};
+  const String key = filterKey(slot);
+  if (slot >= cfg::kProfileSlots || !prefs.isKey(key.c_str())) return FilterSetup{};
+  if (!readFilterV1(key.c_str(), b.f) && (prefs.getBytesLength(key.c_str()) != sizeof(b) ||
+      prefs.getBytes(key.c_str(), &b, sizeof(b)) != sizeof(b) || b.version != kFilterVersion)) {
+    return FilterSetup{};
+  }
+  if (b.f.kind > filter::Kind::Timed) return FilterSetup{};
+  filter::clamp(b.f.recipe);
+  if (b.f.sound > 2) b.f.sound = 2;
+  return b.f;
+}
+
+void saveFilter(uint8_t slot, const FilterSetup& f) {
+  if (slot >= cfg::kProfileSlots) return;
+  const FilterSetup old = loadFilter(slot);
+  if (old.kind == f.kind && old.sound == f.sound && filter::same(old.recipe, f.recipe)) return;
+  FilterBlob b{};
+  b.version = kFilterVersion;
+  b.f = f;
+  if (prefs.putBytes(filterKey(slot).c_str(), &b, sizeof(b)) != sizeof(b)) Serial.println("[profil] FEHLER: Filterrezept nicht gespeichert");
+}
+
 uint8_t loadMicGain() {
   return constrain(prefs.getUChar("micGain", cfg::kMicGainDefault), cfg::kMicGainMin, cfg::kMicGainMax);
 }

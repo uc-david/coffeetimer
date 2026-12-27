@@ -22,6 +22,7 @@
 
 #include "audio_features.h"
 #include "classifier.h"
+#include "filter_guide.h"
 #include "grind_timer.h"
 #include "machine.h"
 #include "pump_detector.h"
@@ -54,6 +55,7 @@ struct SlotSummary {
   uint8_t noiseCount = 0;
   uint8_t grinderCount = 0;
   float quality = 0.0f;
+  filter::Kind kind = filter::Kind::Espresso;
 };
 
 /// Konsistente Momentaufnahme des gesamten Zustands für Anzeige und Webseite.
@@ -103,6 +105,14 @@ struct StatusSnapshot {
   bool scaleDoseMode = false;     ///< Dosier-Tara aktiv (Gewicht = Kaffeemehl)
   bool scaleTarePending = false;  ///< Dosier-Tara angefordert, Waage hat noch nicht tariert
   float doseG = NAN;              ///< zuletzt gewogene Dosis (für den nächsten Bezug)
+
+  // Filterkaffee (nur Waage) und AeroPress (nur Zeit)
+  filter::Kind kind = filter::Kind::Espresso;  ///< Art des aktiven Setups
+  bool filterOn = false;          ///< nicht Espresso: keine Erkennung, dafür die Führung
+  filter::View filter;
+  filter::Button filterButton = filter::Button::Start;  ///< was die Aktionstaste gerade tut
+  filter::Recipe filterRecipe;
+  uint8_t filterSound = 0;        ///< Signaltöne: 0 = aus, 1 = leise, 2 = laut
 
   // Kaffeemaschine (optional, Bluetooth)
   bool machineEnabled = false;
@@ -160,7 +170,8 @@ class App {
 
   // --- Befehle (von Display und Webseite) ----------------------------------
   /// Startet den Teach-Modus für die Pumpe oder ein Störgeräusch.
-  void cmdStartTeach(TeachMode mode = TeachMode::Pump);
+  /// @return false bei geführter Zubereitung (dort gibt es nichts einzulernen)
+  bool cmdStartTeach(TeachMode mode = TeachMode::Pump);
   void cmdCancelTeach();
   /// Beendet die Pumpenaufnahme vorzeitig ("Fertig").
   void cmdFinishTeach();
@@ -228,6 +239,19 @@ class App {
    */
   void cmdResetTimer(bool withScale = true);
   void cmdClearHistory();
+
+  // --- Filterkaffee, AeroPress -------------------------------------------------
+  /// Art der Zubereitung eines Platzes. Ein Wechsel beginnt mit den üblichen Werten. false, solange gebrüht oder eingelernt wird
+  bool cmdSetKind(uint8_t slot, filter::Kind kind);
+  /// Rezept eines Platzes; gilt ab dem nächsten Kaffee. Gespeichert wird verzögert, damit +/- den Flash schont.
+  void cmdFilterRecipe(uint8_t slot, const filter::Recipe& r);
+  /// Die Aktionstaste (siehe StatusSnapshot::filterButton). false: gerade nicht möglich
+  /// @param expected was die Taste beim Drücken zeigte: hat sich der Ablauf inzwischen weiterbewegt, passiert nichts
+  bool cmdFilterButton(filter::Button expected);
+  /// Waage von Hand tarieren. false: beim geführten Brühen, das würde die Wassermenge verfälschen
+  bool cmdTare();
+  /// Signaltöne des aktiven Setups: 0 = aus, 1 = leise, 2 = laut (mit Hörprobe)
+  void cmdSetSound(uint8_t level);
   /**
    * Löscht einen gespeicherten Bezug von der SD-Karte und aus der Historie.
    * Nicht möglich, solange ein Bezug läuft oder noch gespeichert wird und während
@@ -258,6 +282,16 @@ class App {
   void audioTask();
   void handleFrame(AudioFrame& f);  ///< Aufruf nur unter Mutex
   void applyMicGain(uint8_t gain);  ///< nur aus dem Audio-Task
+  /// Ein Durchlauf des Audio-Tasks, solange geführt gebrüht wird: Mikrofon aus, Lautsprecher bei Bedarf an
+  void guidedLoop();
+  bool speakerFailed_ = false;    ///< nicht alle 30 ms neu versuchen, erst beim nächsten Kaffee
+
+  // Filterkaffee (Aufruf nur unter Mutex)
+  void handleFilter(uint32_t nowMs);
+  void noteCue(filter::Cue c) { if (c != filter::Cue::None) cue_ = c; }
+  void applyFilter(const filter::Actions& a, uint32_t nowMs);
+  void loadFilterLocked();   ///< Art und Rezept des aktiven Platzes, Führung von vorn
+  void saveFilterLocked();   ///< offene Rezeptänderung in den Flash
 
   // Slots (Aufruf nur unter Mutex)
   void loadSlotLocked(uint8_t slot);
@@ -323,6 +357,17 @@ class App {
   uint32_t prevDoseAtMs_ = 0;
   uint32_t grinderTareMs_ = 0;  ///< letzter Mühlenstart, der die Dosis verworfen hat (0 = keiner)
   uint32_t doseTareMs_ = 0;     ///< Zeitpunkt der letzten Dosier-Tara
+  // Filterkaffee
+  settings::FilterSetup filter_;  ///< aktiver Platz
+  filter::Guide guide_;
+  filter::Cues cues_;
+  filter::Cue cue_ = filter::Cue::None;  ///< wartet darauf, gespielt zu werden
+  bool speakerOn_ = false;        ///< nur aus dem Audio-Task
+  uint32_t speakerMs_ = 0;        ///< zuletzt gebraucht (nur Audio-Task)
+  uint32_t filterSampleMs_ = 0;   ///< Empfangszeit des zuletzt verarbeiteten Messwerts
+  std::atomic<bool> filterDirty_{false};
+  std::atomic<uint32_t> filterChangedMs_{0};
+
   uint32_t grinderStarts_ = 0;  ///< Diagnose: erkannte Mühlenläufe
 
   // --- Diagnose ---

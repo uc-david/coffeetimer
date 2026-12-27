@@ -76,6 +76,7 @@ struct Button {
 // Buttons je Screen (Positionen fest, Sichtbarkeit dynamisch)
 Button btnTeach   {  4, kBtnY, 100, kBtnH, "TEACH",       kColAccent, kColDark, true};
 Button btnReset   {110, kBtnY, 100, kBtnH, "RESET",       kColLine,   kColText, true};
+Button btnGuide   {  4, kBtnY, 100, kBtnH, "START",       kColAccent, kColDark, true};  // statt TEACH beim geführten Brühen
 Button btnInfo    {216, kBtnY, 100, kBtnH, "INFO",        kColLine,   kColText, true};
 // RESET-Menü (nur mit verbundener Waage): alles oder einzeln auf 0
 Button btnResetAll  {  8,  58, 304, 56, "ALLES AUF 0", kColAccent, kColDark, true};
@@ -137,6 +138,11 @@ bool lastTimerRunning = false;
 /// Bereich der großen Zahl (zwischen Statuszeile und Gewichtszeile).
 constexpr int kBigTop = 56;
 constexpr int kBigBottom = 140;
+
+/// RESET während des geführten Brühens gilt erst nach dem zweiten Tippen.
+constexpr uint32_t kResetConfirmMs = 3000;
+bool resetAsked = false;
+uint32_t resetAskedMs = 0;
 
 uint32_t lastDrawMs = 0;
 bool swallowTouch = false;  ///< Berührung hat nur geweckt -> nicht als Klick werten
@@ -309,6 +315,110 @@ void drawMachine() {
   }
 }
 
+/// Geführtes Brühen: Anweisung, Wasser und Zeit, Fortschritt mit den Zielen als Marken.
+void drawGuided() {
+  using filter::Phase;
+  using filter::Task;
+  const filter::View& v = snap.filter;
+  const bool timed = snap.kind == filter::Kind::Timed;
+  const bool brewing = v.phase == Phase::Brewing, done = v.phase == Phase::Done;
+  char buf[64];
+
+  // --- Anweisung ---------------------------------------------------------------
+  const bool act = brewing && (v.task == Task::Pour || v.task == Task::Press || v.task == Task::Over);
+  const bool strong = act || guideSoon();
+  canvas.fillRoundRect(4, 56, kW - 8, 28, 8, act ? kColRun : strong ? kColAccent : kColCard);
+  const String todo = guideText();
+  canvas.setFont(kFontBold);
+  if (canvas.textWidth(todo) > kW - 16) canvas.setFont(kFontSmall);
+  canvas.setTextColor(strong ? kColDark : kColText);
+  canvas.setTextDatum(textdatum_t::middle_center);
+  canvas.drawString(todo, kW / 2, 71);
+
+  // --- Zahlen: Mehl, Restzeit bzw. Wasser und Zeit -----------------------------
+  const auto number = [](const String& s, const char* unit, int cx, float size, uint16_t col) {
+    canvas.setFont(kFontTimer);
+    canvas.setTextSize(size);
+    const int w = canvas.textWidth(s);
+    canvas.setTextColor(col);
+    canvas.setTextDatum(textdatum_t::middle_center);
+    canvas.drawString(s, cx, 119);
+    canvas.setTextSize(1);
+    canvas.setFont(kFontBold);
+    canvas.setTextColor(kColMuted);
+    canvas.setTextDatum(textdatum_t::bottom_left);
+    canvas.drawString(unit, cx + w / 2 + 4, 119 + static_cast<int>(24 * size));
+  };
+  const uint16_t col = brewing ? kColRun : kColText;
+  const bool scaleOn = !timed && !isnan(snap.scaleWeight);
+  if (v.phase == Phase::Dose && scaleOn) {
+    snprintf(buf, sizeof(buf), "%.1f", snap.scaleWeight);
+    number(buf, "g", kW / 2, 1.2f, kColAccent);
+  } else if (timed) {
+    const bool left = brewing && v.waitMs;  // beim Warten und Pressen zählt die Restzeit
+    number(formatClock(left ? v.waitMs : v.elapsedMs, left), "", kW / 2, 1.2f, left ? kColAccent : col);
+  } else if (!isnan(v.waterG) || (scaleOn && !done)) {
+    snprintf(buf, sizeof(buf), "%.0f", isnan(v.waterG) ? 0.0f : fmaxf(0.0f, v.waterG));
+    number(buf, "g", 74, 1.0f, col);
+    number(formatClock(v.elapsedMs), "", 240, 1.0f, col);
+  } else {
+    number(formatClock(v.elapsedMs), "", kW / 2, 1.2f, col);
+  }
+
+  // --- Fortschritt ---------------------------------------------------------------
+  const bool byWater = !timed && (brewing || done) && !isnan(v.waterG) && v.plan.waterG() > 0;
+  const float full = byWater ? v.plan.waterG() : v.plan.totalMs;
+  if (full > 0 && (v.phase != Phase::Dose || timed)) {
+    drawBar(8, 160, kW - 16, 8, (byWater ? v.waterG : v.elapsedMs) / full, -1.0f, kColAccent);
+    for (uint8_t i = 0; i < v.plan.count; ++i) {
+      const float at = (byWater ? v.plan.steps[i].untilG : v.plan.steps[i].startMs) / full;
+      if (at > 0.01f && at < 0.99f) canvas.fillRect(8 + static_cast<int>((kW - 16) * at) - 1, 157, 2, 14, kColText);
+    }
+  }
+
+  // --- Zeile darunter --------------------------------------------------------------
+  String l, r;
+  if (!timed && isnan(snap.scaleWeight)) {
+    snprintf(buf, sizeof(buf), TR("Waage %s", "Scale %s", "Balance %s", "Báscula %s", "Bilancia %s"), snap.scaleState);
+    l = buf;
+  } else if (done && !isnan(v.doseG) && !isnan(v.waterG)) {
+    snprintf(buf, sizeof(buf), "%.1f g > %.0f g  ·  1:%.1f", v.doseG, v.waterG, v.waterG / v.doseG);
+    l = buf;
+  } else if (timed && brewing) {
+    l = String(TR("Zeit ", "Time ", "Temps ", "Tiempo ", "Tempo ")) + formatClock(v.elapsedMs);
+  } else if (timed && !done) {
+    l = TR("Nicht auf der Waage pressen", "Do not press on the scale", "Ne pas presser sur la balance", "No presiones sobre la báscula", "Non premere sulla bilancia");
+  } else if (brewing && byWater) {
+    snprintf(buf, sizeof(buf), "%.1f g/s", snap.scaleFlow);
+    l = buf;
+  }
+  if (timed && v.plan.totalMs) r = formatClock(v.plan.totalMs);
+  else if (!timed && v.plan.waterG() > 0) r = String(lroundf(v.plan.waterG())) + " g";
+  if (guidePace() != filter::Pace::None) r = "";  // Platz für das Urteil zur Gießgeschwindigkeit
+  if (r.length()) r = String(TR("gesamt ", "total ", "total ", "total ", "totale ")) + r;
+  const filter::Pace p = guidePace();
+  if (p != filter::Pace::None) l += String("  ·  ") + paceText(p);
+  canvas.setFont(brewing && byWater && v.task == Task::Pour ? kFontBold : kFontSmall);
+  canvas.setTextColor(p == filter::Pace::None ? kColMuted : p == filter::Pace::Good ? kColOk : kColWarn);
+  canvas.setTextDatum(textdatum_t::middle_left);
+  canvas.drawString(l, 8, 186);
+  canvas.setFont(kFontSmall);
+  canvas.setTextColor(kColMuted);
+  canvas.setTextDatum(textdatum_t::middle_right);
+  canvas.drawString(r, kW - 8, 186);
+
+  btnGuide.label = guideButton();
+  drawButton(btnGuide);
+  if (resetAsked && (!brewing || millis() - resetAskedMs >= kResetConfirmMs)) resetAsked = false;
+  Button reset = btnReset;
+  if (resetAsked) {
+    reset.label = TR("VERWERFEN?", "DISCARD?", "ANNULER ?", "¿DESCARTAR?", "SCARTARE?");
+    reset.color = kColErr;
+  }
+  drawButton(reset);
+  drawButton(btnInfo);
+}
+
 void drawMain() {
   // --- Statuszeile -----------------------------------------------------------
   const char* statusTxt;
@@ -316,6 +426,11 @@ void drawMain() {
   if (!snap.lastSaveOk) {
     statusTxt = TR("Speichern fehlgeschlagen!", "Saving failed!", "Échec d’enregistrement !", "¡Error al guardar!", "Salvataggio fallito!");
     statusCol = kColErr;
+  } else if (snap.filterOn) {
+    static char kindTxt[32];
+    snprintf(kindTxt, sizeof(kindTxt), snap.timerRunning ? TR("%s läuft", "%s brewing", "%s en cours", "%s en curso", "%s in corso") : "%s", kindName(snap.kind));
+    statusTxt = kindTxt;
+    statusCol = snap.timerRunning ? kColRun : kColOk;
   } else if (snap.pumpRunning) {
     statusTxt = snap.shotFromMachine && snap.machine.backflush ? TR("Rückspülen", "Backflush", "Rétrolavage", "Retrolavado", "Controlavaggio") : TR("Pumpe läuft", "Pump running", "Pompe en marche", "Bomba en marcha", "Pompa in funzione");
     statusCol = kColRun;
@@ -342,7 +457,7 @@ void drawMain() {
     const int left = 26 + canvas.textWidth(statusTxt) + 12;
     canvas.setFont(kFontSmall);
     String prof = "P" + String(snap.activeSlot + 1) + " " + snap.profileName;
-    if (snap.profileDefault) prof += TR(" (Std.)", " (def.)", " (déf.)", " (est.)", " (std.)");
+    if (snap.profileDefault && !snap.filterOn) prof += TR(" (Std.)", " (def.)", " (déf.)", " (est.)", " (std.)");
     while (prof.length() > 3 && canvas.textWidth(prof) > kW - 8 - left) {
       prof.remove(prof.length() - 1);
     }
@@ -350,6 +465,8 @@ void drawMain() {
     canvas.setTextDatum(textdatum_t::middle_right);
     canvas.drawString(prof, kW - 8, 42);
   }
+
+  if (snap.filterOn) return drawGuided();
 
   // --- Große Anzeige: Timer oder Gewicht ----------------------------------------
   // Automatisch: beim Mahlen (Mühlen-Tara bis zum Pumpenstart) der gemahlene Kaffee,
@@ -435,9 +552,9 @@ void drawMain() {
   } else if (snap.historyCount > 0) {
     String hist = TR("Zuletzt:", "Last:", "Derniers :", "Últimos:", "Ultimi:");
     for (size_t i = 0; i < snap.historyCount && i < 4; ++i) {
-      hist += (i ? " | " : " ") + formatSeconds(snap.history[i].durationMs);
+      const ShotRecord& h = snap.history[i];
+      hist += (i ? " | " : " ") + (h.kind == filter::Kind::Espresso ? formatSeconds(h.durationMs) + " s" : formatClock(h.durationMs));
     }
-    hist += " s";
     canvas.setFont(kFontSmall);
     canvas.setTextColor(kColMuted);
     canvas.setTextDatum(textdatum_t::middle_center);
@@ -801,6 +918,23 @@ void handleTouch() {
 
   switch (screen) {
     case Screen::Main:
+      if (snap.filterOn) {
+        if (btnGuide.hit(x, y)) {
+          if (app().cmdFilterButton(snap.filterButton) && snap.filterButton == filter::Button::Restart) recorder::clear();
+        } else if (btnReset.hit(x, y)) {
+          if (snap.timerRunning && !(resetAsked && millis() - resetAskedMs < kResetConfirmMs)) {
+            resetAsked = true;
+            resetAskedMs = millis();
+            break;
+          }
+          resetAsked = false;
+          app().cmdResetTimer();
+          recorder::clear();
+        } else if (btnInfo.hit(x, y)) {
+          screen = Screen::Info;
+        }
+        break;
+      }
       if (btnTeach.hit(x, y)) {
         screen = Screen::TeachSelect;
       } else if (y >= kBigTop && y < kBigBottom && snap.scaleEnabled && !isnan(snap.scaleWeight)) {
@@ -920,6 +1054,8 @@ void loop() {
     screen = Screen::Teach;
   } else if (screen == Screen::Teach) {
     screen = Screen::Main;
+  } else if (snap.filterOn && (screen == Screen::TeachSelect || screen == Screen::ResetMenu)) {
+    screen = Screen::Main;  // Art auf der Webseite geändert: Beides gibt es beim geführten Brühen nicht
   }
 
   updateButtonLabels();

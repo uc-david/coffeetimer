@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "filter_guide.h"
 
 /// Ein abgeschlossener Bezug.
 struct ShotRecord {
@@ -20,6 +21,7 @@ struct ShotRecord {
   float weightG = NAN;      ///< Gewicht in der Tasse (Waage), NAN = keine Waage
   float doseG = NAN;        ///< gewogenes Kaffeemehl (Dosier-Tara), NAN = unbekannt
   uint32_t grindMs = 0;     ///< gemessene Laufzeit der Mühle, 0 = nicht gemessen
+  filter::Kind kind = filter::Kind::Espresso;  ///< bei Filter ist weightG das aufgegossene Wasser
 };
 
 class ShotTimer {
@@ -44,6 +46,8 @@ class ShotTimer {
   void setLatestDose(float g);
   /// Setzt die gemessene Mahldauer des neuesten Historien-Eintrags.
   void setLatestGrind(uint32_t ms);
+  /// Art der Zubereitung des neuesten Historien-Eintrags.
+  void setLatestKind(filter::Kind kind);
 
   /// Setzt die Anzeige auf 0 (ohne Historien-Eintrag).
   void reset();

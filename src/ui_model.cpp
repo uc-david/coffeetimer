@@ -104,6 +104,97 @@ String formatSeconds(uint32_t ms) {
   return buf;
 }
 
+String formatClock(uint32_t ms, bool up) {
+  const uint32_t s = (ms + (up ? 999 : 0)) / 1000;
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
+  return buf;
+}
+
+const char* kindName(filter::Kind k) {
+  return k == filter::Kind::Filter ? TR("Filterkaffee", "Pour-over", "Café filtre", "Café de filtro", "Caffè filtro") : k == filter::Kind::Timed ? "AeroPress" : "Espresso";
+}
+
+const char* soundName(uint8_t level) {
+  return level == 0 ? TR("aus", "off", "arrêt", "apagado", "spento") : level == 1 ? TR("leise", "quiet", "faible", "bajo", "basso") : TR("laut", "loud", "fort", "alto", "alto");
+}
+
+filter::Pace guidePace(const StatusSnapshot& snap) {
+  const filter::View& v = snap.filter;
+  if (v.phase != filter::Phase::Brewing || v.task != filter::Task::Pour) return filter::Pace::None;
+  return filter::pace(snap.scaleFlow, snap.filterRecipe.pourGs, v.flowingMs);
+}
+
+const char* paceText(filter::Pace p) {
+  switch (p) {
+    case filter::Pace::Slow: return TR("schneller gießen", "pour faster", "verser plus vite", "vierte más rápido", "versa più veloce");
+    case filter::Pace::Fast: return TR("langsamer gießen", "pour slower", "verser plus lentement", "vierte más despacio", "versa più piano");
+    case filter::Pace::Good: return TR("gut so", "just right", "parfait", "perfecto", "perfetto");
+    default: return "";
+  }
+}
+
+bool guideSoon() {
+  const filter::View& v = snap.filter;
+  return v.phase == filter::Phase::Brewing && v.waitMs && v.waitMs <= 5000 && (v.task == filter::Task::Wait || v.task == filter::Task::Steep || v.task == filter::Task::Press);
+}
+
+String guideText(const StatusSnapshot& snap) {
+  using filter::Kind;
+  using filter::Phase;
+  using filter::Task;
+  const filter::View& v = snap.filter;
+  const bool timed = snap.kind == Kind::Timed;
+  char buf[96];
+  switch (v.phase) {
+    case Phase::Dose:
+      if (timed) {
+        snprintf(buf, sizeof(buf), TR("%.0f g Kaffee, %.0f g Wasser", "%.0f g coffee, %.0f g water", "%.0f g café, %.0f g eau", "%.0f g café, %.0f g agua", "%.0f g caffè, %.0f g acqua"), snap.filterRecipe.doseG, snap.filterRecipe.waterG);
+        return buf;
+      }
+      if (isnan(snap.scaleWeight)) return TR("Ohne Waage: START, dann nach Zeit", "No scale: START, then by time", "Sans balance : DÉMARRER, puis au temps", "Sin báscula: INICIAR, luego por tiempo", "Senza bilancia: AVVIA, poi a tempo");
+      if (snap.filterButton == filter::Button::Tare) return TR("Leeres Gefäß tarieren", "Tare the empty vessel", "Tarer le récipient vide", "Tara el recipiente vacío", "Tara il recipiente vuoto");
+      snprintf(buf, sizeof(buf), TR("Kaffeemehl wiegen, Ziel %.1f g", "Weigh the ground coffee, target %.1f g", "Peser la mouture, objectif %.1f g", "Pesa el café molido, objetivo %.1f g", "Pesa il macinato, obiettivo %.1f g"), snap.filterRecipe.doseG);
+      return buf;
+    case Phase::Ready:
+      if (v.taring) return TR("Tariere …", "Taring …", "Tarage …", "Tarando …", "Taratura …");
+      return TR("Aufsetzen und angießen", "Set up and start pouring", "Installer et verser", "Coloca y empieza a verter", "Posiziona e inizia a versare");
+    case Phase::Done: return TR("Fertig", "Done", "Terminé", "Listo", "Fatto");
+    case Phase::Brewing: break;
+  }
+  const bool more = v.step < v.plan.count;
+  const filter::Step step = more ? v.plan.steps[v.step] : filter::Step{};
+  const String wait = formatClock(v.waitMs, true);
+  if (v.lifted) return TR("Angehoben …", "Lifted …", "Soulevé …", "Levantado …", "Sollevato …");
+  switch (v.task) {
+    case Task::Pour:
+      if (step.bloom) snprintf(buf, sizeof(buf), TR("Blooming: bis %.0f g gießen", "Bloom: pour to %.0f g", "Préinfusion : verser jusqu’à %.0f g", "Preinfusión: vierte hasta %.0f g", "Preinfusione: versa fino a %.0f g"), step.untilG);
+      else snprintf(buf, sizeof(buf), TR("Gießen bis %.0f g", "Pour to %.0f g", "Verser jusqu’à %.0f g", "Vierte hasta %.0f g", "Versa fino a %.0f g"), step.untilG);
+      return buf;
+    case Task::Wait: {
+      const bool blooming = v.step && v.plan.steps[v.step - 1].bloom;
+      snprintf(buf, sizeof(buf), blooming ? TR("Blooming: noch %s", "Bloom: %s left", "Préinfusion : encore %s", "Preinfusión: quedan %s", "Preinfusione: ancora %s")
+                                          : TR("Nächster Guss in %s", "Next pour in %s", "Prochain versement dans %s", "Siguiente vertido en %s", "Prossima versata tra %s"), wait.c_str());
+      return buf;
+    }
+    case Task::Drain: return TR("Durchlaufen lassen", "Let it drain", "Laisser s’écouler", "Deja que filtre", "Lascia filtrare");
+    case Task::Steep: return TR("Ziehen lassen", "Let it steep", "Laisser infuser", "Deja infusionar", "Lascia in infusione");
+    case Task::Press: return TR("Langsam pressen", "Press slowly", "Presser lentement", "Presiona despacio", "Premi lentamente");
+    default: return TR("Zeit ist um", "Time is up", "Temps écoulé", "Se acabó el tiempo", "Tempo scaduto");
+  }
+}
+
+const char* guideButton(const StatusSnapshot& snap) {
+  switch (snap.filterButton) {
+    case filter::Button::Tare: return TR("TARIEREN", "TARE", "TARER", "TARAR", "TARA");
+    case filter::Button::TakeDose: return TR("DOSIS OK", "DOSE OK", "DOSE OK", "DOSIS OK", "DOSE OK");
+    case filter::Button::SkipDose: return TR("OHNE DOSIS", "NO DOSE", "SANS DOSE", "SIN DOSIS", "SENZA DOSE");
+    case filter::Button::Start: return TR("START", "START", "DÉMARRER", "INICIAR", "AVVIA");
+    case filter::Button::Finish: return TR("FERTIG", "DONE", "TERMINÉ", "LISTO", "FATTO");
+    default: return TR("NEUER KAFFEE", "NEW COFFEE", "NOUVEAU", "NUEVO", "NUOVO");
+  }
+}
+
 String formatTemp(float t) {
   if (isnan(t)) return "–";
   char buf[12];
@@ -201,10 +292,10 @@ SetGroup itemGroup(SetItem it) {
 
 const char* groupLabel(SetGroup g) {
   switch (g) {
-    case SetGroup::Detection: return TR("Erkennung", "Detection", "Détection", "Detección", "Rilevamento");
+    case SetGroup::Detection: return TR("Teach-Parameter", "Teach parameters", "Paramètres", "Parámetros", "Parametri");
     case SetGroup::Scale:     return TR("Waage", "Scale", "Balance", "Báscula", "Bilancia");
     case SetGroup::Machine:   return TR("Maschine", "Machine", "Machine", "Máquina", "Macchina");
-    case SetGroup::Learned:   return TR("Gelernt", "Learned", "Appris", "Aprendido", "Appreso");
+    case SetGroup::Learned:   return TR("Teach-in", "Teach-in", "Appris", "Aprendido", "Appreso");
     case SetGroup::Device:    return TR("Gerät", "Device", "Appareil", "Dispositivo", "Dispositivo");
     case SetGroup::All:       return TR("Alle", "All", "Tout", "Todo", "Tutto");
   }

@@ -194,6 +194,48 @@ String urlEncode(const String& s) {
   return out;
 }
 
+/// Zubereitungsart, wie brewdb sie nennt.
+const char* methodName(filter::Kind k) { return k == filter::Kind::Filter ? "pourover" : k == filter::Kind::Timed ? "aeropress" : "espresso"; }
+filter::Kind methodKind(const char* m) {
+  return !strcmp(m, "pourover") ? filter::Kind::Filter : !strcmp(m, "aeropress") ? filter::Kind::Timed : filter::Kind::Espresso;
+}
+
+brewdb::Pour pourOf(JsonObjectConst r) {
+  brewdb::Pour p;
+  p.bloomG = r["bloom_water"] | NAN;
+  p.bloomS = r["bloom_time"] | NAN;
+  p.pours = r["pours"] | NAN;
+  p.pressS = r["press_time"] | NAN;
+  p.rateGs = r["pour_rate"] | NAN;
+  return p;
+}
+
+/// Rezept zum geführten Brühen. Was brewdb nicht kennt, bekommt übliche Werte.
+filter::Recipe guideOf(filter::Kind kind, JsonObjectConst r) {
+  filter::Recipe g = filter::defaults(kind);
+  const float ratio = g.waterG / g.doseG;
+  const float dose = r["dose"] | NAN, water = r["water"] | NAN;
+  const brewdb::Pour p = pourOf(r);
+  const auto secs = [](float v, uint16_t otherwise) -> uint16_t { return isnan(v) ? otherwise : static_cast<uint16_t>(constrain(v, 0.0f, 3600.0f)); };
+  if (!isnan(dose) || !isnan(water)) {
+    g.doseG = isnan(dose) ? water / ratio : dose;
+    g.waterG = isnan(water) ? dose * ratio : water;
+  }
+  g.bloomG = isnan(p.bloomG) ? 0.0f : p.bloomG;
+  g.bloomS = secs(p.bloomS, g.bloomG > 0 ? 40 : 0);
+  if (!isnan(p.pours)) g.pours = static_cast<uint8_t>(constrain(p.pours, 1.0f, 50.0f));
+  g.totalS = secs(r["time"] | NAN, kind == filter::Kind::Timed ? g.totalS : 0);
+  g.pressS = secs(p.pressS, g.pressS);
+  if (kind == filter::Kind::Filter && !isnan(p.rateGs)) g.pourGs = p.rateGs;
+  for (JsonArrayConst s : r["plan"].as<JsonArrayConst>()) {
+    if (g.planned >= filter::kMaxSteps) break;
+    g.planS[g.planned] = secs(s[0] | NAN, 0);
+    g.planG[g.planned++] = s[1] | 0.0f;
+  }
+  filter::clamp(g);
+  return g;
+}
+
 /// Antwort von /setup übernehmen. Gilt nur, wenn das Profil nicht inzwischen gewechselt wurde.
 void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   if ((a["install"] | "")[0]) firmwareWanted = true;  // Update freigegeben: work() fragt gleich danach
@@ -215,6 +257,8 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
     x.grinder = o["grinder"] | "";
     x.machineId = o["machine_id"] | 0u;
     x.grinderId = o["grinder_id"] | 0u;
+    x.kindKnown = o["method"].is<const char*>();
+    x.kind = methodKind(o["method"] | "");
     const JsonObjectConst rev = o["sounds"];
     x.hasSounds = !rev.isNull();
     x.setupRev = rev["setup"] | 0u;
@@ -228,6 +272,8 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.setupId = rig.id;
   s.setupName = rig.name;
   s.setupSub = rig.sub;
+  s.kindKnown = rig.id && rig.kindKnown;
+  s.kind = rig.kind;
   for (JsonObjectConst o : a["setups"].as<JsonArrayConst>()) s.setups.push_back(gear(o));
   const JsonObjectConst r = a["recipe"];
   s.recipeId = r["id"] | 0u;
@@ -240,8 +286,13 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.recipeMine = r["mine"] | false;
   s.recipeElsewhere = s.recipeMine && !(r["fits"] | true);
   s.doseG = r["dose"] | NAN;
-  s.yieldG = r["yield"] | NAN;
+  s.yieldG = r[s.kind == filter::Kind::Espresso ? "yield" : "water"] | NAN;
   s.timeS = r["time"] | NAN;
+  s.pour = pourOf(r);
+  if (s.kind != filter::Kind::Espresso && s.recipeId) {
+    s.guided = true;
+    s.guide = guideOf(s.kind, r);
+  }
   for (JsonObjectConst o : a["slots"].as<JsonArrayConst>()) {
     const int n = o["slot"] | 0;
     if (n < 1 || n > static_cast<int>(cfg::kProfileSlots)) continue;
@@ -304,7 +355,8 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.sub = roaster;
         if (ch.title.isEmpty()) ch.title = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
         ch.doseG = o["dose"] | NAN;
-        ch.yieldG = o["yield"] | NAN;
+        ch.yieldG = o[methodKind(o["method"] | "") == filter::Kind::Espresso ? "yield" : "water"] | NAN;
+        ch.pour = pourOf(o);
         ch.timeS = o["time"] | NAN;
         ch.coffeeId = o["coffee_id"] | 0u;
         ch.coffee = cof;
@@ -649,7 +701,7 @@ void work(Link& link) {
 }
 
 /// Bezug als Datei in die Warteschlange legen. brewdb sucht zu forSlot (ab 1) und Uhrzeit heraus, was damals eingestellt war. @return false bei Schreibfehler
-bool enqueue(const String& id, uint8_t forSlot, uint32_t ended, uint32_t durationMs, float dose, float yield, float temp, uint32_t grindMs, const char* machineName,
+bool enqueue(const String& id, uint8_t forSlot, uint32_t ended, uint32_t durationMs, filter::Kind kind, float dose, float yield, float temp, uint32_t grindMs, const char* machineName,
              const shotlog::Point* pts, size_t n) {
   JsonDocument doc;
   doc["id"] = id;
@@ -657,7 +709,8 @@ bool enqueue(const String& id, uint8_t forSlot, uint32_t ended, uint32_t duratio
   if (ended) doc["ended"] = ended;
   doc["duration_ms"] = durationMs;
   if (!isnan(dose)) doc["dose_g"] = round1(dose);
-  if (!isnan(yield)) doc["yield_g"] = round1(yield);
+  if (kind != filter::Kind::Espresso) doc["method"] = methodName(kind);
+  if (!isnan(yield)) doc[kind == filter::Kind::Espresso ? "yield_g" : "water_g"] = round1(yield);
   if (!isnan(temp)) doc["temp_c"] = round1(temp);
   if (grindMs) doc["grind_ms"] = grindMs;
   if (machineName[0]) doc["machine"] = machineName;
@@ -750,7 +803,7 @@ void importNext() {
     constexpr size_t kRead = 2 * kMaxPoints;  // readCurve() dünnt auf mindestens die Hälfte aus
     std::unique_ptr<shotlog::Point[]> pts(new (std::nothrow) shotlog::Point[kRead]);
     const size_t n = pts ? shotlog::readCurve(e->curve, pts.get(), kRead) : 0;
-    if (!enqueue(id, slotNamed(e->profile), ended, lroundf(e->durationS * 1000.0f), e->doseG, e->yieldG,
+    if (!enqueue(id, slotNamed(e->profile), ended, lroundf(e->durationS * 1000.0f), e->kind, e->doseG, e->yieldG,
                  isnan(e->coffeeTarget) ? e->coffeeTemp : e->coffeeTarget, isnan(e->grindS) ? 0 : lroundf(e->grindS * 1000.0f), e->machine, pts.get(), n)) {
       imp.running = false;  // Flash voll: nicht endlos weiter versuchen
       saveImport();
@@ -927,6 +980,9 @@ void syncSlots(const StatusSnapshot& snap) {
     }
     if (!app().cmdLinkSlot(to - 1, linkOf(id), slotLabel(name))) Serial.println("[brewdb] Setup nicht gespeichert");
     else if (fresh) fetch(id);
+    for (const brewdb::Gear& g : bd.setups) {
+      if (g.id == id && g.kindKnown) app().cmdSetKind(to - 1, g.kind);
+    }
     if (to - 1 != active) app().cmdSelectSlot(to - 1);
     return;
   }
@@ -968,6 +1024,23 @@ void syncSlots(const StatusSnapshot& snap) {
   }
 }
 
+/// Zubereitungsart und Rezept des aktiven Setups von brewdb übernehmen. Ändert sich nichts, passiert nichts.
+void syncGuide(const StatusSnapshot& snap) {
+  if (snap.timerRunning || snap.teachPhase != TeachPhase::Idle || !snap.setupId) return;
+  bool guided;
+  filter::Kind kind;
+  filter::Recipe guide;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!cfg_.enabled || !setup_.known || !setup_.kindKnown || setup_.setupId != snap.setupId || slot != snap.activeSlot + 1) return;
+    guided = setup_.guided;
+    kind = setup_.kind;
+    guide = setup_.guide;
+  }
+  if (kind != snap.kind && !app().cmdSetKind(snap.activeSlot, kind)) return;
+  if (guided) app().cmdFilterRecipe(snap.activeSlot, guide);
+}
+
 }  // namespace
 
 namespace brewdb {
@@ -1001,6 +1074,7 @@ void loop() {
     app().snapshot(snap);
     if (!snap.timerRunning && millis() - firmwareMs >= firmwareEveryMs) firmwareWanted = true;
     syncSlots(snap);
+    syncGuide(snap);
     quiet = !snap.timerRunning && snap.teachPhase == TeachPhase::Idle;
     app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
@@ -1107,7 +1181,7 @@ void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Po
     snprintf(r, sizeof(r), "ct-%06lx-%08lx", (unsigned long)(ESP.getEfuseMac() >> 24) & 0xFFFFFF, (unsigned long)esp_random());
     id = r;
   }
-  enqueue(id, slot, rec.endEpoch, rec.durationMs, rec.doseG, rec.weightG, isnan(info.coffeeTarget) ? info.coffeeTemp : info.coffeeTarget,
+  enqueue(id, slot, rec.endEpoch, rec.durationMs, rec.kind, rec.doseG, rec.weightG, isnan(info.coffeeTarget) ? info.coffeeTemp : info.coffeeTarget,
           rec.grindMs, info.machine, pts, n);
 }
 
@@ -1163,7 +1237,7 @@ bool loadRecipes() {
   Job j;
   j.kind = Job::Kind::List;
   j.list = ListKind::Recipes;
-  j.path = "/recipes";
+  j.path = String("/recipes?method=") + methodName(setup().kind);
   return startJob(j);
 }
 
@@ -1289,7 +1363,16 @@ bool createRecipe(const Draft& r) {
   d["title"] = r.title;
   d["grind"] = commaGrind(r.grind);
   put("dose", r.doseG);
-  put("yield", r.yieldG);
+  if (r.kind == filter::Kind::Espresso) {
+    put("yield", r.yieldG);
+  } else {
+    put("water", r.yieldG);
+    put("bloom_water", r.pour.bloomG);
+    put("bloom_time", r.pour.bloomS);
+    put("pours", r.pour.pours);
+    if (r.kind == filter::Kind::Timed) put("press_time", r.pour.pressS);
+    else if (!isnan(r.pour.rateGs)) put("pour_rate", r.pour.rateGs);
+  }
   put("time", r.timeS);
   if (isnan(r.grindTimeS)) d["grind_time"] = nullptr;
   else d["grind_time"] = round2(r.grindTimeS);

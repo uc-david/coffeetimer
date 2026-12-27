@@ -20,6 +20,8 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
   Ende des Bezugs selbst (Timer exakt mit dem Brühventil), zeigt Betriebsart, Kessel-Temperaturen und Wassertank
   und lässt sich schalten: Ein/Standby, Dampfkessel, Kaffee-Temperatur, Dampfstufe, Smart-Standby; Rückspülen über
   die La-Marzocco-Cloud.
+- **Geführtes Brühen** für Filterkaffee (mit der Waage) und AeroPress (nur nach Zeit): Blooming, Güsse, Warten und
+  Pressen Schritt für Schritt nach Rezept, mit Signaltönen.
 - **Bis zu 3 Mühlen** und 3 Störgeräusche je Setup, **5 Setups** (z. B. verschiedene Maschinen).
 - **Bezüge auf der SD-Karte (Tab5):** jeder Bezug mit Brühkurve, ansehen am Display und auf der Webseite.
 - **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
@@ -61,7 +63,7 @@ versucht die Verbindung im Hintergrund weiter.
 3. **TEACH → MÜHLE:** jede Mühle mahlen lassen (für die Mühlen-Tara und damit sie nicht als Pumpe gilt).
 4. Optional **TEACH → STÖRGER.** für weitere Geräusche wie den Milchaufschäumer.
 
-   Am Tab5 heißt **TEACH** *Menü → Gelernt → EINLERNEN*.
+   Am Tab5 heißt **TEACH** *Menü → Teach-in → EINLERNEN*.
 5. Optional Waage einschalten, Siebträger wiegen und *Mühlen-Tara* aktivieren (siehe [Waage](#waage)).
 
 Ohne Teach arbeitet ein **Standardprofil**: Es erkennt jedes gleichmäßige Geräusch deutlich über dem
@@ -104,12 +106,12 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
   mit Uhrzeit bzw. Datum, Gewicht und Verhältnis. Steckt eine SD-Karte, kommen sie von dort (auch nach einem
-  Neustart), antippen öffnet alle. Unten **SETUP** (Setup wählen, danach geht es zurück zur
-  Hauptseite) · **RESET** · **MENÜ**.
+  Neustart), antippen öffnet alle. Unten **KAFFEE** (Setup, Kaffee und Brühprofil
+  wählen) · **RESET** · **MENÜ**.
 - **MENÜ:** links die Bereiche *Übersicht* (WLAN, Webseite, Setup, KI-Stand, Waage, Maschine, SD-Karte,
-  Firmware), *Brühen* (was gerade zubereitet wird: Setup, Kaffee, Brühprofil; *Setup → WECHSELN* öffnet die Setups zum Wählen,
-  Einlernen, Ansehen und Löschen), *Erkennung*, *Waage* (inkl. „verbundene
-  Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Gelernt* (Pumpe, Mühle oder Störgeräusch **einlernen**, Mühlen umbenennen/löschen,
+  Firmware), *Kaffee* (was gerade zubereitet wird: Setup, Kaffee, Brühprofil; *Setup → WECHSELN* öffnet die Setups zum Wählen,
+  Einlernen, Ansehen und Löschen), *Waage* (inkl. „verbundene
+  Waage merken“), *Maschine* (inkl. Smart-Standby und La-Marzocco-Konto), *Teach-in* (Pumpe, Mühle oder Störgeräusch **einlernen**, *Teach-Parameter* wie Empfindlichkeit und Verzögerung, Mühlen umbenennen/löschen,
   Störgeräusche einzeln oder alle löschen, KI-Stand, Pumpe zurücksetzen) und *Gerät* (Sprache, Display dimmen,
   Historie (nur ohne SD-Karte), WLAN einrichten, Diagnosebericht, SD-Karte, Ausrichtung, Farbschema). Jede Zeile hat ihre eigenen
   Bedienelemente: Schalter, **− / +** oder eine Aktion (*SUCHEN*, *KOPPELN*, *LÖSCHEN* …). Lange Listen mit dem
@@ -124,10 +126,40 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
 - Damit geht am Tab5 alles, was auch die Webseite kann – außer **Dateien**: Firmware hochladen und
   Setups sichern/einspielen gehen nur über die Webseite.
 - Die **Webseite** ist gleich aufgebaut: *Bezug* zeigt Setup, Kaffee, Brühwerte und Geräte über der Zeit, *SETUP* und
-  *Brühen → Setup → WECHSELN* öffnen die Setups. Eingelernt wird unter *Erkennung* oder direkt am Setup.
+  *Kaffee → Setup → WECHSELN* öffnen die Setups. Eingelernt wird unter *Teach-in* oder direkt am Setup.
 - **Ausschalten** (Menü → Übersicht) nimmt den Tab5 nach zweitem Tippen ganz vom Strom. Während eines Bezugs, beim Einlernen
   und beim Update ist es gesperrt. Einschalten mit der Taste am Gehäuse.
 - **Display drehen** (Menü → Gerät) dreht die Anzeige um 180°, falls der Tab5 andersherum steht.
+
+### Geführtes Brühen (Filterkaffee und AeroPress)
+
+Jedes Setup hat eine **Zubereitung**: *Espresso*, *Filterkaffee* oder *AeroPress*. Einstellen unter *Kaffee* (Tab5 und
+Webseite; am CoreS3 über die Webseite). Kommt das Setup von brewdb, gilt die Zubereitung von dort. Bei Filterkaffee und
+AeroPress ist die Erkennung aus, es gibt nichts einzulernen.
+
+**Filterkaffee** läuft über die Waage:
+
+1. Leeres Gefäß tarieren, Kaffeemehl wiegen, **DOSIS OK**. Das Gerät tariert. Weicht die Dosis vom Rezept ab, wird das
+   Wasser im gleichen Verhältnis angepasst.
+2. Aufsetzen und angießen. Die Zeit startet mit dem ersten Wasser von selbst.
+3. Das Display sagt, was zu tun ist: *Blooming: bis 40 g gießen*, *Nächster Guss in 0:12*, *Gießen bis 213 g*,
+   *Durchlaufen lassen*.
+4. Filter abnehmen oder **FERTIG** beendet. Kurz anheben oder schwenken beendet nicht.
+
+Ohne Waage führt das Gerät nach Zeit: mit **START** beginnen.
+
+**AeroPress** läuft nur nach Zeit, die Waage wird dabei nicht benutzt. **Nicht auf der Waage pressen**, der Druck kann sie
+beschädigen. **START** beim Aufgießen, dann *Ziehen lassen*, *Langsam pressen*, **FERTIG**.
+
+- **Rezept:** Kaffee, Wasser, Blooming, Güsse, Gesamtzeit und Pressen kommen vom gewählten Brühprofil auf brewdb. Ohne
+  Brühprofil lassen sie sich unter *Kaffee* einstellen.
+- **Gießgeschwindigkeit:** Beim Gießen zeigt das Gerät g/s mit einem grünen Zielbereich und *schneller gießen*, *gut so* oder
+  *langsamer gießen*, danach den Mittelwert des Gusses. Das Ziel steht im Brühprofil (üblich für die V60: 4–8 g/s), ohne Ziel gibt es
+  nur den Messwert.
+- **Signaltöne** je Setup *aus*, *leise* oder *laut*: zwei kurze Töne beim Erreichen der Wassermenge, ein langer nach
+  Ablauf einer Zeit, drei am Ende.
+- **RESET** während des Brühens verwirft den Kaffee, am Display erst nach dem zweiten Tippen.
+- In Historie und Tagebuch steht statt des Ertrags das aufgegossene **Wasser**.
 
 ### Bezüge automatisch an brewdb.coffee senden
 
@@ -136,21 +168,21 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 
 1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
 2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
-   Am Tab5 geht das auch direkt: *Menü → Brühen → SCHLÜSSEL*.
+   Am Tab5 geht das auch direkt: *Menü → Kaffee → SCHLÜSSEL*.
 3. Auf brewdb.coffee unter *Geräte* Maschine und Mühle anlegen und daraus ein **Setup** zusammenstellen.
    Alles baut darauf auf: **Setup** (Maschine + Mühle) → **Brühprofil** (Kaffee + Setup + Sieb + Brühwerte) → **Bezug**.
    Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Brühprofil. Es wechselt mit dem Brühprofil, geändert wird es auf brewdb.coffee.
-4. Mit *SETUP* auf der Hauptseite (Tab5 und Webseite) oder unter *Brühen → Setup → WECHSELN* das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
+4. Unter *Kaffee → Setup → WECHSELN* (Tab5: Taste *KAFFEE* auf der Hauptseite; Webseite auch mit *SETUP* auf der Titelseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
    wechselt mit dem Setup, auch ohne WLAN. Aufnahmen ohne Setup bekommt das erste gewählte. Sind dabei mehrere Mühlen
-   eingelernt, unter *Gelernt* (Webseite: *Erkennung*) mit *ZUORDNEN* die richtige wählen, die übrigen bleiben.
+   eingelernt, unter *Teach-in* mit *ZUORDNEN* die richtige wählen, die übrigen bleiben.
    Bisherige Aufnahmen teilt das Gerät beim ersten Kontakt mit brewdb selbst auf, die alten Dateien bleiben im Ordner
    `/sicherung` seines Speichers. Ein Gerät merkt sich bis zu fünf Setups. Für weitere zuerst eins löschen: Das entfernt
    nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Sind alle Plätze belegt und du wählst ein
    weiteres, fragt das Gerät, welches dafür weg soll. Bekommt das Gerät auf brewdb ein
    anderes Setup, wechselt es von selbst dorthin.
-5. Unter *Brühen* einstellen, was du gerade zubereitest:
+5. Unter *Kaffee* einstellen, was du gerade zubereitest:
    1. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
    2. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
       Kaffees, *ALLE* auch die übrigen. Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
@@ -188,7 +220,7 @@ Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohn
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
 sich auf brewdb jederzeit ersetzen (*Geräte → Gerät → Neuer Schlüssel*), Einstellungen und Bezüge bleiben dabei am Gerät. Spülen und zu kurze Läufe werden nicht gesendet.
 
-**Ausschalten:** *Verbindung zu brewdb* unter *Gerät* oder *Brühen* (Webseite: *Brühen*). Das Gerät sendet und holt dann dort
+**Ausschalten:** *Verbindung zu brewdb* unter *Gerät* oder *Kaffee* (Webseite: *Kaffee*). Das Gerät sendet und holt dann dort
 nichts, auch keine freigegebenen Updates. Der Schlüssel bleibt gespeichert. Erkennung, Timer, Waage und der Wechsel der Setups
 laufen weiter. Neue Bezüge stehen nur auf der SD-Karte und lassen sich nach dem Einschalten so nachholen:
 
@@ -263,7 +295,7 @@ Fehlentscheidungen „mitlernen“.
 
 ## Erkennung
 
-Einstellbar unter *EINST. → Erkennung* bzw. auf der Webseite:
+Einstellbar unter *EINST. → Erkennung* (CoreS3), *Menü → Teach-in → Teach-Parameter* (Tab5) bzw. auf der Webseite:
 
 | Modus | Funktionsweise |
 |---|---|
@@ -411,7 +443,7 @@ und die Antwort auf den letzten Befehl.
 
 - **5 Setups** merkt sich das Gerät – jedes speichert Pumpe, Mühlen, Störgeräusche, Einstellungen und KI-Trainingsdaten.
 - Wechseln, umbenennen, löschen, **exportieren** (Sicherung als Datei) und **importieren** auf der Webseite;
-  wechseln auch am Display (CoreS3: *EINST. → Setup*, Tab5: *SETUP* auf der Hauptseite).
+  wechseln auch am Display (CoreS3: *EINST. → Setup*, Tab5: *KAFFEE → Setup → WECHSELN*).
 - Gespeichert wird je Setup in **getrennten Dateien** (Pumpe + Einstellungen, Mühlen, Störgeräusche,
   KI-Trainingsdaten). Jede Änderung schreibt nur ihre eigenen Dateien – ein Pumpen-Teach kann z. B. die Mühlen
   nicht verändern.
@@ -481,6 +513,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/shot_timer.*` | Timer und Historie |
 | `src/grind_trace.h` | Mahldauer aus dem Pegelverlauf |
 | `src/grind_timer.h` | gemessene Mahldauer für den nächsten Bezug |
+| `src/filter_guide.h` | Ablauf beim geführten Brühen (ohne Hardware, Test in `test/filter_guide.cpp`) |
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
 | `src/machine.*` | La-Marzocco-Maschine über Bluetooth (Bezugsmeldungen, Status, Steuerung) |

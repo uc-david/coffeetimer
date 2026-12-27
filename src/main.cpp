@@ -61,7 +61,7 @@ void setup() {
   auto m5cfg = M5.config();
   m5cfg.serial_baudrate = 115200;
   m5cfg.internal_mic = true;
-  m5cfg.internal_spk = false;  // Lautsprecher wird nicht benötigt (teilt I2S mit Mikrofon)
+  m5cfg.internal_spk = true;  // nur die Anschlüsse eintragen: Signaltöne schaltet App::guidedLoop() ein (teilt I2S mit Mikrofon)
   M5.begin(m5cfg);
 
   Serial.println("\n=== Coffee Timer ===");

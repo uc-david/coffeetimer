@@ -71,8 +71,10 @@ bool connected();
 float weight();
 /// Gewicht ist seit ~1 s ruhig (z. B. Siebträger abgelegt).
 bool stable();
-/// Durchfluss in g/s (über ~1 s gemittelt); 0 ohne Daten.
-float flowRate();
+constexpr float kMaxFlowGs = 20.0f;      ///< mehr fließt bei Espresso nie – darüber war es ein Sprung
+constexpr float kMaxPourFlowGs = 60.0f;  ///< dasselbe beim Aufgießen von Hand
+/// Durchfluss in g/s (über ~1 s gemittelt); 0 ohne Daten und bei Sprüngen über maxGs.
+float flowRate(float maxGs = kMaxFlowGs);
 /// Ein Messwert der Waage: Empfangszeit (millis) und Gewicht inkl. Dosier-Versatz.
 struct WeightSample {
   uint32_t ms;

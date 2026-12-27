@@ -24,6 +24,10 @@ constexpr uint32_t kCurveFlowMs = 1000;    ///< Zeitfenster für den Durchfluss
 constexpr float kCurveTareDropG = 2.0f;
 /// Steigt es schneller (g/s), ist es kein Kaffee: Tara aus dem Minus, Tasse aufgestellt …
 constexpr float kCurveMaxFlowGs = 20.0f;
+/// Filterkaffee: Hier wird nicht tariert. Weniger Gewicht heißt angehoben (Schwenken), ein Sprung nach oben Druck auf die Waage.
+constexpr float kFilterDropG = 8.0f;
+constexpr float kFilterMaxFlowGs = filter::kMaxPourGs;
+constexpr uint32_t kFilterBackMs = 5000;  ///< so lange hoch bleibt nur echtes Wasser (z. B. nach dem Anheben nachgegossen)
 
 Point* curve = nullptr;       ///< kMaxPoints Punkte im PSRAM (nullptr = kein Speicher, dann ohne Kurve)
 size_t curveN = 0;
@@ -56,7 +60,8 @@ void startShotRecord(const StatusSnapshot& snap) {
   histMark = snap.historyCount ? snap.history[0] : ShotRecord{};
   shotInfo = shotlog::ShotInfo{};
   strlcpy(shotInfo.profile, snap.profileName, sizeof(shotInfo.profile));
-  if (snap.machineConnected) {
+  shotInfo.kind = snap.kind;
+  if (snap.machineConnected && !snap.filterOn) {
     const machine::Status& m = snap.machine;
     strlcpy(shotInfo.machine, m.model[0] ? m.model : m.name, sizeof(shotInfo.machine));
     shotInfo.coffeeTemp = m.coffeeTemp;
@@ -66,7 +71,12 @@ void startShotRecord(const StatusSnapshot& snap) {
 }
 
 void addPoint(uint32_t t, float g) {
-  if (curveN) {
+  if (curveN && shotInfo.kind == filter::Kind::Filter) {
+    const Point& last = curve[curveN - 1];
+    const uint32_t dt = t - last.t;
+    if (g < last.g - kFilterDropG || (dt < kFilterBackMs && g > last.g + std::max(6.0f, kFilterMaxFlowGs * std::max(0.1f, dt / 1000.0f)))) return;
+    if (dt < curveStepMs) return;
+  } else if (curveN) {
     const Point& last = curve[curveN - 1];
     // Tara während des Bezugs (z. B. automatisch beim Pumpenstart) oder Tasse
     // aufgestellt: bisherige Punkte mitverschieben, damit die Kurve ohne Sprung
@@ -124,7 +134,7 @@ void sample(const StatusSnapshot& snap, uint32_t snapMs) {
     curveStartMs = snapMs - snap.timerMs;
     curveLastMs = curveStartMs - 1;
   }
-  if (!snap.scaleEnabled || !curve) return;
+  if (!snap.scaleEnabled || !curve || snap.kind == filter::Kind::Timed) return;
   scale::WeightSample s[16];
   size_t n;
   do {

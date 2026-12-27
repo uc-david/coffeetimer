@@ -23,6 +23,7 @@ bool ShotTimer::stop(uint32_t endMs, uint32_t minHistoryMs) {
     r.weightG = NAN;
     r.doseG = NAN;
     r.grindMs = 0;
+    r.kind = filter::Kind::Espresso;
     const time_t now = time(nullptr);
     r.endEpoch = now > cfg::kValidEpoch ? now : 0;
     historyHead_ = (historyHead_ + 1) % cfg::kHistorySize;
@@ -44,6 +45,11 @@ void ShotTimer::setLatestDose(float g) {
 void ShotTimer::setLatestGrind(uint32_t ms) {
   if (historyCount_ == 0) return;
   history_[(historyHead_ + cfg::kHistorySize - 1) % cfg::kHistorySize].grindMs = ms;
+}
+
+void ShotTimer::setLatestKind(filter::Kind kind) {
+  if (historyCount_ == 0) return;
+  history_[(historyHead_ + cfg::kHistorySize - 1) % cfg::kHistorySize].kind = kind;
 }
 
 void ShotTimer::reset() {

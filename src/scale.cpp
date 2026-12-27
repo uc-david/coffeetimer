@@ -299,7 +299,6 @@ constexpr size_t kTareLog = 8;
 TareEvent tareLog[kTareLog];
 size_t tareLogN = 0;
 constexpr float kPlateauStepG = 2.0f;  ///< ab dieser Änderung gilt ein neues ruhiges Gewicht
-constexpr float kMaxFlowGs = 20.0f;    ///< mehr fließt bei Espresso nie – darüber war es ein Sprung
 constexpr float kPfTolG = 5.0f;        ///< Siebträger erkannt: gespeichertes Gewicht ±kPfTolG
 /// Taste übernimmt das gemessene Siebträgergewicht nur bei kleiner Abweichung – sonst
 /// könnte es mit Kaffeeresten im Sieb über viele Tage schleichend wandern.
@@ -936,7 +935,7 @@ bool stable() {
   return ok && connected();
 }
 
-float flowRate() {
+float flowRate(float maxGs) {
   // Steigung zwischen dem neuesten Wert und dem Wert vor ~1 s
   portENTER_CRITICAL(&mux);
   float rate = 0.0f;
@@ -948,7 +947,7 @@ float flowRate() {
         const uint32_t dt = last.ms - s.ms;
         if (dt > 200) rate = (last.g - s.g) * 1000.0f / dt;
         // Sprünge (Tara, Tasse aufgestellt) sind kein Durchfluss
-        if (rate < 0.0f || rate > kMaxFlowGs) rate = 0.0f;
+        if (rate < 0.0f || rate > maxGs) rate = 0.0f;
         break;
       }
     }

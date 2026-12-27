@@ -39,6 +39,7 @@ struct ShotInfo {
   float coffeeTemp = NAN;       ///< Kaffeekessel beim Start
   float coffeeTarget = NAN;
   bool fromMachine = false;     ///< Zeit kam von der Maschine (sonst Mikrofon/Vibration)
+  filter::Kind kind = filter::Kind::Espresso;  ///< bei Filter ist das Gewicht das aufgegossene Wasser
 };
 
 /// Zeitpunkt wie in Entry::stamp. out[0] = 0 ohne gültige Uhrzeit.
@@ -78,7 +79,7 @@ struct Entry {
   char stamp[20] = {};          ///< "JJJJ-MM-TT hh:mm:ss" ("" = ohne Uhrzeit)
   float durationS = NAN;
   float doseG = NAN;
-  float yieldG = NAN;
+  float yieldG = NAN;           ///< bei filter das aufgegossene Wasser
   float ratio = NAN;
   float grindS = NAN;           ///< gemessene Mahldauer
   float coffeeTemp = NAN;
@@ -86,6 +87,7 @@ struct Entry {
   char profile[ProfileSlot::kNameLen] = {};
   char machine[24] = {};
   bool fromMachine = false;
+  filter::Kind kind = filter::Kind::Espresso;
   char curve[64] = {};          ///< Kurvendatei relativ zu /coffeetimer ("kurven/…csv")
 };
 

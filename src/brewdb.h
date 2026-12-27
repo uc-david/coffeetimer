@@ -20,6 +20,7 @@
 
 #include <vector>
 
+#include "filter_guide.h"
 #include "shot_log.h"
 #include "sound_sync.h"
 
@@ -44,12 +45,21 @@ bool validKey(const char* key);
 /// Fertigen Bezug in die Warteschlange stellen (nichts, wenn ausgeschaltet).
 void add(const ShotRecord& rec, const shotlog::ShotInfo& info, const shotlog::Point* pts, size_t n);
 
+/// Angaben zum Gießen in Brühprofilen für Filterkaffee und AeroPress. Unbekannte Zahlen: NAN.
+struct Pour {
+  float bloomG = NAN, bloomS = NAN;
+  float pours = NAN;   ///< Güsse nach dem Blooming
+  float pressS = NAN;  ///< nur AeroPress
+  float rateGs = NAN;  ///< Gießgeschwindigkeit in g/s, nur Filterkaffee
+};
+
 /// Brühprofil oder Kaffee zur Auswahl. Unbekannte Zahlen: NAN.
 struct Choice {
   uint32_t id = 0;
   String title;    ///< Name des Brühprofils bzw. Kaffees
   String sub;      ///< Rösterei
-  float doseG = NAN, yieldG = NAN, timeS = NAN;
+  float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< yieldG: bei Filterkaffee und AeroPress das Wasser
+  Pour pour;
   // nur Brühprofile:
   uint32_t coffeeId = 0;
   String coffee, grind, basket;
@@ -63,7 +73,9 @@ struct Draft {
   uint32_t copyOf = 0;    ///< Vorlage (0 = ohne)
   uint32_t coffeeId = 0;
   String title, coffee, grind;
-  float doseG = NAN, yieldG = NAN, timeS = NAN, grindTimeS = NAN;
+  filter::Kind kind = filter::Kind::Espresso;
+  float doseG = NAN, yieldG = NAN, timeS = NAN, grindTimeS = NAN;  ///< yieldG: wie bei Choice
+  Pour pour;
 };
 
 /// Setup auf brewdb: Maschine + Mühle.
@@ -71,6 +83,8 @@ struct Gear {
   uint32_t id = 0;
   String name;
   String sub;  ///< Maschine und Mühle
+  bool kindKnown = false;  ///< nennt brewdb die Zubereitungsart?
+  filter::Kind kind = filter::Kind::Espresso;
   uint32_t machineId = 0, grinderId = 0;
   String machine, grinder;
   /// Stand des Eingelernten auf brewdb (0 = keins). hasSounds: brewdb kennt das überhaupt.
@@ -85,10 +99,15 @@ struct Setup {
   String coffee, roaster;
   uint32_t setupId = 0; ///< Maschine und Mühle ("Setup"), 0 = keins
   String setupName, setupSub;
+  bool kindKnown = false;     ///< die Zubereitungsart kommt von brewdb und gilt
+  filter::Kind kind = filter::Kind::Espresso;
+  bool guided = false;        ///< das Brühprofil liefert das Rezept zum geführten Brühen
+  filter::Recipe guide;
+  Pour pour;
   uint32_t recipeId = 0;
   String recipe;        ///< Name des Brühprofils ("" = keins)
   String recipeBasket;  ///< Sieb des Brühprofils ("" = unbekannt)
-  float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil
+  float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil, yieldG wie bei Choice
   String grinder, grind;
   float grindTimeS = NAN;        ///< an der Mühle eingestellte Mahldauer
   float recipeGrindTimeS = NAN;  ///< Mahldauer im Brühprofil

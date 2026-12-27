@@ -55,6 +55,7 @@ void App::begin() {
   {
     Lock lock(mutex_);
     loadSlotLocked(activeSlot_);
+    loadFilterLocked();
     refreshSummariesLocked();
   }
 
@@ -86,11 +87,13 @@ void App::loop() {
   }
   // Schneller Vorab-Check ohne Mutex; Details unter dem Mutex in flushSettings()
   if (settingsDirty_ && millis() - settingsChangedMs_ >= cfg::kSettingsSaveDelayMs) flushSettings();
+  if (filterDirty_ && millis() - filterChangedMs_ >= cfg::kSettingsSaveDelayMs) flushSettings();
 }
 
 void App::flushSettings() {
   Lock lock(mutex_);
   if (settingsDirty_) persistLocked(settings::kPartPump);  // setzt settingsDirty_ zurück
+  saveFilterLocked();
 }
 
 void App::audioTaskEntry(void* arg) {
@@ -105,8 +108,31 @@ void App::audioTask() {
   static int16_t buffers[3][cfg::kFrameSize];
   size_t idx = 0;
   uint32_t warmup = 0;
+  bool micOn = true;
 
   for (;;) {
+    // Geführtes Brühen braucht kein Mikrofon, aber den Lautsprecher (gemeinsamer I2S-Bus)
+    bool guided;
+    {
+      Lock lock(mutex_);
+      guided = filter_.on() && !teach_.engaged();
+    }
+    if (guided) {
+      if (micOn) M5.Mic.end();
+      micOn = false;
+      guidedLoop();
+      vTaskDelay(pdMS_TO_TICKS(30));
+      continue;
+    }
+    if (!micOn) {
+      if (speakerOn_) M5.Speaker.end();
+      speakerOn_ = false;
+      M5.Mic.begin();
+      extractor_.begin();
+      warmup = 0;
+      micOn = true;
+    }
+
     // Geänderte Mikrofon-Verstärkung übernehmen (Mikrofon kurz neu starten).
     const uint8_t wanted = requestedGain_.load();
     if (wanted != micGain_) {
@@ -133,6 +159,75 @@ void App::audioTask() {
 
     Lock lock(mutex_);
     handleFrame(frame);
+  }
+}
+
+namespace {
+
+struct Note {
+  uint16_t hz, ms;
+};
+
+/// Spielt die Töne nacheinander und wartet, bis sie verklungen sind.
+void playNotes(const Note* n, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    M5.Speaker.tone(n[i].hz, n[i].ms);
+    vTaskDelay(pdMS_TO_TICKS(n[i].ms + 40));
+  }
+}
+
+void playCue(filter::Cue c) {
+  static constexpr Note kReached[] = {{1760, 90}, {1760, 90}};
+  static constexpr Note kTimeUp[] = {{1319, 450}};
+  static constexpr Note kFinished[] = {{1047, 140}, {1319, 140}, {1568, 320}};
+  switch (c) {
+    case filter::Cue::Reached: playNotes(kReached, 2); break;
+    case filter::Cue::TimeUp: playNotes(kTimeUp, 1); break;
+    case filter::Cue::Finished: playNotes(kFinished, 3); break;
+    case filter::Cue::None: break;
+  }
+}
+
+constexpr uint8_t kVolume[] = {0, 90, 220};
+constexpr uint32_t kSpeakerIdleMs = 2000;  ///< danach den Verstärker abschalten
+
+}  // namespace
+
+void App::guidedLoop() {
+  const uint32_t now = millis();
+  filter::Cue cue;
+  uint8_t sound;
+  bool brewing;
+  {
+    Lock lock(mutex_);
+    clipPeak_ = 0;
+    machine::Event me;
+    machine::pollEvent(me);  // nicht gebraucht, darf sich aber nicht ansammeln
+    if (!filter_.on()) return;
+    handleFilter(now);
+    sound = filter_.sound;
+    brewing = guide_.phase() == filter::Phase::Brewing;
+    cue = cue_;
+    cue_ = filter::Cue::None;
+  }
+  // Schon beim Brühbeginn einschalten, sonst verschluckt der Verstärker den ersten Ton
+  if (sound && (brewing || cue != filter::Cue::None)) {
+    if (!speakerOn_ && !speakerFailed_) {
+      speakerOn_ = M5.Speaker.begin();
+      speakerFailed_ = !speakerOn_;
+      if (!speakerOn_) Serial.println("[ton] FEHLER: Lautsprecher startet nicht");
+      else if (cue != filter::Cue::None) vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (speakerOn_ && cue != filter::Cue::None) {
+      M5.Speaker.setVolume(kVolume[sound]);
+      playCue(cue);
+    }
+    speakerMs_ = millis();
+  } else if (!speakerOn_) {
+    speakerFailed_ = false;
+  } else if (speakerOn_ && now - speakerMs_ >= kSpeakerIdleMs) {
+    M5.Speaker.end();
+    speakerOn_ = false;
   }
 }
 
@@ -168,6 +263,8 @@ void App::handleFrame(AudioFrame& f) {
     teach_.process(f);
     return;
   }
+
+  if (filter_.on()) return;  // geführtes Brühen, siehe guidedLoop()
 
   const vibration::Status vib = vibration::status();
   const auto source = vib.available ? static_cast<PumpDetector::Source>(vibration::config().mode)
@@ -353,6 +450,156 @@ void App::handleGrinder(const AudioFrame& f) {
   }
 }
 
+void App::handleFilter(uint32_t nowMs) {
+  filter::Actions a;
+  if (filter_.kind == filter::Kind::Timed) {  // die Waage bleibt unbeachtet
+    guide_.tick(nowMs, false, a);
+    applyFilter(a, nowMs);
+    noteCue(cues_.next(guide_.view(nowMs)));
+    return;
+  }
+  scale::WeightSample s[16];
+  size_t n;
+  do {
+    n = scale::samplesSince(filterSampleMs_, s, 16);
+    for (size_t i = 0; i < n; ++i) {
+      guide_.sample(s[i].ms, s[i].g, a);
+      filterSampleMs_ = s[i].ms;
+    }
+  } while (n == 16);
+  guide_.tick(nowMs, !isnan(scale::weight()), a);
+  applyFilter(a, nowMs);
+  noteCue(cues_.next(guide_.view(nowMs)));
+}
+
+void App::cmdSetSound(uint8_t level) {
+  if (level > 2) return;
+  Lock lock(mutex_);
+  if (!filter_.on() || filter_.sound == level) return;
+  filter_.sound = level;
+  if (level) cue_ = filter::Cue::Reached;  // Hörprobe
+  filterDirty_ = true;
+  filterChangedMs_ = millis();
+}
+
+void App::applyFilter(const filter::Actions& a, uint32_t nowMs) {
+  const bool useScale = filter_.kind == filter::Kind::Filter && scale::connected();
+  const bool syncTimer = useScale && scale::config().syncTimer;
+  if (a.tare && useScale) scale::tare();
+  if (a.started) {
+    timer_.start(guide_.startMs());
+    if (syncTimer) {
+      scale::timerReset();
+      scale::timerStart();
+    }
+    Serial.println("[filter] Brühen beginnt");
+  }
+  if (a.finished || a.aborted) {
+    timer_.stop(guide_.stopMs(), a.finished ? 0 : UINT32_MAX);  // abgebrochen: ohne Eintrag
+    if (a.finished) {
+      timer_.setLatestWeight(guide_.waterG());
+      timer_.setLatestDose(guide_.doseG());
+      timer_.setLatestKind(filter_.kind);
+    }
+    if (syncTimer) scale::timerStop();
+    Serial.printf("[filter] %s nach %.0f s, %.0f g Wasser\n", a.finished ? "fertig" : "abgebrochen", timer_.displayMs(nowMs) / 1000.0f, guide_.waterG());
+  }
+}
+
+void App::loadFilterLocked() {
+  filterDirty_ = false;
+  filter_ = settings::loadFilter(activeSlot_);
+  guide_.setRecipe(filter_.recipe, filter_.kind);
+  guide_.reset();
+  filterSampleMs_ = millis();
+}
+
+void App::saveFilterLocked() {
+  if (filterDirty_.exchange(false)) settings::saveFilter(activeSlot_, filter_);
+}
+
+bool App::cmdSetKind(uint8_t slot, filter::Kind kind) {
+  if (slot >= cfg::kProfileSlots) return false;
+  Lock lock(mutex_);
+  const auto change = [&](settings::FilterSetup& f) {
+    f.kind = kind;
+    if (f.on()) f.recipe = filter::defaults(kind);
+    settings::saveFilter(slot, f);
+    summaries_[slot].kind = kind;
+  };
+  if (slot != activeSlot_) {
+    settings::FilterSetup f = settings::loadFilter(slot);
+    if (f.kind != kind) change(f);
+    return true;
+  }
+  if (filter_.kind == kind) return true;
+  if (timer_.running() || teach_.engaged()) return false;
+  filterDirty_ = false;
+  change(filter_);
+  // Nichts vom anderen Ablauf mitnehmen
+  timer_.reset();
+  detector_.reset();
+  grind_.clear();
+  doseG_ = prevDoseG_ = NAN;
+  grinderWasOn_ = grindDiscard_ = false;
+  grinderOffMs_ = grinderTareMs_ = weightUntilMs_ = 0;
+  shotFromMachine_ = false;
+  scale::clearDoseOffset();
+  guide_.setRecipe(filter_.recipe, filter_.kind);
+  guide_.reset();
+  filterSampleMs_ = millis();
+  Serial.printf("[profil] Slot %u: %s\n", slot + 1, kind == filter::Kind::Filter ? "Filterkaffee" : kind == filter::Kind::Timed ? "AeroPress" : "Espresso");
+  return true;
+}
+
+void App::cmdFilterRecipe(uint8_t slot, const filter::Recipe& in) {
+  if (slot >= cfg::kProfileSlots) return;
+  filter::Recipe r = in;
+  filter::clamp(r);
+  Lock lock(mutex_);
+  if (slot != activeSlot_) {
+    settings::FilterSetup f = settings::loadFilter(slot);
+    f.recipe = r;
+    settings::saveFilter(slot, f);
+    return;
+  }
+  if (filter::same(filter_.recipe, r)) return;
+  filter_.recipe = r;
+  guide_.setRecipe(r, filter_.kind);
+  filterDirty_ = true;
+  filterChangedMs_ = millis();
+}
+
+bool App::cmdFilterButton(filter::Button expected) {
+  Lock lock(mutex_);
+  if (!filter_.on()) return false;
+  const uint32_t now = millis();
+  const float g = filter_.kind == filter::Kind::Timed ? NAN : scale::weight();
+  if (filter::button(guide_.phase(), g) != expected) return false;
+  filter::Actions a;
+  switch (expected) {
+    case filter::Button::Tare: a.tare = true; break;
+    case filter::Button::TakeDose: guide_.takeDose(g, now, a); break;
+    case filter::Button::SkipDose: guide_.skipDose(now, a); break;
+    case filter::Button::Start: guide_.start(now, a); break;
+    case filter::Button::Finish: guide_.finish(now, a); break;
+    case filter::Button::Restart:
+      timer_.reset();
+      guide_.reset();
+      a.tare = true;
+      break;
+  }
+  applyFilter(a, now);
+  return true;
+}
+
+bool App::cmdTare() {
+  Lock lock(mutex_);
+  if (filter_.on() && guide_.phase() == filter::Phase::Brewing) return false;
+  scale::tare();
+  return true;
+}
+
 void App::accumulateEvent(const FrameScores& in) {
   // "Noch nicht messbar" (99 dB) würde den Mittelwert verfälschen -> begrenzen.
   FrameScores s = in;
@@ -469,6 +716,7 @@ void App::diagnosticsText(String& out) {
   const DetectorSettings& s = settings_;
   add("Schwellen: Pegel=%.2f KI=%.2f (halten %.2f) Ein=%ums Aus=%ums MinBezug=%.0fs", s.levelThreshold,
       cfg::kClsMinProb, cfg::kClsHoldProb, s.onDelayMs, s.offDelayMs, s.minShotSeconds);
+  if (filter_.on()) add("Gefuehrtes Bruehen: Art %d, Phase %d, Dosis %.1f g, Wasser %.0f g", static_cast<int>(filter_.kind), static_cast<int>(guide_.phase()), guide_.doseG(), guide_.waterG());
   if (!lastPumpTeach_.isEmpty()) out += "Teach Pumpe: " + lastPumpTeach_ + "\n";
   if (!lastNoiseTeach_.isEmpty()) out += "Teach Stoer: " + lastNoiseTeach_ + "\n";
 
@@ -543,11 +791,17 @@ void App::snapshot(StatusSnapshot& out) {
   out.scaleConnected = scale::connected();
   out.scaleState = scale::stateText();
   out.scaleWeight = scale::weight();
-  out.scaleFlow = scale::flowRate();
+  out.scaleFlow = scale::flowRate(filter_.on() ? scale::kMaxPourFlowGs : scale::kMaxFlowGs);
   out.scaleBattery = scale::battery();
   out.scaleDoseMode = scale::doseMode();
   out.scaleTarePending = scale::tarePending();
-  out.doseG = doseG_;
+  out.doseG = filter_.on() ? guide_.doseG() : doseG_;
+  out.kind = filter_.kind;
+  out.filterOn = filter_.on();
+  out.filter = guide_.view(now);
+  out.filterButton = filter::button(guide_.phase(), filter_.kind == filter::Kind::Timed ? NAN : out.scaleWeight);
+  out.filterRecipe = filter_.recipe;
+  out.filterSound = filter_.sound;
   out.machineEnabled = machine::config().enabled;
   out.machineConnected = machine::connected();
   out.shotFromMachine = shotFromMachine_;
@@ -590,7 +844,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.detector = detector_.status();
   out.settings = settings_;
 
-  out.pumpRunning = shotFromMachine_ ? timer_.running() : detector_.status().pumpOn;
+  out.pumpRunning = shotFromMachine_ || filter_.on() ? timer_.running() : detector_.status().pumpOn;
   out.timerRunning = timer_.running();
   out.timerMs = timer_.displayMs(now);
   out.historyCount = timer_.historyCount();
@@ -613,8 +867,9 @@ DetectorSettings App::settings() {
   return settings_;
 }
 
-void App::cmdStartTeach(TeachMode mode) {
+bool App::cmdStartTeach(TeachMode mode) {
   Lock lock(mutex_);
+  if (filter_.on()) return false;  // beim Filterkaffee gibt es nichts einzulernen
   // Standardprofil: Bezugsgröße ist der automatisch gemessene Raumpegel,
   // nicht der feste Startwert (vor reset() auslesen).
   PumpProfile ref = profile_;
@@ -627,6 +882,7 @@ void App::cmdStartTeach(TeachMode mode) {
   detector_.reset();
   teach_.start(millis(), mode, settings_, ref, &grinders_, noise_.count, &classifier_, micGain_);
   Serial.println("[teach] gestartet");
+  return true;
 }
 
 void App::cmdCancelTeach() {
@@ -809,6 +1065,7 @@ bool App::cmdDeleteNoise(uint8_t index) {
 void App::cmdResetTimer(bool withScale) {
   Lock lock(mutex_);
   timer_.reset();
+  guide_.reset();
   if (withScale) {
     // Mahlvorgang verwerfen (z. B. Bohnen leer): Mahldauer und Dosis gehören zusammen
     grind_.clear();
@@ -818,7 +1075,7 @@ void App::cmdResetTimer(bool withScale) {
     grinderTareMs_ = 0;
   }
   // Alles auf 0: auch Gewicht (Tara, beendet die Dosier-Tara) und Timer der Waage
-  if (withScale && scale::connected()) {
+  if (withScale && scale::connected() && filter_.kind != filter::Kind::Timed) {
     scale::tare();
     scale::timerStop();  // falls er noch läuft
     scale::timerReset();
@@ -827,6 +1084,10 @@ void App::cmdResetTimer(bool withScale) {
 
 bool App::cmdTarePortafilter(float* storedG, bool* waiting) {
   if (!scale::connected()) return false;
+  {
+    Lock lock(mutex_);
+    if (filter_.on()) return false;  // hier gibt es keinen Siebträger
+  }
   // Gewicht des leeren Siebträgers vor der Tara dauerhaft übernehmen (NVS, ohne Sperre)
   const float g = scale::storePortafilterOnScale(5.0f);
   if (storedG) *storedG = g;
@@ -932,6 +1193,7 @@ void App::refreshSummariesLocked() {
     summarize(slotBuf(), stored, summaries_[i]);
     summaries_[i].gear = settings::loadLink(i);
     summaries_[i].setupId = summaries_[i].gear.setupId;
+    summaries_[i].kind = i == activeSlot_ ? filter_.kind : settings::loadFilter(i).kind;
   }
 }
 
@@ -945,9 +1207,11 @@ void App::cmdSelectSlot(uint8_t slot) {
   if (slot >= cfg::kProfileSlots) return;
   Lock lock(mutex_);
   if (settingsDirty_) persistLocked(settings::kPartPump);  // offene Änderungen gehören zum bisherigen Slot
+  saveFilterLocked();
   teach_.cancel();
   timer_.reset();
   loadSlotLocked(slot);
+  loadFilterLocked();
   applyVibrationLocked();
   settings::saveActiveSlot(activeSlot_);
 }
@@ -1064,6 +1328,13 @@ bool App::cmdDeleteSlot(uint8_t slot, bool keepSetup) {
   char name[ProfileSlot::kNameLen];
   memcpy(name, summaries_[slot].name, sizeof(name));
   bool ok = settings::deleteSlot(slot);
+  if (!keep.setupId) {  // der nächste, der den Platz bekommt, fängt mit Espresso an
+    settings::saveFilter(slot, settings::FilterSetup{});
+    if (slot == activeSlot_) {
+      timer_.reset();
+      loadFilterLocked();
+    }
+  }
   if (slot == activeSlot_) {
     settingsDirty_ = false;
     if (keep.setupId) ok = settings::linkSlot(slot, keep) && ok;

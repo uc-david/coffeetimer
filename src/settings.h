@@ -22,6 +22,7 @@
 
 #include "classifier.h"
 #include "config.h"
+#include "filter_guide.h"
 #include "sound_sync.h"
 
 /**
@@ -208,6 +209,17 @@ bool saveSync(const std::vector<SyncEntry>& list);
 
 bool toBase64(const std::vector<uint8_t>& in, String& out);
 bool fromBase64(const String& in, std::vector<uint8_t>& out);
+
+/// Art der Zubereitung an einem Platz (NVS), dazu das zuletzt gültige Rezept für Filter bzw. AeroPress.
+struct FilterSetup {
+  filter::Kind kind = filter::Kind::Espresso;
+  filter::Recipe recipe;
+  uint8_t sound = 2;  ///< Signaltöne beim Brühen: 0 = aus, 1 = leise, 2 = laut
+  bool on() const { return kind != filter::Kind::Espresso; }  ///< geführt, ohne Erkennung
+};
+FilterSetup loadFilter(uint8_t slot);
+/// Schreibt nur bei Änderung.
+void saveFilter(uint8_t slot, const FilterSetup& f);
 
 uint8_t loadActiveSlot();
 void saveActiveSlot(uint8_t slot);

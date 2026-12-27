@@ -99,6 +99,21 @@ void changeSensitivity(float delta);
 // ---------------------------------------------------------------------------
 /// Sekunden mit einer Nachkommastelle, z. B. "27.4".
 String formatSeconds(uint32_t ms);
+/// "3:05"; up = angebrochene Sekunden zählen voll (Restzeit).
+String formatClock(uint32_t ms, bool up = false);
+
+// --- geführtes Brühen (Filterkaffee, AeroPress) -----------------------------
+const char* kindName(filter::Kind k);
+const char* soundName(uint8_t level);
+/// Was jetzt zu tun ist, z. B. "Gießen bis 120 g".
+String guideText(const StatusSnapshot& snap = uimodel::snap);
+/// Beschriftung der Aktionstaste (StatusSnapshot::filterButton).
+const char* guideButton(const StatusSnapshot& snap = uimodel::snap);
+/// Steht gleich ein Wechsel an (letzte 5 s einer Wartezeit)?
+bool guideSoon();
+/// Gießgeschwindigkeit gegenüber dem Ziel im Rezept; None: es fließt nichts oder es gibt kein Ziel.
+filter::Pace guidePace(const StatusSnapshot& snap = uimodel::snap);
+const char* paceText(filter::Pace p);
 /// Temperatur mit einer Nachkommastelle, "–" wenn unbekannt.
 String formatTemp(float t);
 

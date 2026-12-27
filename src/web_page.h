@@ -90,6 +90,13 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   tr.click { cursor: pointer; } tr.sel td { color: var(--accent) !important; }
   svg.curve { width: 100%; height: auto; display: block; margin: 8px 0; }
   svg.curve text { font-size: 11px; fill: var(--muted); }
+  .guided .meter, .guided .esp { display: none !important; }
+  .guide { background: var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; text-align: center; font-size: 20px; font-weight: 700; }
+  .guide.act { background: var(--run); color: #2a1a0a; }
+  .nums { display: flex; justify-content: space-around; font-size: 64px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; } .nums small { font-size: 24px; color: var(--muted); }
+  .recipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; } .recipe label { font-size: 13px; color: var(--muted); }
+  .recipe input { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 15px; }
+  .now select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 14px; }
   .sdDetail { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; }
 </style>
 </head>
@@ -102,21 +109,29 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   <div id="offline" class="offline hidden">Keine Verbindung zum Gerät …</div>
   <nav id="nav">
-    <button data-go="shot">Bezug</button><button data-go="brew">Brühen</button><button data-go="detect">Erkennung</button>
+    <button data-go="shot">Bezug</button><button data-go="brew">Kaffee</button><button data-go="detect">Teach-in</button>
     <button data-go="scale">Waage</button><button data-go="machine">Maschine</button><button data-go="device">Gerät</button>
   </nav>
 
   <!-- Timer ------------------------------------------------------------- -->
   <section class="card" id="timerCard" data-tab="shot">
     <div id="profileLine" class="setupline"></div>
-    <div id="timer" class="timer" onclick="toggleBigView()" title="Antippen: Timer / Gewicht">0.0<small>s</small></div>
-    <div id="weightLine" class="hidden" style="text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums">
+    <div id="guideBox" class="hidden">
+      <div id="guideText" class="guide"></div>
+      <div id="guideNums" class="nums"></div>
+      <div class="bar" id="guideBar" style="margin:10px 0"></div>
+      <div id="guidePace" class="hint" style="font-size:18px;font-weight:700"></div>
+      <div id="guideInfo" class="hint" style="margin-bottom:10px"></div>
+      <div class="row"><button id="guideBtn" class="primary" onclick="guidePress()"></button></div>
+    </div>
+    <div id="timer" class="timer esp" onclick="toggleBigView()" title="Antippen: Timer / Gewicht">0.0<small>s</small></div>
+    <div id="weightLine" class="esp hidden" style="text-align:center;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums">
       <span id="weight">–</span> <small id="flow" style="font-size:16px;color:var(--muted)"></small>
       <button style="min-width:0;padding:4px 10px;margin-left:8px;font-size:13px" onclick="post('/api/scale/tare')">Tara</button>
       <button style="min-width:0;padding:4px 10px;font-size:13px" onclick="post('/api/scale/timer-reset')" title="Timer an der Waage auf 0">Waagen-Zeit 0</button>
     </div>
     <div id="hint" class="hint"></div>
-    <div id="machineLine" class="hint hidden" style="margin-top:4px"></div>
+    <div id="machineLine" class="hint esp hidden" style="margin-top:4px"></div>
     <div class="meter">
       <label><span>Pegel</span><span id="lvlTxt"></span></label>
       <div class="bar" id="lvlBar"><i></i><b></b></div>
@@ -131,7 +146,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <div class="row" style="margin-top:14px">
       <button class="primary" onclick="location.hash = 'setups'">Setup</button>
-      <button onclick="post('/api/timer/reset')" title="Timer, Gewicht und Timer der Waage auf 0">Reset</button>
+      <button onclick="resetTimer()" title="Timer, Gewicht und Timer der Waage auf 0">Reset</button>
     </div>
   </section>
 
@@ -174,12 +189,16 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Brühen: Setup, Kaffee, Brühprofil (brewdb) ----------------------------------------------- -->
+  <!-- Kaffee: Setup, Kaffee, Brühprofil (brewdb) ----------------------------------------------- -->
   <section class="card" id="bdSetup" data-tab="brew">
-    <h2>Brühen</h2>
+    <h2>Kaffee</h2>
     <table class="now"><tbody>
       <tr><th colspan="3">Ausrüstung</th></tr>
       <tr><td>Setup</td><td id="bdRig"></td><td><button onclick="location.hash = 'setups'">Wechseln</button></td></tr>
+      <tr><td>Zubereitung</td><td colspan="2"><select id="kindSel" aria-label="Zubereitung" onchange="brewSetup({ kind: this.value })">
+        <option value="espresso">Espresso</option><option value="filter">Filterkaffee</option><option value="aeropress">AeroPress</option></select><small id="kindInfo"></small></td></tr>
+      <tr id="soundRow" class="hidden"><td>Signaltöne</td><td colspan="2"><select id="soundSel" aria-label="Signaltöne" onchange="brewSetup({ sound: Number(this.value) })">
+        <option value="0">aus</option><option value="1">leise</option><option value="2">laut</option></select><small>Ziel erreicht, Zeit um, fertig</small></td></tr>
     </tbody><tbody id="bdRows" class="hidden">
       <tr><th colspan="3">Kaffee</th></tr>
       <tr><td>Kaffee</td><td id="bdCoffee"></td><td><button onclick="pickBrewdb('coffee')">Wechseln</button></td></tr>
@@ -189,6 +208,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
       <tr><td>Mahldauer</td><td id="bdGrindTime"></td><td><button id="bdGrindTimeSave" class="hidden" style="margin-bottom:6px" onclick="bdPost({ saveGrind: true })">Ins Profil</button><button id="bdMeasured" class="hidden" style="margin-bottom:6px" onclick="bdPost({ grindTime: bdNow.measuredGrind })">Messwert</button><button onclick="grindTimeBrewdb()">Ändern</button></td></tr>
       <tr id="bdRowTarget"><td>Ziel</td><td id="bdGoal" colspan="2"></td></tr>
     </tbody></table>
+    <form id="recipeBox" class="sdDetail hidden" onsubmit="saveRecipe(); return false"></form>
     <div id="bdPick" class="sdDetail hidden">
       <form id="bdSearchForm" class="row" onsubmit="searchBrewdb(); return false">
         <input type="text" id="bdSearch" placeholder="Name oder Rösterei" autocomplete="off" style="flex:3;margin:0">
@@ -354,6 +374,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <!-- Einlernen ---------------------------------------------------------- -->
   <section class="card" data-tab="detect">
     <h2>Einlernen</h2>
+    <p id="noTeach" class="hint hidden" style="text-align:left">Beim geführten Brühen gibt es nichts einzulernen.</p>
     <div class="row">
       <button class="teachStart primary" data-mode="pump" onclick="startTeach('pump')">Pumpe</button>
       <button class="teachStart" data-mode="grinder" onclick="startTeach('grinder')">Mühle</button>
@@ -549,12 +570,12 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Zuordnen":["Assign","Associer","Asignar","Assegna"],
 "Das ist die Mühle {0}":["This is the grinder {0}","C’est le moulin {0}","Es el molino {0}","È il macinino {0}"],
 "auch in {0}":["also in {0}","aussi dans {0}","también en {0}","anche in {0}"],
-"unter Erkennung eine gelernte Mühle zuordnen":["assign a learned grinder under Detection","associer un moulin appris sous Détection","asigna un molino aprendido en Detección","assegna un macinino appreso in Rilevamento"],
+"unter Teach-in eine gelernte Mühle zuordnen":["assign a learned grinder under Teach-in","associer un moulin appris sous Appris","asigna un molino aprendido en Aprendido","assegna un macinino appreso in Appreso"],
+"Teach-in":["Teach-in","Appris","Aprendido","Appreso"],
 "Aufnahmen dieses Geräts in allen Setups löschen?":["Delete the recordings of this device in all setups?","Supprimer les enregistrements de cet appareil dans tous les setups ?","¿Borrar las grabaciones de este aparato en todos los setups?","Eliminare le registrazioni di questo apparecchio in tutti i setup?"],
 "eingestellt":["selected","sélectionné","seleccionado","selezionato"],
 "Zurück":["Back","Retour","Volver","Indietro"],
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
-"Brühen":["Brewing","Infusion","Extracción","Estrazione"],
 "Ziel":["Target","Objectif","Objetivo","Obiettivo"],
 "noch nicht eingelernt":["not learned yet","pas encore appris","aún no aprendido","non ancora appreso"],
 "gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren":["belongs to another setup, copy it on the Tab5 or on brewdb","appartient à un autre setup, à copier sur le Tab5 ou sur brewdb","pertenece a otro setup, cópialo en el Tab5 o en brewdb","appartiene a un altro setup, copialo sul Tab5 o su brewdb"],
@@ -858,7 +879,33 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Bezug vom {0} von der SD-Karte löschen? Das lässt sich nicht rückgängig machen.":["Delete the shot of {0} from the SD card? This cannot be undone.", "Supprimer l’extraction du {0} de la carte SD ? Action irréversible.", "¿Borrar la extracción del {0} de la tarjeta SD? No se puede deshacer.", "Eliminare l’erogazione del {0} dalla scheda SD? L’operazione è irreversibile."],
 "Kurve als CSV":["Curve as CSV", "Courbe en CSV", "Curva como CSV", "Curva in CSV"],
 "Schließen":["Close", "Fermer", "Cerrar", "Chiudi"],
-"tariere …":["taring …", "tarage …", "tarando …", "taratura …"]}/*TX*/;
+"tariere …":["taring …", "tarage …", "tarando …", "taratura …"],
+"Zubereitung":["Brew method", "Préparation", "Preparación", "Preparazione"],
+"Filterkaffee":["Pour-over", "Café filtre", "Café de filtro", "Caffè filtro"],
+"Signaltöne":["Sounds", "Signaux sonores", "Sonidos", "Suoni"],
+"leise":["quiet", "faible", "bajo", "basso"],
+"laut":["loud", "fort", "alto", "alto"],
+"Ziel erreicht, Zeit um, fertig":["target reached, time up, done", "objectif atteint, temps écoulé, terminé", "objetivo, tiempo, listo", "obiettivo, tempo scaduto, fatto"],
+"Beim geführten Brühen gibt es nichts einzulernen.":["Guided brewing needs no teaching.", "Rien à apprendre pour la préparation guidée.", "La preparación guiada no necesita aprendizaje.", "La preparazione guidata non richiede apprendimento."],
+"Laufenden Kaffee verwerfen?":["Discard the current brew?", "Annuler le café en cours ?", "¿Descartar el café en curso?", "Scartare il caffè in corso?"],
+"vom Setup auf brewdb":["from the setup on brewdb", "selon le setup sur brewdb", "del setup en brewdb", "dal setup su brewdb"],
+"Bezug wird erkannt":["shots are detected", "extraction détectée", "se detecta la extracción", "erogazione rilevata"],
+"geführt mit der Waage, ohne Erkennung":["guided with the scale, no detection", "guidé avec la balance, sans détection", "guiado con la báscula, sin detección", "guidato con la bilancia, senza rilevamento"],
+"geführt nur nach Zeit, ohne Waage":["guided by time only, no scale", "guidé au temps seul, sans balance", "guiado solo por tiempo, sin báscula", "guidato solo a tempo, senza bilancia"],
+"Nicht auf der Waage pressen":["Do not press on the scale", "Ne pas presser sur la balance", "No presiones sobre la báscula", "Non premere sulla bilancia"],
+"gesamt {0}":["total {0}", "total {0}", "total {0}", "totale {0}"],
+"Blooming":["Bloom", "Préinfusion", "Preinfusión", "Preinfusione"],
+"Blooming-Zeit":["Bloom time", "Durée de préinfusion", "Tiempo de preinfusión", "Tempo di preinfusione"],
+"Güsse":["Pours", "Versements", "Vertidos", "Versate"],
+"Gesamtzeit":["Total time", "Temps total", "Tiempo total", "Tempo totale"],
+"Pressen":["Press", "Presser", "Presionar", "Premere"],
+"Rezept":["Recipe", "Recette", "Receta", "Ricetta"],
+"aus dem Brühprofil":["from the brew profile", "du profil", "del perfil", "dal profilo"],
+"Güsse nach dem gespeicherten Ablauf":["pours follow the saved steps", "versements selon les étapes enregistrées", "vertidos según los pasos guardados", "versate secondo le fasi salvate"],
+"Güsse ohne Blooming, 0 = ohne Angabe":["pours without the bloom, 0 = not set", "versements sans la préinfusion, 0 = non défini", "vertidos sin la preinfusión, 0 = sin indicar", "versate senza la preinfusione, 0 = non indicato"],
+"Rezept speichern":["Save recipe", "Enregistrer la recette", "Guardar receta", "Salva ricetta"],
+"Gießgeschwindigkeit":["Pour rate", "Vitesse de versement", "Velocidad de vertido", "Velocità di versata"],
+"letzter Guss {0} g/s":["last pour {0} g/s", "dernier versement {0} g/s", "último vertido {0} g/s", "ultima versata {0} g/s"]}/*TX*/;
 const norm = s => s.replace(/\s+/g, ' ').trim();
 function t(de, ...args) {
   const i = LANGS.indexOf(LANG) - 1;
@@ -872,7 +919,7 @@ const kvs = (label, value) => `<span>${t(label)}: <b>${value}</b></span>`;
 function translateStatic() {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) {
-    if (n.parentNode.closest('script,style,#history,#sdTable,#sdDetail,#sdInfo,#slotTable,#partsList,#scFound,#maFound')) continue;
+    if (n.parentNode.closest('script,style,#history,#guideBox,#recipeBox,#kindInfo,#sdTable,#sdDetail,#sdInfo,#slotTable,#partsList,#scFound,#maFound')) continue;
     if (n._de === undefined) {
       const k = norm(n.nodeValue);
       if (!k || !TX[k]) continue;
@@ -944,6 +991,12 @@ async function post(url, body) {
   } catch (e) { toast(t('Fehler') + ': ' + e); }
 }
 const fmtSec = ms => (ms / 1000).toFixed(1);
+// Geführtes Brühen: Zeiten als m:ss, das Gewicht ist das aufgegossene Wasser
+let brewKind = 'espresso', guideNow = null, recipeKey = '';
+const KINDS = { espresso: 'Espresso', filter: 'Filterkaffee', aeropress: 'AeroPress' };
+const isGuided = k => k === 'filter' || k === 'aeropress';
+const fmtClock = (ms, up) => { const s = Math[up ? 'ceil' : 'floor'](ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const fmtShot = (sec, kind) => sec === undefined ? '? s' : isGuided(kind) ? fmtClock(Math.round(sec) * 1000) : sec.toFixed(1) + ' s';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** Balken setzen: value/threshold jeweils 0..1 */
@@ -954,6 +1007,74 @@ function setBar(id, value, threshold, active) {
   if (threshold == null) m.style.display = 'none';
   else { m.style.display = ''; m.style.left = Math.min(1, threshold) * 100 + '%'; }
   el.classList.toggle('active', !!active);
+}
+
+// --- Geführtes Brühen ------------------------------------------------------
+const brewSetup = async body => { const j = await post('/api/brew/setup', body); recipeKey = ''; return j; };
+function guidePress() { if (guideNow) post('/api/brew/button', { button: guideNow.buttonId }); }
+function resetTimer() {
+  if (guideNow && guideNow.brewing && !confirm(t('Laufenden Kaffee verwerfen?'))) return;
+  post('/api/timer/reset');
+}
+function renderGuide(s) {
+  const g = guideNow = s.guide || null, timed = s.kind === 'aeropress';
+  if (s.kind !== brewKind) { brewKind = s.kind; loadProfiles(); }
+  $('timerCard').classList.toggle('guided', !!g);
+  $('guideBox').classList.toggle('hidden', !g);
+  // Reiter "Kaffee": Art, Töne, Rezept
+  if (document.activeElement !== $('kindSel')) $('kindSel').value = s.kind;
+  $('kindSel').disabled = s.kindFixed;
+  $('kindInfo').textContent = s.kindFixed ? t('vom Setup auf brewdb') : t({ espresso: 'Bezug wird erkannt', filter: 'geführt mit der Waage, ohne Erkennung', aeropress: 'geführt nur nach Zeit, ohne Waage' }[s.kind]);
+  $('soundRow').classList.toggle('hidden', !g);
+  $('noTeach').classList.toggle('hidden', !g);
+  renderRecipe(s);
+  if (!g) return;
+  if (document.activeElement !== $('soundSel')) $('soundSel').value = g.sound;
+  $('guideText').textContent = g.text;
+  $('guideText').classList.toggle('act', g.act);
+  $('guideBtn').textContent = g.button;
+  const w = s.scale.weight, scaleOn = !timed && w !== undefined, left = timed && g.brewing && g.waitMs;
+  const clock = `<span>${left ? fmtClock(g.waitMs, true) : fmtClock(g.ms)}</span>`;
+  $('guideNums').innerHTML = g.dosing && scaleOn ? `<span>${w.toFixed(1)}<small> g</small></span>`
+    : !timed && (g.water !== undefined || (scaleOn && !g.done)) ? `<span>${Math.max(0, g.water || 0).toFixed(0)}<small> g</small></span>` + clock : clock;
+  // Fortschritt nach Wasser, sonst nach Zeit; Marken = Ziele der Güsse
+  const waterG = g.plan.length ? g.plan[g.plan.length - 1][1] : 0;
+  const byWater = !timed && (g.brewing || g.done) && g.water !== undefined && waterG > 0, full = byWater ? waterG : g.totalMs;
+  const pos = v => Math.max(0, Math.min(100, 100 * v / full)).toFixed(1);
+  $('guideBar').classList.toggle('hidden', !full || (g.dosing && !timed));
+  $('guideBar').innerHTML = full ? `<i style="width:${pos(byWater ? g.water : g.ms)}%"></i>` +
+    g.plan.map(p => pos(byWater ? p[1] : p[0])).filter(v => v > 1 && v < 99).map(v => `<b style="left:${v}%"></b>`).join('') : '';
+  const rate = s.scale.flow === undefined ? 0 : g.flowing ? s.scale.flow : 0, goal = g.recipe.rate;
+  $('guidePace').textContent = !g.brewing || !byWater ? '' : g.pouring ? rate.toFixed(1) + ' g/s' + (g.paceText ? ' · ' + g.paceText : goal ? ' · ' + t('Ziel') + ' ' + goal.toFixed(1) : '')
+    : g.lastGs !== undefined ? t('letzter Guss {0} g/s', g.lastGs.toFixed(1)) : '';
+  $('guidePace').style.color = g.pace === 'good' ? 'var(--ok)' : g.pace ? 'var(--warn)' : '';
+  $('guideInfo').textContent = [
+    !timed && w === undefined ? t('Waage') + ' ' + s.scale.state : '',
+    timed && !g.done && !g.brewing ? t('Nicht auf der Waage pressen') : '',
+    g.dose !== undefined ? t('Dosis {0} g', g.dose.toFixed(1)) : '',
+    g.done && g.dose && g.water !== undefined ? '1:' + (g.water / g.dose).toFixed(1) : '',
+    timed ? (g.totalMs ? t('gesamt {0}', fmtClock(g.totalMs)) : '') : waterG ? t('gesamt {0}', Math.round(waterG) + ' g') : ''].filter(Boolean).join(' · ');
+}
+/** Felder des Rezepts: Schlüssel, Beschriftung, Einheit, min, max, Schritt */
+const recipeFields = (r, timed) => [['dose', 'Kaffee', 'g', 3, 100, 0.1], ['water', 'Wasser', 'g', 20, 2000, 0.1],
+  ...(r.planned ? [] : [['bloom', 'Blooming', 'g', 0, 1000, 0.1], ['bloomTime', 'Blooming-Zeit', 's', 0, 300, 1], ['pours', 'Güsse', '', 1, 9, 1]]),
+  ...(timed ? [] : [['rate', 'Gießgeschwindigkeit', 'g/s', 0, 20, 0.1]]), ['total', 'Gesamtzeit', 's', 0, 1140, 1], ...(timed ? [['press', 'Pressen', 's', 0, 300, 1]] : [])];
+function renderRecipe(s) {
+  const g = s.guide, box = $('recipeBox');
+  box.classList.toggle('hidden', !g);
+  if (!g) { recipeKey = ''; return; }
+  const key = JSON.stringify([g.recipe, s.kind, s.recipeFixed, LANG]);
+  if (key === recipeKey) return;  // Eingaben bleiben stehen, bis sich am Gerät etwas ändert
+  recipeKey = key;
+  const r = g.recipe, fixed = s.recipeFixed;
+  box.innerHTML = `<b>${t('Rezept')}</b> <small style="color:var(--muted)">${t(fixed ? 'aus dem Brühprofil' : r.planned ? 'Güsse nach dem gespeicherten Ablauf' : 'Güsse ohne Blooming, 0 = ohne Angabe')}</small><div class="recipe" style="margin:10px 0">` +
+    recipeFields(r, s.kind === 'aeropress').map(([k, name, unit, min, max, step]) => `<label>${t(name)}${unit ? ' (' + unit + ')' : ''}<input type="number" id="rec_${k}" min="${min}" max="${max}" step="${step}" value="${Number(r[k].toFixed(1))}" required ${fixed ? 'disabled' : ''}></label>`).join('') +
+    `</div>` + (fixed ? '' : `<div class="row"><button class="primary">${t('Rezept speichern')}</button></div>`);
+}
+function saveRecipe() {
+  const recipe = {};
+  document.querySelectorAll('#recipeBox input').forEach(e => { recipe[e.id.slice(4)] = Number(e.value); });
+  brewSetup({ recipe });
 }
 
 // --- Darstellung -----------------------------------------------------------
@@ -967,10 +1088,11 @@ function render(s) {
   if (s.lang && s.lang !== LANG) setPageLang(s.lang);
   let txt = t('Bereit'), on = false;
   if (s.teach.phase !== 'idle') txt = 'Teach';
+  else if (s.guide) { on = s.guide.brewing; txt = on ? t('{0} läuft', t(KINDS[s.kind])) : t(KINDS[s.kind]); }
   else if (!s.profile.valid) txt = t('Nichts eingelernt');
   else if (s.pumpOn) { txt = t('Pumpe läuft'); on = true; }
   else if (s.live.grinderOn) txt = t('{0} läuft', s.live.grinderName || t('Mühle'));
-  if (s.live.grindMs && !s.running && !s.pumpOn && s.teach.phase === 'idle') txt += ' · ' + (s.live.grinderOn ? fmtSec(s.live.grindMs) + ' s' : t('{0} s gemahlen', fmtSec(s.live.grindMs)));
+  if (s.live.grindMs && !s.guide && !s.running && !s.pumpOn && s.teach.phase === 'idle') txt += ' · ' + (s.live.grinderOn ? fmtSec(s.live.grindMs) + ' s' : t('{0} s gemahlen', fmtSec(s.live.grindMs)));
   // Störgeräusche ändern die Anzeige nicht (bleibt "Bereit")
   st.textContent = txt; st.classList.toggle('on', on);
 
@@ -1005,7 +1127,8 @@ function render(s) {
   tEl.classList.toggle('dose', bigShowsWeight);
   tEl.style.cursor = weightKnown ? 'pointer' : '';
   $('hint').textContent = !s.profile.saveOk ? t('⚠ Speichern fehlgeschlagen – Aufnahmen gehen beim Neustart verloren!')
-                        : s.running ? t('Bezug läuft …') : '';
+                        : s.running && !s.guide ? t('Bezug läuft …') : '';
+  renderGuide(s);
   renderSetupLine(s);
   if (s.profile.slot !== lastSlot) { lastSlot = s.profile.slot; settingsLoaded = false; loadProfiles(); }
 
@@ -1071,7 +1194,7 @@ function render(s) {
   }
   document.querySelectorAll('.teachStart').forEach(b => {
     const m = b.dataset.mode;
-    b.disabled = s.teach.phase !== 'idle';
+    b.disabled = s.teach.phase !== 'idle' || !!s.guide;
   });
 
   renderTeach(s.teach);
@@ -1196,7 +1319,7 @@ function renderHistory(h) {
       g = `${e.dose.toFixed(1)} g → ${g || '?'}` + (e.g !== undefined ? ` (1:${(e.g / e.dose).toFixed(1)})` : '');
     }
     if (e.grindMs) g = [t('{0} s gemahlen', fmtSec(e.grindMs)), g].filter(Boolean).join(' · ');
-    return `<tr><td>${when}</td><td style="color:var(--muted)">${g}</td><td><b>${fmtSec(e.ms)} s</b></td></tr>`;
+    return `<tr><td>${when}</td><td style="color:var(--muted)">${g}</td><td><b>${fmtShot(e.ms / 1000, e.kind)}</b></td></tr>`;
   }).join('');
 }
 
@@ -1229,7 +1352,7 @@ function doseYield(e) {
 function unsavedShots() {
   const newest = sdShots.reduce((m, e) => e.time > m ? e.time : m, '');
   return ramShots.filter(e => e.time > newest)
-    .map(e => ({ time: e.time, s: e.ms / 1000, g: e.g, dose: e.dose, grind: e.grindMs ? e.grindMs / 1000 : undefined }));
+    .map(e => ({ time: e.time, kind: e.kind, s: e.ms / 1000, g: e.g, dose: e.dose, grind: e.grindMs ? e.grindMs / 1000 : undefined }));
 }
 function renderSd() {
   if (!sdLoaded) return;
@@ -1238,7 +1361,7 @@ function renderSd() {
   const tb = $('sdTable');
   const fresh = unsavedShots();
   if (!sdShots.length && !fresh.length) { tb.innerHTML = `<tr><td style="color:var(--muted)">${t('Noch keine Bezüge')}</td><td></td></tr>`; return; }
-  const cells = e => `<td>${fmtStamp(e.time)}</td><td style="color:var(--muted)">${doseYield(e)}</td><td><b>${e.s !== undefined ? e.s.toFixed(1) : '?'} s</b></td></tr>`;
+  const cells = e => `<td>${fmtStamp(e.time)}</td><td style="color:var(--muted)">${doseYield(e)}</td><td><b>${fmtShot(e.s, e.kind)}</b></td></tr>`;
   tb.innerHTML = fresh.map(e => '<tr>' + cells(e)).join('') + sdShots.map((e, i) =>
     `<tr class="click${e.file === sdSelFile ? ' sel' : ''}" onclick="showSdShot(${i})">` + cells(e)).join('');
 }
@@ -1261,15 +1384,16 @@ async function showSdShot(i) {
     pts = txt.split('\n').filter(l => /^\d/.test(l)).map(l => l.split(',').map(Number));
   } catch (err) { /* ohne Kurve anzeigen */ }
   if (sdSelFile !== e.file) return;  // inzwischen anderer Bezug gewählt
-  const info = [kvs('Bezugszeit', (e.s !== undefined ? e.s.toFixed(1) : '?') + ' s')];
+  const info = [kvs('Bezugszeit', fmtShot(e.s, e.kind))];
   if (e.dose !== undefined) info.push(kvs('Dosis', e.dose.toFixed(1) + ' g'));
-  if (e.g !== undefined) info.push(kvs('Ertrag', e.g.toFixed(1) + ' g'));
+  if (e.g !== undefined) info.push(kvs(isGuided(e.kind) ? 'Wasser' : 'Ertrag', e.g.toFixed(1) + ' g'));
   if (e.dose !== undefined && e.g !== undefined) info.push(kvs('Verhältnis', '1:' + (e.g / e.dose).toFixed(2)));
   if (e.grind !== undefined) info.push(kvs('Mahldauer', e.grind.toFixed(1) + ' s'));
   if (e.temp !== undefined) info.push(kvs('Kaffeekessel', e.temp.toFixed(1) + ' °C'));
   info.push(kvs('Setup', esc(e.profile || '–')));
   if (e.machine) info.push(kvs('Maschine', esc(e.machine)));
-  info.push(kvs('Zeit von', t(e.fromMachine ? 'Maschine' : 'Erkennung')));
+  if (isGuided(e.kind)) info.push(kvs('Zubereitung', t(KINDS[e.kind])));
+  else info.push(kvs('Zeit von', t(e.fromMachine ? 'Maschine' : 'Erkennung')));
   box.innerHTML = `<b>${fmtStamp(e.time)}</b><div class="kv" style="margin-top:8px">${info.join('')}</div>` +
     (pts.length > 1 ? curveSvg(pts) : `<p class="hint">${t('Keine Brühkurve (ohne Waage)')}</p>`) +
     `<div class="row"><button onclick="location.href='/api/sd/file?name=${encodeURIComponent(e.file)}&dl=1'">${t('Kurve als CSV')}</button>` +
@@ -1294,8 +1418,8 @@ function curveSvg(pts) {
          `<text x="${L - 6}" y="${yy + 4}" text-anchor="end" style="fill:var(--accent)">${Math.round(gMax * i / 4)}</text>` +
          `<text x="${L + pw + 6}" y="${yy + 4}" style="fill:#6fb7e0">${(fMax * i / 4).toFixed(fMax < 8 ? 1 : 0)}</text>`;
   }
-  const step = tMax > 40 ? 10 : 5;
-  for (let s = 0; s <= tMax; s += step) g += `<text x="${x(s)}" y="${H - 8}" text-anchor="middle">${s} s</text>`;
+  const step = tMax > 600 ? 120 : tMax > 300 ? 60 : tMax > 120 ? 30 : tMax > 40 ? 10 : 5;
+  for (let s = 0; s <= tMax; s += step) g += `<text x="${x(s)}" y="${H - 8}" text-anchor="middle">${tMax > 120 ? fmtClock(s * 1000) : s + ' s'}</text>`;
   const line = (idx, m) => pts.map(p => `${x(p[0])},${y(p[idx] || 0, m)}`).join(' ');
   return `<svg class="curve" viewBox="0 0 ${W} ${H}">${g}` +
     `<polyline points="${line(2, fMax)}" fill="none" stroke="#6fb7e0" stroke-width="1.5"/>` +
@@ -1326,7 +1450,7 @@ function renderSetupLine(s) {
   profileName = s.profile.name;
   const brew = u.coffee ? [u.coffee, u.grind ? t('Mahlgrad') + ' ' + u.grind + (sec ? ` (${sec})` : '') : sec, bdTarget(u)].filter(Boolean).join(' · ') : '';
   const gear = [u.setupSub, u.recipeMine && !u.recipeElsewhere && u.basket].filter(Boolean).join('  ·  ');
-  const html = `<b>${esc(profileName)}${s.profile.isDefault ? esc(t(' (Standard-Erkennung – Teach empfohlen)')) : ''}</b>` +
+  const html = `<b>${esc(profileName)}${s.profile.isDefault && !s.guide ? esc(t(' (Standard-Erkennung – Teach empfohlen)')) : ''}</b>` +
     (brew ? `<i>${esc(brew)}</i>` : '') + (gear ? `<span>${esc(gear)}</span>` : '');
   if ($('profileLine')._html !== html) $('profileLine').innerHTML = $('profileLine')._html = html;
 }
@@ -1401,7 +1525,7 @@ async function loadProfiles() {
       if (!id) return '';
       const also = p.slots.filter(o => o !== s && o.setup !== s.setup && (grinder ? o.grinderId : o.machineId) === id).map(o => ' · ' + t('auch in {0}', esc(o.name))).join('');
       const info = learned ? (grinder ? t('eingelernt') : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0)))
-        : grinder && s.grinders ? t('unter Erkennung eine gelernte Mühle zuordnen') : t('noch nicht eingelernt');
+        : grinder && s.grinders ? t('unter Teach-in eine gelernte Mühle zuordnen') : t('noch nicht eingelernt');
       return `<tr><td>${esc(grinder ? s.grinder : s.machine)}<br><small style="color:var(--muted)">${t(grinder ? 'Mühle' : 'Maschine')} · ${info}${also}</small></td><td style="white-space:nowrap">` +
         (active ? `<button ${small} onclick="startTeach('${grinder ? 'grinder' : 'pump'}')">${t('Einlernen')}</button> ` : '') +
         (learned ? `<button ${small} title="${t('Löschen')}" onclick="forgetGear(${id},${grinder})">🗑</button>` : '') + '</td></tr>';
@@ -1419,19 +1543,20 @@ async function loadProfiles() {
       return;
     }
     const row = (s, i, name, named, twice) => {
-      const parts = !named && (s.machineId || s.grinderId);
-      const info = parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standard-Erkennung')
+      const led = isGuided(s.kind);  // geführt: nichts einzulernen
+      const parts = !led && !named && (s.machineId || s.grinderId);
+      const info = led ? t(KINDS[s.kind]) : parts ? (s.noise ? t('{0} Störgeräusch(e)', s.noise) : '') : (s.isDefault ? t('Pumpe') + ': ' + t('Standard-Erkennung')
         : t('Pumpe: {0} Teach-Aufnahme(n) · Qualität {1}/100', s.recordings, s.quality.toFixed(0))) +
           `${s.noise ? ' · ' + t('{0} Störgeräusch(e)', s.noise) : ''}` +
           `${s.grinders ? ' · ' + t('{0} Mühle(n)', s.grinders) : ''}`;
       const active = i === p.active, empty = s.isDefault && !s.noise && !s.grinders;
       return `<table class="setup${active ? ' on' : ''}"><tr><td><b>${esc(name)}</b>${active ? ' – ' + t('aktiv') : ''}<br><small style="color:var(--muted)">${twice ? t('doppelt, bitte eins löschen') + ' · ' : ''}${info}</small></td>` +
         `<td style="white-space:nowrap">` +
-        (active ? (parts ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'detect'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
+        (active ? (parts || led ? '' : `<button style="min-width:0;padding:6px 10px" onclick="location.hash = 'detect'">${t('Einlernen')}</button> `) : `<button style="min-width:0;padding:6px 10px" onclick="slotAction('select',${i})">${t('Wählen')}</button> `) +
         (named ? `<button style="min-width:0;padding:6px 10px" title="${t('Umbenennen')}" onclick="renameSlot(${i})">✎</button> ` : '') +
         `<button style="min-width:0;padding:6px 10px" title="${t('Als Klartext ansehen')}" onclick="window.open('/api/profiles/text?slot=${i}')">${t('Klartext')}</button> ` +
         `<button style="min-width:0;padding:6px 10px" title="${t('Exportieren (Datei)')}" onclick="location.href='/api/profiles/export?slot=${i}'">⤓</button> ` +
-        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '') + soundRow(s) + '</table>';
+        (active && s.setup && (parts || empty) ? '' : `<button style="min-width:0;padding:6px 10px" title="${t('Löschen')}" onclick="deleteSlot(${i})">🗑</button>`) + `</td></tr>` + (parts ? gearRow(s, i, false) + gearRow(s, i, true) : '') + (led ? '' : soundRow(s)) + '</table>';
     };
     // Zuerst die Setups von brewdb mit ihren Plätzen, dann belegte Plätze ohne Setup. Ohne brewdb alle Plätze.
     const shown = new Set(), out = [];
@@ -1443,7 +1568,7 @@ async function loadProfiles() {
     for (const g of first(p.setups, g => g.id === on.setup)) {
       const mine = all.filter(i => p.slots[i].setup === g.id);
       first(mine, i => i === p.active).forEach(i => { const k = mine.indexOf(i); shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
-      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t(g.online ? 'eingelernt auf brewdb, Wählen lädt es' : 'noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
+      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t(isGuided(g.kind) ? KINDS[g.kind] : g.online ? 'eingelernt auf brewdb, Wählen lädt es' : 'noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
         `<td><button style="min-width:0;padding:6px 10px" onclick="takeSetup(${g.id})">${t('Wählen')}</button></td></tr></table>`);
     }
     all.forEach(i => { if (!shown.has(i) && (!linked || p.slots[i].stored)) plain(i); });
@@ -1626,7 +1751,7 @@ function renderMachine(m) {
   if (!m.connected) machineFilled = false;
 }
 // --- Reiter ------------------------------------------------------------------
-/// Setups ist wie am Tab5 eine Unterseite, erreichbar über die Titelseite und Brühen
+/// Setups ist wie am Tab5 eine Unterseite, erreichbar über die Titelseite und Kaffee
 function leaveSetups() { if (setupsFrom === 'shot') location.hash = 'shot'; }
 function showTab(name) {
   const known = name === 'setups' || [...document.querySelectorAll('nav [data-go]')].some(b => b.dataset.go === name);
@@ -1647,14 +1772,14 @@ let bdPickKind = '', bdListSeq = -1, bdResultSeq = -1, bdNow = {}, bdSetupsKey;
 const bdNum = v => LANG === 'en' ? v.toFixed(1) : v.toFixed(1).replace('.', ',');
 const bdSec = v => { const s = v.toFixed(2).replace(/0$/, ''); return LANG === 'en' ? s : s.replace('.', ','); };  // Mahldauer: 8,5 oder 2,25
 const bdTarget = o => [[o.dose, o.yield].filter(v => v !== undefined).map(v => bdNum(v) + ' g').join(' → '),
-                       o.time !== undefined ? o.time.toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
+                       o.time !== undefined ? (isGuided(brewKind) ? fmtClock(o.time * 1000) : o.time.toFixed(0) + ' s') : ''].filter(Boolean).join(' · ');
 function renderBrewdbSetup(b) {
   const off = !(b.enabled && b.hasKey);  // ohne brewdb bleibt nur die Wahl des Setups
   for (const id of ['bdRows', 'bdHint']) $(id).classList.toggle('hidden', off);
   const s = bdNow = b.setup, none = `<span style="color:var(--muted)">${t(s.known ? 'nicht gewählt' : 'lädt …')}</span>`;
   const cell = (v, sub) => (v ? `<b>${esc(v)}</b>` : none) + (sub ? `<small>${esc(sub)}</small>` : '');
   if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
-  $('bdRowTarget').classList.toggle('hidden', !bdTarget(s));
+  $('bdRowTarget').classList.toggle('hidden', isGuided(brewKind) || !bdTarget(s));
   const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
   const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : s.basket), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
   const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = mineHere ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
