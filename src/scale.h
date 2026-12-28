@@ -117,6 +117,11 @@ bool pfTarePending();
 bool tarePending();
 /// Tariert und zieht das Siebträgergewicht ab (Anzeige startet negativ).
 void tareForDose();
+/**
+ * Mühlenstart: tariert passend zu dem, was auf der Waage liegt, sobald das Gewicht ruhig ist (höchstens 3 s).
+ * Leerer Siebträger -> auf 0, sonst auf -Siebträger. Wurde eben mit Siebträger tariert, bleibt diese Tara.
+ */
+void tareForGrinder();
 /// Tariert mit aufgelegtem leerem Siebträger auf 0 und startet die Dosier-Anzeige
 /// (danach steht dort direkt das Kaffeemehl).
 void tareWithPortafilter();

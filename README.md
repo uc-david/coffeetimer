@@ -345,7 +345,10 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
 
      Nachmahlen tariert nicht erneut – solange die Waage plausibel Kaffeemehl zeigt (0–40 g). Zeigt sie etwas
      anderes (z. B. den Siebträger, −Siebträger, nach Reset oder Tara an der Waage), wird beim Mühlenstart
-     wieder ganz normal tariert. Startet die Mühle innerhalb von 10 s nach ihrem Stopp erneut, gilt das als
+     wieder ganz normal tariert. Ausnahme: Wurde in den letzten 15 min mit aufgelegtem Siebträger tariert, zeigt
+     die Waage ohne ihn schon −Siebträger. Diese Tara bleibt, denn sie enthält das eben gewogene statt des
+     gespeicherten Gewichts. Schwingt die Waage noch, weil der Siebträger gerade erst abgenommen wurde, wird
+     bis zu 3 s auf Ruhe gewartet. Startet die Mühle innerhalb von 10 s nach ihrem Stopp erneut, gilt das als
      derselbe Mahlvorgang (keine neue Tara). Während eines Bezugs wird nie wegen der Mühle tariert.
      Als Dosis gilt der letzte ruhige Wert zwischen 3 und 40 g, frühestens 2 s nach der Tara; sie gehört zum
      nächsten Bezug, wenn der innerhalb von 15 min folgt. Wird die Mühle weniger als 5 s vor einem Bezugsstart
@@ -367,7 +370,8 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
   ist – auch im Dosier-Modus, wenn statt Kaffeemehl der Siebträger angezeigt wird. Sie tariert auf 0. Weicht
   das gemessene Gewicht höchstens 1,5 g vom gespeicherten ab, wird es dabei übernommen (größere Abweichungen,
   z. B. Kaffeereste im Sieb, ändern den gespeicherten Wert nicht). Schwankt das Gewicht (Finger auf der Waage),
-  wird bis zu 3 s auf Ruhe gewartet; wird es nicht ruhig, wird nicht tariert. Startet die Mühle in dieser Zeit,
+  wird bis zu 3 s auf Ruhe gewartet; wird es nicht ruhig oder der Siebträger vorher abgenommen, wird nicht
+  tariert. Startet die Mühle in dieser Zeit und liegt er noch auf der Waage,
   wird sofort mit Siebträger auf 0 tariert. Der folgende Mühlenstart tariert nicht noch einmal. Ohne
   Tastendruck übernimmt das die Mühlen-Tara.
 - **Tara-Prüfung:** Nach jeder Tara wird geprüft (sobald das Gewicht ruhig ist), ob die Waage sie ausgeführt

@@ -410,7 +410,7 @@ void App::handleGrinder(const AudioFrame& f) {
     ++grinderStarts_;
     // Nachmahlen nur, wenn die Waage plausibel Kaffeemehl zeigt (0–40 g) – dann
     // bleibt die erste Portion. Alles andere (Siebträger statt Mehl, -Siebträger,
-    // nach Reset oder Tara an der Waage) -> wieder ganz normal tarieren.
+    // nach Reset oder Tara an der Waage) -> die Waage entscheidet, ob neu tariert wird.
     const float shown = scale::weight();
     const bool recent = scale::doseMode() && f.timestampMs - doseTareMs_ < cfg::kDoseValidMs &&
                         !isnan(shown) && shown > -2.0f && shown <= cfg::kMaxDoseG;
@@ -420,11 +420,9 @@ void App::handleGrinder(const AudioFrame& f) {
     grindTopUp_ = recent || (grind_.pendingMs() && grind_.sinceEndMs(f.timestampMs) < cfg::kGrindTopUpMs);
     // Läuft ein Bezug, ist es keine Mühle (oder sie stört nur): nie mitten im Bezug tarieren
     if (sc.grindTare && scale::connected() && !recent && !timer_.running()) {
-      // Steht der leere Siebträger schon auf der Waage (oder wartet die Taste noch auf
-      // ruhiges Gewicht – die Mühle vibriert): auf 0 tarieren, sonst auf -Siebträger
-      // (mit gefülltem Siebträger darauf steht dann die Dosis)
-      if (scale::pfTarePending() || scale::portafilterOnScale(5.0f)) scale::tareWithPortafilter();
-      else scale::tareForDose();
+      // Leerer Siebträger auf der Waage: auf 0, sonst auf -Siebträger (mit gefülltem
+      // Siebträger darauf steht dann die Dosis). Die Waage entscheidet, sobald sie ruhig ist.
+      scale::tareForGrinder();
       prevDoseG_ = doseG_;
       prevDoseAtMs_ = doseAtMs_;
       grinderTareMs_ = f.timestampMs ? f.timestampMs : 1;
