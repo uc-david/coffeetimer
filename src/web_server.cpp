@@ -146,7 +146,7 @@ void handleBrewSetup() {
   const char* const wrong = TR("Ungültige Werte", "Invalid values", "Valeurs invalides", "Valores no válidos", "Valori non validi");
 
   if (in["kind"].is<const char*>()) {
-    if (kindFixed) return sendOk(false, TR("Die Zubereitung legt das Setup auf brewdb fest", "The brew method is set by the setup on brewdb", "La préparation est définie par le setup sur brewdb", "La preparación la define el setup en brewdb", "La preparazione è definita dal setup su brewdb"));
+    if (kindFixed) return sendOk(false, TR("Die Zubereitung legt das Setup auf Open Coffee Lab fest", "The brew method is set by the setup on Open Coffee Lab", "La préparation est définie par le setup sur Open Coffee Lab", "La preparación la define el setup en Open Coffee Lab", "La preparazione è definita dal setup su Open Coffee Lab"));
     const String code = in["kind"].as<String>();
     for (const filter::Kind k : {filter::Kind::Espresso, filter::Kind::Filter, filter::Kind::Timed}) {
       if (code != kindCode(k)) continue;
@@ -165,7 +165,7 @@ void handleBrewSetup() {
   }
   JsonObject rec = in["recipe"];
   if (rec.isNull()) return sendOk(false, wrong);
-  if (recipeFixed) return sendOk(false, TR("Das Rezept kommt vom Brühprofil auf brewdb", "The recipe comes from the brew profile on brewdb", "La recette vient du profil sur brewdb", "La receta viene del perfil en brewdb", "La ricetta arriva dal profilo su brewdb"));
+  if (recipeFixed) return sendOk(false, TR("Das Rezept kommt vom Brühprofil auf Open Coffee Lab", "The recipe comes from the brew profile on Open Coffee Lab", "La recette vient du profil sur Open Coffee Lab", "La receta viene del perfil en Open Coffee Lab", "La ricetta arriva dal profilo su Open Coffee Lab"));
   filter::Recipe r = s.filterRecipe;
   float bloomS = r.bloomS, pours = r.pours, totalS = r.totalS, pressS = r.pressS;
   if (!readNumber(rec["dose"], filter::kMinDoseG, filter::kMaxDoseG, r.doseG) || !readNumber(rec["water"], 20.0f, 2000.0f, r.waterG) ||
@@ -1034,7 +1034,7 @@ void begin() {
     sendOk(true, TR("Befehl gesendet", "Command sent", "Commande envoyée", "Orden enviada", "Comando inviato"));
   });
   // Erkennungsquelle: Body {"mode": 0|1|2, "thresholdDb": x}
-  // brewdb.coffee: {"enabled", "key"}; leerer Schlüssel = entfernen, fehlender = behalten
+  // opencoffeelab.com: {"enabled", "key"}; leerer Schlüssel = entfernen, fehlender = behalten
   server.on("/api/brewdb", HTTP_POST, [] {
     JsonDocument in;
     if (deserializeJson(in, server.arg("plain"))) return sendOk(false, TR("Ungültiges JSON", "Invalid JSON", "JSON invalide", "JSON no válido", "JSON non valido"));
@@ -1044,7 +1044,7 @@ void begin() {
       String k = in["key"].as<String>();
       k.trim();
       if (k.length() && !brewdb::validKey(k.c_str())) {
-        return sendOk(false, TR("Das ist kein Schlüssel von brewdb (er beginnt mit bdb_)", "This is not a brewdb key (it starts with bdb_)", "Ce n’est pas une clé brewdb (elle commence par bdb_)", "No es una clave de brewdb (empieza por bdb_)", "Non è una chiave brewdb (inizia con bdb_)"));
+        return sendOk(false, TR("Das ist kein Schlüssel von Open Coffee Lab (er beginnt mit bdb_)", "This is not a Open Coffee Lab key (it starts with bdb_)", "Ce n’est pas une clé Open Coffee Lab (elle commence par bdb_)", "No es una clave de Open Coffee Lab (empieza por bdb_)", "Non è una chiave Open Coffee Lab (inizia con bdb_)"));
       }
       strlcpy(c.key, k.c_str(), sizeof(c.key));
     }
@@ -1052,7 +1052,7 @@ void begin() {
     brewdb::setConfig(c);
     if (c.enabled) brewdb::test();
     sendOk(true, c.enabled ? TR("Gespeichert – Verbindung wird geprüft …", "Saved – checking the connection …", "Enregistré – vérification de la connexion …", "Guardado – comprobando la conexión …", "Salvato – verifica della connessione …")
-                           : TR("brewdb ausgeschaltet", "brewdb switched off", "brewdb désactivé", "brewdb desactivado", "brewdb disattivato"));
+                           : TR("Open Coffee Lab ausgeschaltet", "Open Coffee Lab switched off", "Open Coffee Lab désactivé", "Open Coffee Lab desactivado", "Open Coffee Lab disattivato"));
   });
   // Auswahl von brewdb: {"load": "recipes"}, {"search": "Text"}, {"recipe": id}, {"coffee": id}, {"setup": id, "slot": n} (slot ab 0: diesen Platz dafür leeren),
   // {"loadSounds": Setup}, {"saveSounds": Setup}, {"grind": "14"},
@@ -1081,7 +1081,7 @@ void begin() {
       const float t = in["grindTime"];
       ok = t <= 600.0f && brewdb::setGrindTime(t > 0.0f ? t : NAN);
     }
-    sendOk(ok, ok ? "" : TR("brewdb ist gerade nicht bereit, bitte noch einmal versuchen", "brewdb is not ready right now, please try again", "brewdb n’est pas prêt, réessaie", "brewdb no está listo, inténtalo de nuevo", "brewdb non è pronto, riprova"));
+    sendOk(ok, ok ? "" : TR("Open Coffee Lab ist gerade nicht bereit, bitte noch einmal versuchen", "Open Coffee Lab is not ready right now, please try again", "Open Coffee Lab n’est pas prêt, réessaie", "Open Coffee Lab no está listo, inténtalo de nuevo", "Open Coffee Lab non è pronto, riprova"));
   });
   // Ergebnis von "load" bzw. "search"
   server.on("/api/brewdb/choices", HTTP_GET, [] {
@@ -1113,7 +1113,7 @@ void begin() {
       brewdb::stopImport();
       return sendOk(true, TR("Hochladen angehalten", "Upload stopped", "Envoi arrêté", "Subida detenida", "Caricamento interrotto"));
     }
-    if (!brewdb::startImport()) return sendOk(false, TR("Keine Bezüge auf der SD-Karte oder brewdb ausgeschaltet", "No shots on the SD card or brewdb is switched off", "Aucune extraction sur la carte SD ou brewdb désactivé", "Sin extracciones en la tarjeta SD o brewdb desactivado", "Nessuna erogazione sulla scheda SD o brewdb disattivato"));
+    if (!brewdb::startImport()) return sendOk(false, TR("Keine Bezüge auf der SD-Karte oder Open Coffee Lab ausgeschaltet", "No shots on the SD card or Open Coffee Lab is switched off", "Aucune extraction sur la carte SD ou Open Coffee Lab désactivé", "Sin extracciones en la tarjeta SD o Open Coffee Lab desactivado", "Nessuna erogazione sulla scheda SD o Open Coffee Lab disattivato"));
     sendOk(true, TR("Bezüge werden hochgeladen …", "Uploading shots …", "Envoi des extractions …", "Subiendo extracciones …", "Caricamento delle erogazioni …"));
   });
   server.on("/api/vibration", HTTP_POST, [] {

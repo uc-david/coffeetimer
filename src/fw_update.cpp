@@ -38,7 +38,7 @@ extern "C" bool verifyRollbackLater() { return true; }
 
 namespace {
 
-constexpr const char* kReleases = "https://github.com/uc-david/coffeetimer/releases/";
+constexpr const char* kReleases = "https://github.com/opencoffeelab/coffeetimer/releases/";
 constexpr uint32_t kFirstCheckMs = 120000;      ///< nach dem Start erst alles andere verbinden lassen
 constexpr uint32_t kCheckMs = 24UL * 3600000;   ///< danach einmal am Tag
 constexpr uint32_t kCheckRetryMs = 3600000;     ///< nach einem Fehler

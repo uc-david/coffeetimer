@@ -2,9 +2,9 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file brewdb.h
- * @brief Bezüge automatisch ins Tagebuch auf brewdb.coffee laden (optional).
+ * @brief Bezüge automatisch ins Tagebuch auf opencoffeelab.com laden (optional).
  *
- * Das Gerät meldet sich mit einem Schlüssel an, den man auf brewdb.coffee unter
+ * Das Gerät meldet sich mit einem Schlüssel an, den man auf opencoffeelab.com unter
  * Geräte erzeugt. Das Passwort des Kontos kennt es nie.
  *
  * Kaffee, Brühprofil und Mahlgrad lassen sich am Gerät oder auf brewdb wählen. brewdb
@@ -28,7 +28,7 @@ namespace brewdb {
 
 struct Config {
   bool enabled = false;
-  char key[68] = {};  ///< verlässt das Gerät nur in Richtung brewdb.coffee
+  char key[68] = {};  ///< verlässt das Gerät nur in Richtung opencoffeelab.com
 };
 
 /// Einstellungen laden, wartende Bezüge zählen (nach settings::begin()).

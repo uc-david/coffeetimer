@@ -28,7 +28,7 @@
  *   machine         optionale La-Marzocco-Maschine über Bluetooth (Bezug, Status, Steuerung)
  *   ble_bus         gemeinsamer Bluetooth-Stack für Waage und Maschine
  *   shot_recorder   Brühkurve und Angaben des laufenden Bezugs
- *   brewdb          Bezüge an brewdb.coffee senden (optional)
+ *   brewdb          Bezüge an opencoffeelab.com senden (optional)
  *   settings        Persistenz (Profile im LittleFS, kleine Werte im NVS)
  */
 #include <M5Unified.h>

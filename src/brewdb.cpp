@@ -2,7 +2,7 @@
 // Copyright (C) 2026 uc-david
 /**
  * @file brewdb.cpp
- * @brief Warteschlange und Versand an brewdb.coffee (siehe brewdb.h).
+ * @brief Warteschlange und Versand an opencoffeelab.com (siehe brewdb.h).
  */
 #include "brewdb.h"
 
@@ -28,7 +28,7 @@
 
 namespace {
 
-constexpr const char* kUrl = "https://brewdb.coffee/api/v1";
+constexpr const char* kUrl = "https://opencoffeelab.com/api/v1";
 constexpr const char* kDir = "/brewdb";
 constexpr size_t kMaxListed = 30;          ///< mehr Setups nennt brewdb nicht
 constexpr size_t kMaxQueue = 50;           ///< danach fällt der älteste Bezug weg
@@ -321,13 +321,13 @@ void runJob(Link& link, const char* key, uint32_t gen) {
   String msg;
   std::vector<brewdb::Choice> items;
   if (!ok) {
-    if (code <= 0) msg = TR("brewdb.coffee nicht erreichbar", "brewdb.coffee not reachable", "brewdb.coffee injoignable", "brewdb.coffee no accesible", "brewdb.coffee non raggiungibile");
+    if (code <= 0) msg = TR("opencoffeelab.com nicht erreichbar", "opencoffeelab.com not reachable", "opencoffeelab.com injoignable", "opencoffeelab.com no accesible", "opencoffeelab.com non raggiungibile");
     else if (code == 401) msg = TR("Schlüssel ungültig oder widerrufen", "Key invalid or revoked", "Clé invalide ou révoquée", "Clave no válida o revocada", "Chiave non valida o revocata");
-    else if (code == 404 && j.shot) msg = TR("Bezug ist (noch) nicht auf brewdb", "Shot is not on brewdb (yet)", "Extraction pas (encore) sur brewdb", "La extracción (aún) no está en brewdb", "Erogazione non (ancora) su brewdb");
+    else if (code == 404 && j.shot) msg = TR("Bezug ist (noch) nicht auf Open Coffee Lab", "Shot is not on Open Coffee Lab (yet)", "Extraction pas (encore) sur Open Coffee Lab", "La extracción (aún) no está en Open Coffee Lab", "Erogazione non (ancora) su Open Coffee Lab");
     else if (code == 409) msg = TR("Kein eigenes Brühprofil passt zu diesem Bezug", "None of your brew profiles fits this shot", "Aucun de tes profils ne correspond", "Ningún perfil tuyo corresponde", "Nessun tuo profilo corrisponde");
-    else if (code == 404) msg = TR("Auf brewdb nicht mehr vorhanden", "No longer available on brewdb", "N’existe plus sur brewdb", "Ya no existe en brewdb", "Non più presente su brewdb");
+    else if (code == 404) msg = TR("Auf Open Coffee Lab nicht mehr vorhanden", "No longer available on Open Coffee Lab", "N’existe plus sur Open Coffee Lab", "Ya no existe en Open Coffee Lab", "Non più presente su Open Coffee Lab");
     else if (code == 429) msg = TR("Zu viele Anfragen, bitte später noch einmal", "Too many requests, please try later", "Trop de requêtes, réessaie plus tard", "Demasiadas solicitudes, inténtalo más tarde", "Troppe richieste, riprova più tardi");
-    else msg = String(TR("Fehler bei brewdb", "brewdb error", "Erreur brewdb", "Error de brewdb", "Errore di brewdb")) + " (HTTP " + code + ")";
+    else msg = String(TR("Fehler bei Open Coffee Lab", "Open Coffee Lab error", "Erreur Open Coffee Lab", "Error de Open Coffee Lab", "Errore di Open Coffee Lab")) + " (HTTP " + code + ")";
   } else if (j.kind == Job::Kind::Change) {
     takeSetup(a, j.slot);
     if (j.slot != slot) setupWanted = true;
@@ -608,8 +608,8 @@ int syncSounds(Link& link, const char* key, uint32_t gen) {
     soundJob = SoundJob{};
     const bool load = todo.mode != SoundJob::Mode::Save;
     if (broken) jobResult = TR("Aufnahmen konnten nicht übernommen werden", "Recordings could not be applied", "Enregistrements non repris", "No se pudieron aplicar las grabaciones", "Registrazioni non applicate");
-    else if (load ? loaded : saved) jobResult = load ? TR("Aufnahmen von brewdb geladen", "Recordings loaded from brewdb", "Enregistrements chargés depuis brewdb", "Grabaciones cargadas de brewdb", "Registrazioni caricate da brewdb")
-                                                     : TR("Aufnahmen auf brewdb gesichert", "Recordings saved to brewdb", "Enregistrements sauvegardés sur brewdb", "Grabaciones guardadas en brewdb", "Registrazioni salvate su brewdb");
+    else if (load ? loaded : saved) jobResult = load ? TR("Aufnahmen von Open Coffee Lab geladen", "Recordings loaded from Open Coffee Lab", "Enregistrements chargés depuis Open Coffee Lab", "Grabaciones cargadas de Open Coffee Lab", "Registrazioni caricate da Open Coffee Lab")
+                                                     : TR("Aufnahmen auf Open Coffee Lab gesichert", "Recordings saved to Open Coffee Lab", "Enregistrements sauvegardés sur Open Coffee Lab", "Grabaciones guardadas en Open Coffee Lab", "Registrazioni salvate su Open Coffee Lab");
     if (broken || (load ? loaded : saved)) ++jobSeq;
   }
   return 0;
@@ -1404,12 +1404,12 @@ String stateText() {
     case State::Ok: {
       std::lock_guard<std::mutex> lock(mtx);
       if (!setup_.known) return TR("verbunden", "connected", "connecté", "conectado", "connesso");
-      if (setup_.coffee.isEmpty()) return TR("verbunden, auf brewdb ist noch kein Kaffee eingestellt", "connected, no coffee selected on brewdb yet", "connecté, aucun café choisi sur brewdb", "conectado, aún sin café elegido en brewdb", "connesso, nessun caffè scelto su brewdb");
+      if (setup_.coffee.isEmpty()) return TR("verbunden, auf Open Coffee Lab ist noch kein Kaffee eingestellt", "connected, no coffee selected on Open Coffee Lab yet", "connecté, aucun café choisi sur Open Coffee Lab", "conectado, aún sin café elegido en Open Coffee Lab", "connesso, nessun caffè scelto su Open Coffee Lab");
       return String(TR("verbunden, Kaffee: ", "connected, coffee: ", "connecté, café : ", "conectado, café: ", "connesso, caffè: ")) + setup_.coffee;
     }
     case State::BadKey: return TR("Schlüssel ungültig oder widerrufen", "Key invalid or revoked", "Clé invalide ou révoquée", "Clave no válida o revocada", "Chiave non valida o revocata");
-    case State::Blocked: return TR("Das Konto auf brewdb ist nicht freigeschaltet", "The brewdb account is not active", "Le compte brewdb n’est pas actif", "La cuenta de brewdb no está activa", "L’account brewdb non è attivo");
-    case State::Network: return TR("brewdb.coffee nicht erreichbar, neuer Versuch folgt", "brewdb.coffee not reachable, will retry", "brewdb.coffee injoignable, nouvel essai à suivre", "brewdb.coffee no accesible, se reintentará", "brewdb.coffee non raggiungibile, nuovo tentativo a breve");
+    case State::Blocked: return TR("Das Konto auf Open Coffee Lab ist nicht freigeschaltet", "The Open Coffee Lab account is not active", "Le compte Open Coffee Lab n’est pas actif", "La cuenta de Open Coffee Lab no está activa", "L’account Open Coffee Lab non è attivo");
+    case State::Network: return TR("opencoffeelab.com nicht erreichbar, neuer Versuch folgt", "opencoffeelab.com not reachable, will retry", "opencoffeelab.com injoignable, nouvel essai à suivre", "opencoffeelab.com no accesible, se reintentará", "opencoffeelab.com non raggiungibile, nuovo tentativo a breve");
     case State::Server: return String(TR("Fehler am Server, neuer Versuch folgt", "Server error, will retry", "Erreur du serveur, nouvel essai à suivre", "Error del servidor, se reintentará", "Errore del server, nuovo tentativo a breve")) + " (HTTP " + httpCode.load() + ")";
     case State::NoMemory: return TR("Zu wenig Speicher, neuer Versuch folgt", "Not enough memory, will retry", "Mémoire insuffisante, nouvel essai à suivre", "Memoria insuficiente, se reintentará", "Memoria insufficiente, nuovo tentativo a breve");
   }

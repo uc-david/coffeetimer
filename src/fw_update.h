@@ -5,7 +5,7 @@
  * @brief Online-Update: neue Firmware von GitHub laden, prüfen und installieren.
  *
  * Einmal am Tag fragt das Gerät nach der neuesten Version. Installiert wird nur, was der
- * Benutzer am Display, auf der Webseite oder auf brewdb.coffee freigibt.
+ * Benutzer am Display, auf der Webseite oder auf opencoffeelab.com freigibt.
  *
  * Jede Firmware ist signiert (tools/release.py, öffentlicher Schlüssel in update_key.h). Ohne
  * gültige Signatur wird nichts geladen, auch wenn GitHub oder brewdb falsche Daten liefern.

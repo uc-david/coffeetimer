@@ -1031,7 +1031,7 @@ void begin() {
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   canvas.createSprite(kW, kH);
-  recorder::begin(brewdb::add);  // Bezüge an brewdb.coffee senden (falls eingerichtet)
+  recorder::begin(brewdb::add);  // Bezüge an opencoffeelab.com senden (falls eingerichtet)
 }
 
 void loop() {

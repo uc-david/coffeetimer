@@ -27,7 +27,7 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 - **Sprachen:** Deutsch, English, Français, Español, Italiano – Display, Webseite und Meldungen.
 - **Uhrzeit** per NTP, gespeichert in der eingebauten RTC (läuft auch ohne WLAN weiter).
 - **Webseite** mit allen Einstellungen, Historie, Sicherung der Setups als Datei, Diagnosebericht und Firmware-Update.
-- **Online-Update:** neue Versionen direkt am Gerät, auf seiner Webseite oder über brewdb.coffee installieren.
+- **Online-Update:** neue Versionen direkt am Gerät, auf seiner Webseite oder über opencoffeelab.com installieren.
 - **Akkuanzeige** (am Tab5 aus Spannung und Strom geschätzt, auch beim Laden), Firmware-Update über WLAN, Access-Point zur Ersteinrichtung.
 
 ## Hardware
@@ -134,7 +134,7 @@ Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280
 ### Geführtes Brühen (Filterkaffee und AeroPress)
 
 Jedes Setup hat eine **Zubereitung**: *Espresso*, *Filterkaffee* oder *AeroPress*. Einstellen unter *Kaffee* (Tab5 und
-Webseite; am CoreS3 über die Webseite). Kommt das Setup von brewdb, gilt die Zubereitung von dort. Bei Filterkaffee und
+Webseite; am CoreS3 über die Webseite). Kommt das Setup von Open Coffee Lab, gilt die Zubereitung von dort. Bei Filterkaffee und
 AeroPress ist die Erkennung aus, es gibt nichts einzulernen.
 
 **Filterkaffee** läuft über die Waage:
@@ -151,7 +151,7 @@ Ohne Waage führt das Gerät nach Zeit: mit **START** beginnen.
 **AeroPress** läuft nur nach Zeit, die Waage wird dabei nicht benutzt. **Nicht auf der Waage pressen**, der Druck kann sie
 beschädigen. **START** beim Aufgießen, dann *Ziehen lassen*, *Langsam pressen*, **FERTIG**.
 
-- **Rezept:** Kaffee, Wasser, Blooming, Güsse, Gesamtzeit und Pressen kommen vom gewählten Brühprofil auf brewdb. Ohne
+- **Rezept:** Kaffee, Wasser, Blooming, Güsse, Gesamtzeit und Pressen kommen vom gewählten Brühprofil auf Open Coffee Lab. Ohne
   Brühprofil lassen sie sich unter *Kaffee* einstellen.
 - **Gießgeschwindigkeit:** Beim Gießen zeigt das Gerät g/s mit einem grünen Zielbereich und *schneller gießen*, *gut so* oder
   *langsamer gießen*, danach den Mittelwert des Gusses. Das Ziel steht im Brühprofil (üblich für die V60: 4–8 g/s), ohne Ziel gibt es
@@ -161,29 +161,29 @@ beschädigen. **START** beim Aufgießen, dann *Ziehen lassen*, *Langsam pressen*
 - **RESET** während des Brühens verwirft den Kaffee, am Display erst nach dem zweiten Tippen.
 - In Historie und Tagebuch steht statt des Ertrags das aufgegossene **Wasser**.
 
-### Bezüge automatisch an brewdb.coffee senden
+### Bezüge automatisch an opencoffeelab.com senden
 
-Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [brewdb.coffee](https://brewdb.coffee) laden: Zeit, Dosis,
+Der Coffee Timer kann jeden Bezug in dein Tagebuch auf [opencoffeelab.com](https://opencoffeelab.com) laden: Zeit, Dosis,
 Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und mit Waage die Brühkurve.
 
-1. Auf brewdb.coffee anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
-2. Auf der Webseite des Geräts unter *Bezüge an brewdb.coffee senden* den Schlüssel eintragen und **Übernehmen**.
+1. Auf opencoffeelab.com anmelden, *Geräte* öffnen und einen Schlüssel erzeugen.
+2. Auf der Webseite des Geräts unter *Verbindung zu opencoffeelab.com* den Schlüssel eintragen und **Übernehmen**.
    Am Tab5 geht das auch direkt: *Menü → Kaffee → SCHLÜSSEL*.
-3. Auf brewdb.coffee unter *Geräte* Maschine und Mühle anlegen und daraus ein **Setup** zusammenstellen.
+3. Auf opencoffeelab.com unter *Geräte* Maschine und Mühle anlegen und daraus ein **Setup** zusammenstellen.
    Alles baut darauf auf: **Setup** (Maschine + Mühle) → **Brühprofil** (Kaffee + Setup + Sieb + Brühwerte) → **Bezug**.
-   Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Brühprofil. Es wechselt mit dem Brühprofil, geändert wird es auf brewdb.coffee.
+   Ein anderes Sieb braucht andere Werte und ist deshalb ein eigenes Brühprofil. Es wechselt mit dem Brühprofil, geändert wird es auf opencoffeelab.com.
 4. Unter *Kaffee → Setup → WECHSELN* (Tab5: Taste *KAFFEE* auf der Hauptseite; Webseite auch mit *SETUP* auf der Titelseite) das Setup **wählen**. Danach Pumpe und Mühle **einlernen**. Die Erkennung
    hängt an den Geräten: Pumpengeräusch, Empfindlichkeit und Vibration an der Maschine, das Mahlgeräusch an der Mühle,
    Störgeräusche am Setup. Eine Maschine oder Mühle, die in mehreren Setups steckt, lernst du nur einmal ein. Alles
    wechselt mit dem Setup, auch ohne WLAN. Aufnahmen ohne Setup bekommt das erste gewählte. Sind dabei mehrere Mühlen
    eingelernt, unter *Teach-in* mit *ZUORDNEN* die richtige wählen, die übrigen bleiben.
-   Bisherige Aufnahmen teilt das Gerät beim ersten Kontakt mit brewdb selbst auf, die alten Dateien bleiben im Ordner
+   Bisherige Aufnahmen teilt das Gerät beim ersten Kontakt mit Open Coffee Lab selbst auf, die alten Dateien bleiben im Ordner
    `/sicherung` seines Speichers. Ein Gerät merkt sich bis zu fünf Setups. Für weitere zuerst eins löschen: Das entfernt
-   nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf brewdb bleibt alles. Sind alle Plätze belegt und du wählst ein
-   weiteres, fragt das Gerät, welches dafür weg soll. Bekommt das Gerät auf brewdb ein
+   nur Aufnahmen am Gerät, die kein anderes Setup braucht, auf Open Coffee Lab bleibt alles. Sind alle Plätze belegt und du wählst ein
+   weiteres, fragt das Gerät, welches dafür weg soll. Bekommt das Gerät auf Open Coffee Lab ein
    anderes Setup, wechselt es von selbst dorthin.
 5. Unter *Kaffee* einstellen, was du gerade zubereitest:
-   1. **Kaffee** aus der brewdb-Datenbank. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
+   1. **Kaffee** aus der Datenbank von Open Coffee Lab. Er bringt dein Brühprofil zu diesem Kaffee mit, falls es eines gibt.
    2. **Brühprofil** (eigene und gemerkte): Es bringt Mahlgrad und Ziel mit. Der Tab5 zeigt nur die des gewählten
       Kaffees, *ALLE* auch die übrigen. Bei fremden Profilen bleiben deine Maschine und Mühle eingetragen.
       Gehört ein eigenes zu einem anderen Setup, steht das dabei; *KOPIEREN* legt eins für dieses an.
@@ -194,41 +194,41 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
 
    **Neues Brühprofil am Tab5:** *Brühprofil → WÄHLEN*, dann bei einem vorhandenen *KOPIEREN* oder unten *NEU*. Name,
    Kaffee, Dosis, Ertrag, Zeit, Mahlgrad und Mahldauer anpassen und *ANLEGEN*. Kopien gelten für den gerade gewählten Kaffee.
-   Das Profil ist auf brewdb zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
+   Das Profil ist auf Open Coffee Lab zunächst privat und sofort ausgewählt. Die Vorlage bleibt unverändert.
 
 ### Gerät mitnehmen oder tauschen
 
 - **WLAN:** Das Gerät merkt sich bis zu fünf WLANs und verbindet sich mit dem, das da ist, auch wenn es eingeschaltet den Ort
   wechselt. Sind mehrere da, gewinnt das zuletzt gewählte. Tab5: *Menü → Gerät → WLAN → ÄNDERN*, dort auch *VERGESSEN*.
 - **Eingelerntes:** Pumpe mit Einstellungen und Vibration (je Maschine), Mahlgeräusch (je Mühle), Störgeräusche und Ruhe (je Setup)
-  samt KI-Trainingsdaten sichert das Gerät etwa 10 s nach der letzten Änderung auf brewdb. Das sind Klangbilder, keine Tonaufnahmen.
-- **Setup holen:** *Setups → WÄHLEN* legt ein Setup von brewdb auf einen Platz und lädt, was dazu eingelernt ist. Das Setup
+  samt KI-Trainingsdaten sichert das Gerät etwa 10 s nach der letzten Änderung auf Open Coffee Lab. Das sind Klangbilder, keine Tonaufnahmen.
+- **Setup holen:** *Setups → WÄHLEN* legt ein Setup von Open Coffee Lab auf einen Platz und lädt, was dazu eingelernt ist. Das Setup
   wechselt nie von selbst mit dem WLAN.
-- **Woanders neu eingelernt:** Dann steht beim Setup *neuere Aufnahmen auf brewdb*, *LADEN* holt sie. Wurde an zwei Geräten
-  Verschiedenes eingelernt, entscheidest du: *LADEN* nimmt die von brewdb, *SICHERN* die vom Gerät.
+- **Woanders neu eingelernt:** Dann steht beim Setup *neuere Aufnahmen auf Open Coffee Lab*, *LADEN* holt sie. Wurde an zwei Geräten
+  Verschiedenes eingelernt, entscheidest du: *LADEN* nimmt die von Open Coffee Lab, *SICHERN* die vom Gerät.
 - **Nur am Gerät** bleiben WLAN-Passwörter, der Zugang zur La Marzocco und die gekoppelte Waage.
 
-Änderst du etwas auf brewdb, übernimmt es der Tab5 innerhalb einer Minute, solange das Display an ist, sonst kurz nach
+Änderst du etwas auf Open Coffee Lab, übernimmt es der Tab5 innerhalb einer Minute, solange das Display an ist, sonst kurz nach
 dem Aufwecken. Während eines Bezugs oder beim Mahlen fragt er nicht nach.
 
 Die Auswahl gilt für alle neuen Bezüge. Jedes Setup merkt sich seine eigene: Wer es wechselt,
-wechselt damit Erkennung, Kaffee und Brühprofil. Ohne brewdb zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
+wechselt damit Erkennung, Kaffee und Brühprofil. Ohne Open Coffee Lab zeigt *Setups* die fünf Plätze mit frei wählbaren Namen. Gibt es zu einem Kaffee kein Brühprofil, kommt der
 Mahlgrad vom letzten Bezug mit diesem Kaffee. Neue Setups entstehen
-nur auf brewdb.
+nur auf Open Coffee Lab.
 
 Die Bezüge sind dort privat, bis du einen als Brühprofil veröffentlichst. Ohne WLAN warten bis zu 50 Bezüge im
 Gerät und werden nachgereicht, auch nach einem Neustart. Das Gerät kennt nur den Schlüssel, nie dein Passwort. Er lässt
-sich auf brewdb jederzeit ersetzen (*Geräte → Gerät → Neuer Schlüssel*), Einstellungen und Bezüge bleiben dabei am Gerät. Spülen und zu kurze Läufe werden nicht gesendet.
+sich auf Open Coffee Lab jederzeit ersetzen (*Geräte → Gerät → Neuer Schlüssel*), Einstellungen und Bezüge bleiben dabei am Gerät. Spülen und zu kurze Läufe werden nicht gesendet.
 
-**Ausschalten:** *Verbindung zu brewdb* unter *Gerät* oder *Kaffee* (Webseite: *Kaffee*). Das Gerät sendet und holt dann dort
+**Ausschalten:** *Verbindung zu Open Coffee Lab* unter *Gerät* oder *Kaffee* (Webseite: *Kaffee*). Das Gerät sendet und holt dann dort
 nichts, auch keine freigegebenen Updates. Der Schlüssel bleibt gespeichert. Erkennung, Timer, Waage und der Wechsel der Setups
 laufen weiter. Neue Bezüge stehen nur auf der SD-Karte und lassen sich nach dem Einschalten so nachholen:
 
 **Vergangene Bezüge (Tab5):** *Vergangene Bezüge hochladen* sendet alle Bezüge der SD-Karte samt Brühkurve, der
 älteste zuerst. Das läuft nebenbei und nach einem Neustart weiter. Mehrfaches Hochladen legt nichts doppelt an. Jeder
-bekommt Kaffee, Setup und Mahlgrad, die zu seiner Zeit auf brewdb eingestellt waren, das gilt auch für nachgereichte
+bekommt Kaffee, Setup und Mahlgrad, die zu seiner Zeit auf Open Coffee Lab eingestellt waren, das gilt auch für nachgereichte
 Bezüge. Was älter ist als die Aufzeichnung dort, bekommt Kaffee und Setup von jetzt und keinen Mahlgrad; beides lässt sich
-am Bezug auf brewdb ändern. Bezüge ohne Uhrzeit werden übersprungen.
+am Bezug auf Open Coffee Lab ändern. Bezüge ohne Uhrzeit werden übersprungen.
 
 ### Bezüge auf der SD-Karte (Tab5)
 
@@ -251,16 +251,16 @@ Die Karte darf im Betrieb gesteckt, gezogen und gewechselt werden, das Tab5 erke
   (neueste zuerst) zeigt Datum, Setup, Dosis → Ertrag mit Verhältnis und Bezugszeit; beim Verschieben werden
   ältere Einträge nachgeladen. Ein Bezug zeigt Bezugszeit, Dosis, Ertrag, Verhältnis, Kesseltemperatur, Setup,
   Maschine und die Brühkurve; **« NEUER** / **ÄLTER »** blättert.
-- **Gelungenen Bezug ins Brühprofil (Tab5, mit brewdb):** Bezug öffnen, *INS PROFIL* zweimal tippen. Kurve, Dosis,
+- **Gelungenen Bezug ins Brühprofil (Tab5, mit Open Coffee Lab):** Bezug öffnen, *INS PROFIL* zweimal tippen. Kurve, Dosis,
   Ertrag, Zeit, Mahlgrad und eingestellte Mahldauer ersetzen die im eigenen Brühprofil, mit dem er gebrüht wurde. Titel,
-  Notizen, Temperatur und Ausrüstung bleiben. Der Bezug muss eine Brühkurve haben, schon auf brewdb sein und dort noch zu
-  Kaffee und Setup des Profils passen. Auf brewdb geht dasselbe im Tagebuch.
+  Notizen, Temperatur und Ausrüstung bleiben. Der Bezug muss eine Brühkurve haben, schon auf Open Coffee Lab sein und dort noch zu
+  Kaffee und Setup des Profils passen. Auf Open Coffee Lab geht dasselbe im Tagebuch.
 - **Webseite:** Bereich *Letzte Bezüge*. Mit Karte kommt die Liste von dort, sonst zeigt er die Bezüge seit dem
   Start. Klick zeigt Angaben und Brühkurve,
   *Kurve als CSV* bzw. *Alle als CSV* lädt die Dateien herunter.
 - **Löschen:** Einen Fehlbezug öffnen, dann *LÖSCHEN* (Tab5, zweimal tippen) bzw. *Bezug löschen* (Webseite).
   Das entfernt seine Zeile aus `bezuege.csv` und die Kurvendatei. Ein schon gesendeter Bezug bleibt auf
-  brewdb.coffee und wird dort im Tagebuch gelöscht. Während eines Bezugs geht es nicht.
+  opencoffeelab.com und wird dort im Tagebuch gelöscht. Während eines Bezugs geht es nicht.
 - **API:** `POST /api/sd/delete` mit `{"file": "kurven/….csv"}` löscht einen Bezug, `GET /api/sd/shots?first=0&count=30` (Liste als JSON), `GET /api/sd/file?name=bezuege.csv` bzw.
   `?name=kurven/….csv` (`&dl=1` zum Herunterladen). Andere Pfade werden abgelehnt.
 
@@ -356,7 +356,7 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      Bis die Waage eine Dosier-Tara ausgeführt hat, steht groß „tariere …“ statt des Gewichts.
 - **Mahldauer messen** (auch ohne Waage, mit eingelernter Mühle): Das Gerät stoppt, wie lange die Mühle zu hören ist,
   ab etwa 1 s Laufzeit. Die Zeit läuft in der Statuszeile mit und gehört wie die Dosis zum nächsten Bezug innerhalb von
-  15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf brewdb.coffee. Nachmahlen wird addiert:
+  15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf opencoffeelab.com. Nachmahlen wird addiert:
   immer bis 60 s nach dem letzten Lauf (auch wenn dabei neu tariert wird), mit Mühlen-Tara auch später, solange die
   Waage Kaffeemehl zeigt. Zwei Portionen innerhalb von 60 s ohne Bezug dazwischen werden deshalb zusammengezählt;
   *SIEBTRÄGER TARIEREN* dazwischen beginnt neu. *RESET* (*ALLES AUF 0*) verwirft Mahldauer und Dosis, z. B. wenn die Bohnen
@@ -464,7 +464,7 @@ Das Gerät fragt einmal am Tag bei GitHub nach, ob es eine neuere Version gibt. 
 
 - **Am Display:** *EINST. → Firmware* (Tab5: Reiter *Gerät*), **PRÜFEN** fragt sofort nach, **UPDATE** installiert.
 - **Auf der Webseite des Geräts:** Karte *Firmware-Update*.
-- **Auf brewdb.coffee:** *Geräte →* dein Gerät. Ist das Display hell, beginnt das Update nach ein bis zwei
+- **Auf opencoffeelab.com:** *Geräte →* dein Gerät. Ist das Display hell, beginnt das Update nach ein bis zwei
   Minuten, sonst nach etwa fünf (Tab5: antippen beschleunigt es). Es wartet, bis das Gerät nichts zu tun hat. Die Freigabe
   gilt für einen Versuch.
 
@@ -528,7 +528,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/ui_tab5.cpp` | Display und Touch am Tab5 (1280×720) |
 | `src/i18n.*` | Sprachen: Auswahl, Speicherung, `TR("de", "en", "fr", "es", "it")` |
 | `src/ui_model.*` | gemeinsame Logik beider Oberflächen: Einstellungsmenü, Energiesparen |
-| `src/brewdb.*` | Bezüge zwischenspeichern und an brewdb.coffee senden |
+| `src/brewdb.*` | Bezüge zwischenspeichern und an opencoffeelab.com senden |
 | `src/shot_recorder.*` | Brühkurve und Angaben des laufenden Bezugs (beide Geräte) |
 | `src/shot_log.*` | Bezüge mit Brühkurve auf der microSD-Karte speichern und wieder lesen (Tab5) |
 | `src/fonts_tab5.h`, `assets/tab5/` | kantengeglättete Schriften des Tab5 (Inter), erzeugt mit `tools/make_fonts.py` |

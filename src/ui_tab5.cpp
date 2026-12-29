@@ -1816,17 +1816,17 @@ void drawBrewdbSwitch(int& y) {
   r.right -= aw;
   button(r.right, r.ctlCy - 30, aw, 60, TR("SCHLÜSSEL", "KEY", "CLÉ", "CLAVE", "CHIAVE"), c.key[0] ? C.raised : C.accent, c.key[0] ? C.text : C.dark, Act::BdKey);
   r.right -= 16;
-  const String hint = !c.key[0] ? String(TR("Schlüssel auf brewdb.coffee erzeugen: Geräte", "create a key on brewdb.coffee: Devices", "crée une clé sur brewdb.coffee : Devices", "crea una clave en brewdb.coffee: Devices", "crea una chiave su brewdb.coffee: Devices"))
+  const String hint = !c.key[0] ? String(TR("Schlüssel auf opencoffeelab.com erzeugen: Geräte", "create a key on opencoffeelab.com: Devices", "crée une clé sur opencoffeelab.com : Devices", "crea una clave en opencoffeelab.com: Devices", "crea una chiave su opencoffeelab.com: Devices"))
                       : c.enabled ? brewdb::stateText()
                                   : String(TR("ausgeschaltet, neue Bezüge werden nicht gesendet", "switched off, new shots are not sent", "désactivé, les extractions ne sont pas envoyées", "desactivado, las extracciones no se envían", "disattivato, le erogazioni non vengono inviate"));
-  rowLabels(r, TR("Verbindung zu brewdb", "Connection to brewdb", "Connexion à brewdb", "Conexión con brewdb", "Connessione a brewdb"), "brewdb", hint.c_str());
+  rowLabels(r, TR("Verbindung zu Open Coffee Lab", "Connection to Open Coffee Lab", "Connexion à Open Coffee Lab", "Conexión con Open Coffee Lab", "Connessione a Open Coffee Lab"), "Open Coffee Lab", hint.c_str());
   y += rowH;
 }
 
 /// Verbindung zu brewdb: Schlüssel, Ein/Aus, Nachladen von der SD-Karte.
 void drawBrewdbLink(int& y) {
   const brewdb::Config c = brewdb::config();
-  drawSection(y, "brewdb.coffee");
+  drawSection(y, "opencoffeelab.com");
   drawBrewdbSwitch(y);
   if (c.enabled && c.key[0] && shotlog::available()) {
     const brewdb::Import im = brewdb::importStatus();
@@ -1864,7 +1864,7 @@ void adjustRecipe(Filt f, int dir) {
 /// Art der Zubereitung und, wenn geführt wird, Töne und Rezept.
 void drawKind(int& y, const brewdb::Setup& s, bool on) {
   if (on && s.kindKnown && s.setupId == snap.setupId) {
-    drawInfoRow(y, TR("Zubereitung", "Brew method", "Préparation", "Preparación", "Preparazione"), TR("vom Setup auf brewdb", "from the setup on brewdb", "selon le setup sur brewdb", "del setup en brewdb", "dal setup su brewdb"), kindName(snap.kind), C.accent);
+    drawInfoRow(y, TR("Zubereitung", "Brew method", "Préparation", "Preparación", "Preparazione"), TR("vom Setup auf Open Coffee Lab", "from the setup on Open Coffee Lab", "selon le setup sur Open Coffee Lab", "del setup en Open Coffee Lab", "dal setup su Open Coffee Lab"), kindName(snap.kind), C.accent);
   } else {
     drawCycleRow(y, TR("Zubereitung", "Brew method", "Préparation", "Preparación", "Preparazione"),
                  snap.kind == filter::Kind::Filter ? TR("geführt mit der Waage, ohne Erkennung", "guided with the scale, no detection", "guidé avec la balance, sans détection", "guiado con la báscula, sin detección", "guidato con la bilancia, senza rilevamento")
@@ -1917,8 +1917,8 @@ void drawBrew(int& y) {
     drawKind(y, brewdb::Setup{}, false);
     drawRecipeRows(y, false);
     drawInfoRow(y, TR("Setup, Kaffee und Brühprofil", "Setup, coffee and brew profile", "Setup, café et profil", "Setup, café y perfil", "Setup, caffè e profilo"),
-                c.key[0] ? TR("kommen von brewdb.coffee, die Verbindung ist ausgeschaltet", "come from brewdb.coffee, the connection is switched off", "viennent de brewdb.coffee, la connexion est désactivée", "vienen de brewdb.coffee, la conexión está desactivada", "arrivano da brewdb.coffee, la connessione è disattivata")
-                         : TR("kommen von brewdb.coffee, dafür unten den Schlüssel eintragen", "come from brewdb.coffee, enter the key below", "viennent de brewdb.coffee, saisis la clé ci-dessous", "vienen de brewdb.coffee, introduce la clave abajo", "arrivano da brewdb.coffee, inserisci la chiave qui sotto"), "", C.muted);
+                c.key[0] ? TR("kommen von opencoffeelab.com, die Verbindung ist ausgeschaltet", "come from opencoffeelab.com, the connection is switched off", "viennent d’opencoffeelab.com, la connexion est désactivée", "vienen de opencoffeelab.com, la conexión está desactivada", "arrivano da opencoffeelab.com, la connessione è disattivata")
+                         : TR("kommen von opencoffeelab.com, dafür unten Schlüssel eintragen", "come from opencoffeelab.com, enter the key below", "viennent d’opencoffeelab.com, saisis la clé ci-dessous", "vienen de opencoffeelab.com, introduce la clave abajo", "arrivano da opencoffeelab.com, inserisci la chiave qui sotto"), "", C.muted);
   } else {
     brewdb::refresh();
     brewdb::keepWarm();
@@ -1997,10 +1997,10 @@ uint32_t replaceFor = 0;
 /// Ist das Eingelernte eines Platzes auf brewdb gesichert? "" = unbekannt oder nichts eingelernt
 const char* soundText(uint8_t slot) {
   switch (brewdb::soundState(slot)) {
-    case soundsync::State::Saved:    return TR("auf brewdb gesichert", "saved on brewdb", "sauvegardé sur brewdb", "guardado en brewdb", "salvato su brewdb");
-    case soundsync::State::Upload:   return TR("noch nicht auf brewdb gesichert", "not saved on brewdb yet", "pas encore sauvegardé sur brewdb", "aún no guardado en brewdb", "non ancora salvato su brewdb");
-    case soundsync::State::Newer:    return TR("auf brewdb liegen neuere Aufnahmen", "newer recordings on brewdb", "enregistrements plus récents sur brewdb", "hay grabaciones más nuevas en brewdb", "registrazioni più recenti su brewdb");
-    case soundsync::State::Conflict: return TR("auf brewdb liegen andere: Welche sollen gelten?", "brewdb has different ones: which should apply?", "brewdb en a d’autres : lesquels garder ?", "brewdb tiene otras: ¿cuáles valen?", "su brewdb ce ne sono altre: quali valgono?");
+    case soundsync::State::Saved:    return TR("auf Open Coffee Lab gesichert", "saved on Open Coffee Lab", "sauvegardé sur Open Coffee Lab", "guardado en Open Coffee Lab", "salvato su Open Coffee Lab");
+    case soundsync::State::Upload:   return TR("noch nicht auf Open Coffee Lab gesichert", "not saved on Open Coffee Lab yet", "pas encore sauvegardé sur Open Coffee Lab", "aún no guardado en Open Coffee Lab", "non ancora salvato su Open Coffee Lab");
+    case soundsync::State::Newer:    return TR("auf Open Coffee Lab liegen neuere Aufnahmen", "newer recordings on Open Coffee Lab", "enregistrements plus récents sur Open Coffee Lab", "hay grabaciones más nuevas en Open Coffee Lab", "registrazioni più recenti su Open Coffee Lab");
+    case soundsync::State::Conflict: return TR("auf Open Coffee Lab liegen andere: Welche sollen gelten?", "Open Coffee Lab has different ones: which should apply?", "Open Coffee Lab en a d’autres : lesquels garder ?", "Open Coffee Lab tiene otras: ¿cuáles valen?", "su Open Coffee Lab ce ne sono altre: quali valgono?");
     default: return "";
   }
 }
@@ -2113,14 +2113,14 @@ void drawSetupRows(int& y, uint8_t i, bool active, const char* name, bool twice)
 /// Alle Plätze sind belegt: Welcher wird für das gewählte Setup frei?
 void drawReplace(int& y, const String& name) {
   const RowBtn cancel[] = {{TR("ABBRECHEN", "CANCEL", "ANNULER", "CANCELAR", "ANNULLA"), Act::BdReplaceCancel, 0, Style::Plain}};
-  drawButtonRow(y, name.c_str(), TR("Welches Setup soll dafür vom Gerät? Auf brewdb bleibt es.", "Which setup should leave the device? It stays on brewdb.", "Quel setup retirer de l’appareil ? Il reste sur brewdb.", "¿Qué setup sale del dispositivo? En brewdb se queda.", "Quale setup togliere dal dispositivo? Su brewdb resta."), "", cancel, 1, C.accent);
+  drawButtonRow(y, name.c_str(), TR("Welches Setup soll vom Gerät? Auf Open Coffee Lab bleibt es.", "Which setup should leave the device? It stays on Open Coffee Lab.", "Quel setup retirer de l’appareil ? Il reste sur Open Coffee Lab.", "¿Qué setup sale del dispositivo? En Open Coffee Lab se queda.", "Quale setup togliere dal dispositivo? Su Open Coffee Lab resta."), "", cancel, 1, C.accent);
   y += rowH + 14;
   for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) {
     char hint[160] = "";
     learnedHint(hint, sizeof(hint), slotList[i]);
     const soundsync::State st = brewdb::soundState(i);
     const bool learned = !slotList[i].isDefault || slotList[i].grinderCount || slotList[i].noiseCount;
-    if (learned) appendf(hint, sizeof(hint), "  ·  %s", soundText(i)[0] ? soundText(i) : TR("nicht auf brewdb gesichert", "not saved on brewdb", "pas sauvegardé sur brewdb", "no guardado en brewdb", "non salvato su brewdb"));
+    if (learned) appendf(hint, sizeof(hint), "  ·  %s", soundText(i)[0] ? soundText(i) : TR("nicht auf Open Coffee Lab gesichert", "not saved on Open Coffee Lab", "pas sauvegardé sur Open Coffee Lab", "no guardado en Open Coffee Lab", "non salvato su Open Coffee Lab"));
     const RowBtn b[] = {{TR("ERSETZEN", "REPLACE", "REMPLACER", "REEMPLAZAR", "SOSTITUISCI"), Act::BdReplace, i, Style::Danger}};
     drawButtonRow(y, slotList[i].name, hint, learned && st != soundsync::State::Saved && st != soundsync::State::Newer ? TR("ungesichert", "unsaved", "non sauvé", "sin guardar", "non salvato") : "", b, 1, C.warn);
     y += rowH;
@@ -2182,7 +2182,7 @@ void drawSetups(int& y) {
           grinder |= g.grinderId && sl.gear.grinderId == g.grinderId && sl.gear.grinderLinked;
         }
         const bool online = (g.machineRev && !machine) || (g.grinderRev && !grinder) || g.setupRev;
-        const String hint = String(g.kind != filter::Kind::Espresso ? kindName(g.kind) : online ? TR("eingelernt auf brewdb, WÄHLEN lädt es", "learned on brewdb, SELECT loads it", "appris sur brewdb, CHOISIR le charge", "aprendido en brewdb, ELEGIR lo carga", "appreso su brewdb, SCEGLI lo carica")
+        const String hint = String(g.kind != filter::Kind::Espresso ? kindName(g.kind) : online ? TR("eingelernt auf Open Coffee Lab, WÄHLEN lädt es", "learned on Open Coffee Lab, SELECT loads it", "appris sur Open Coffee Lab, CHOISIR le charge", "aprendido en Open Coffee Lab, ELEGIR lo carga", "appreso su Open Coffee Lab, SCEGLI lo carica")
                                    : machine && grinder ? TR("Maschine und Mühle schon eingelernt", "machine and grinder already learned", "machine et moulin déjà appris", "máquina y molino ya aprendidos", "macchina e macinino già appresi")
                                    : machine ? TR("Maschine schon eingelernt", "machine already learned", "machine déjà apprise", "máquina ya aprendida", "macchina già appresa")
                                    : grinder ? TR("Mühle schon eingelernt", "grinder already learned", "moulin déjà appris", "molino ya aprendido", "macinino già appreso")
@@ -2200,7 +2200,7 @@ void drawSetups(int& y) {
     }
     bool rest = false;
     for (uint8_t i = 0; i < cfg::kProfileSlots; ++i) rest |= !shown[i] && slotList[i].stored;
-    if (rest) drawSection(y, TR("Ohne Setup auf brewdb", "Without a setup on brewdb", "Sans setup sur brewdb", "Sin setup en brewdb", "Senza setup su brewdb"));
+    if (rest) drawSection(y, TR("Ohne Setup auf Open Coffee Lab", "Without a setup on Open Coffee Lab", "Sans setup sur Open Coffee Lab", "Sin setup en Open Coffee Lab", "Senza setup su Open Coffee Lab"));
   }
   for (uint8_t i : order) {
     if (shown[i] || (linked && !slotList[i].stored)) continue;
@@ -2211,11 +2211,11 @@ void drawSetups(int& y) {
   }
   if (on) {
     const int used = std::count_if(slotList, slotList + cfg::kProfileSlots, [](const SlotSummary& sl) { return sl.stored || sl.setupId; });
-    drawInfoRow(y, TR("Plätze am Gerät", "Places on the device", "Emplacements", "Espacios", "Posti sul dispositivo"), TR("frei belegbar, WÄHLEN holt ein Setup samt Aufnahmen von brewdb", "SELECT gets a setup with its recordings from brewdb", "CHOISIR charge un setup et ses enregistrements depuis brewdb", "ELEGIR trae un setup con sus grabaciones de brewdb", "SCEGLI prende un setup con le registrazioni da brewdb"),
+    drawInfoRow(y, TR("Plätze am Gerät", "Places on the device", "Emplacements", "Espacios", "Posti sul dispositivo"), TR("WÄHLEN holt ein Setup samt Aufnahmen von Open Coffee Lab", "SELECT gets a setup with its recordings from Open Coffee Lab", "CHOISIR charge setup et enregistrements depuis Open Coffee Lab", "ELEGIR trae un setup con sus grabaciones de Open Coffee Lab", "SCEGLI prende un setup con le registrazioni da Open Coffee Lab"),
                 String(used) + " / " + String(cfg::kProfileSlots), C.muted);
-    drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine und Mühle auf brewdb.coffee unter Geräte anlegen", "create machine and grinder on brewdb.coffee under Devices", "crée machine et moulin sur brewdb.coffee sous Devices", "crea máquina y molino en brewdb.coffee en Devices", "crea macchina e macinino su brewdb.coffee in Devices"), "brewdb", C.muted);
+    drawInfoRow(y, TR("Neues Setup", "New setup", "Nouveau setup", "Setup nuevo", "Nuovo setup"), TR("Maschine und Mühle auf opencoffeelab.com unter Geräte anlegen", "create machine and grinder on opencoffeelab.com under Devices", "crée machine et moulin sur opencoffeelab.com sous Devices", "crea máquina y molino en opencoffeelab.com en Devices", "crea macchina e macinino su opencoffeelab.com in Devices"), "Open Coffee Lab", C.muted);
   }
-  drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("mit brewdb von selbst, als Datei über die Webseite", "automatically with brewdb, as a file via the web page", "automatique avec brewdb, en fichier via la page web", "automático con brewdb, como archivo desde la web", "automatico con brewdb, come file dalla pagina web"),
+  drawInfoRow(y, TR("Sichern und übertragen", "Back up and transfer", "Sauvegarder et transférer", "Copia y transferencia", "Backup e trasferimento"), TR("mit Open Coffee Lab von selbst, als Datei über die Webseite", "automatically with Open Coffee Lab, as a file via the web page", "automatique avec Open Coffee Lab, en fichier via la page web", "automático con Open Coffee Lab, como archivo desde la web", "automatico con Open Coffee Lab, come file dalla pagina web"),
               TR("Webseite", "Web page", "Page web", "Página web", "Pagina web"), C.muted);
 }
 
@@ -2780,7 +2780,7 @@ void openPick() {
 
 /// Auftrag an brewdb ging nicht: warum?
 void brewdbBusy() {
-  toast(net::connected() ? TR("brewdb arbeitet noch, bitte kurz warten", "brewdb is still busy, please wait", "brewdb est encore occupé, patiente", "brewdb aún está ocupado, espera", "brewdb è ancora occupato, attendi")
+  toast(net::connected() ? TR("Open Coffee Lab arbeitet noch, bitte kurz warten", "Open Coffee Lab is still busy, please wait", "Open Coffee Lab est encore occupé, patiente", "Open Coffee Lab aún está ocupado, espera", "Open Coffee Lab è ancora occupato, attendi")
                          : TR("Dafür wird WLAN gebraucht", "Wi-Fi is needed for this", "Le Wi-Fi est nécessaire", "Se necesita Wi-Fi", "Serve il Wi-Fi"));
 }
 
@@ -3360,7 +3360,7 @@ void drawPick() {
                       : coffees ? (pickSearch.length() ? TR("Nichts gefunden", "Nothing found", "Aucun résultat", "Sin resultados", "Nessun risultato")
                                                        : TR("Noch keine. Tippe auf SUCHEN.", "None yet. Tap SEARCH.", "Aucun pour l’instant. Touche CHERCHER.", "Aún ninguno. Toca BUSCAR.", "Ancora nessuno. Tocca CERCA."))
                       : !pickAll ? TR("Zu diesem Kaffee gibt es noch kein Brühprofil. NEU legt eines an, ALLE zeigt die der anderen Kaffees zum Kopieren.", "No brew profile for this coffee yet. NEW creates one, ALL shows those of other coffees to copy.", "Pas encore de profil pour ce café. NOUVEAU en crée un, TOUS montre ceux des autres cafés à copier.", "Aún no hay perfil para este café. NUEVO crea uno, TODOS muestra los de otros cafés para copiar.", "Ancora nessun profilo per questo caffè. NUOVO ne crea uno, TUTTI mostra quelli di altri caffè da copiare.")
-                                : TR("Noch keine Brühprofile. Tippe auf NEU oder merke dir eines auf brewdb.coffee.", "No brew profiles yet. Tap NEW or save one on brewdb.coffee.", "Aucun profil. Touche NOUVEAU ou ajoute un favori sur brewdb.coffee.", "Aún no hay perfiles. Toca NUEVO o guarda uno en brewdb.coffee.", "Ancora nessun profilo. Tocca NUOVO o salvane uno su brewdb.coffee.");
+                                : TR("Noch keine Brühprofile. Tippe auf NEU oder merke dir eines auf opencoffeelab.com.", "No brew profiles yet. Tap NEW or save one on opencoffeelab.com.", "Aucun profil. Touche NOUVEAU ou ajoute un favori sur opencoffeelab.com.", "Aún no hay perfiles. Toca NUEVO o guarda uno en opencoffeelab.com.", "Ancora nessun profilo. Tocca NUOVO o salvane uno su opencoffeelab.com.");
     font(fText);
     canvas.setTextColor(C.muted);
     drawWrapped(msg, x + 32, viewTop + 24, w - 64, 40, viewTop + viewH);
@@ -3737,7 +3737,7 @@ void handleAct(const Zone& z) {
 
     // --- brewdb ---
     case Act::BdKey:
-      openKeyboard(KbPurpose::BrewdbKey, 0, TR("Schlüssel von brewdb.coffee", "Key from brewdb.coffee", "Clé de brewdb.coffee", "Clave de brewdb.coffee", "Chiave di brewdb.coffee"),
+      openKeyboard(KbPurpose::BrewdbKey, 0, TR("Schlüssel von opencoffeelab.com", "Key from opencoffeelab.com", "Clé d’opencoffeelab.com", "Clave de opencoffeelab.com", "Chiave di opencoffeelab.com"),
                    TR("Groß- und Kleinschreibung beachten", "case-sensitive", "respecter majuscules et minuscules", "distingue mayúsculas y minúsculas", "rispetta maiuscole e minuscole"), "bdb_", sizeof(brewdb::Config::key) - 1, false);
       break;
     case Act::BdToggle: {

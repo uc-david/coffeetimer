@@ -223,7 +223,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
   <section class="card" data-tab="setups">
     <button class="back" onclick="location.hash = setupsFrom">Zurück</button>
     <h2>Setups</h2>
-    <small style="color:var(--muted)">Ein Setup ist deine Maschine mit Mühle, das Sieb gehört zum Brühprofil. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.</small>
+    <small style="color:var(--muted)">Ein Setup ist deine Maschine mit Mühle, das Sieb gehört zum Brühprofil. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf opencoffeelab.com unter Geräte an.</small>
     <small id="slotHint" style="color:var(--muted);display:block;margin-top:6px">Jedes Setup speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und
       die KI-Trainingsdaten. Leere nutzen die Standard-Erkennung (erkennt gleichmäßige laute Geräusche – Teach
       empfohlen).</small>
@@ -351,14 +351,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   <!-- brewdb ------------------------------------------------------------- -->
   <section class="card" data-tab="brew">
-    <h2>Verbindung zu brewdb.coffee</h2>
+    <h2>Verbindung zu opencoffeelab.com</h2>
     <div class="kv" id="bdInfo"></div>
     <div class="field hidden" id="bdSwitch"><label><span><input type="checkbox" id="bdEnabled" onchange="post('/api/brewdb', { enabled: this.checked })"> Eingeschaltet</span></label>
       <small>Ausgeschaltet sendet und holt das Gerät nichts, der Schlüssel bleibt gespeichert. Neue Bezüge werden dann nicht vorgemerkt.</small></div>
     <div class="field">
       <label>Schlüssel</label>
       <input type="password" id="bdKey" placeholder="bdb_…" autocomplete="off">
-      <small>Den Schlüssel erzeugst du auf brewdb.coffee unter Geräte.
+      <small>Den Schlüssel erzeugst du auf opencoffeelab.com unter Geräte.
         Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.</small>
     </div>
     <div class="row">
@@ -367,7 +367,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <div class="field hidden" id="bdImport">
       <button onclick="importBrewdb()" id="bdImportBtn">Vergangene Bezüge hochladen</button>
-      <small>Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.</small>
+      <small>Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf Open Coffee Lab eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.</small>
     </div>
   </section>
 
@@ -578,12 +578,12 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Einlernen":["Teach","Apprendre","Aprender","Impara"],
 "Ziel":["Target","Objectif","Objetivo","Obiettivo"],
 "noch nicht eingelernt":["not learned yet","pas encore appris","aún no aprendido","non ancora appreso"],
-"gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren":["belongs to another setup, copy it on the Tab5 or on brewdb","appartient à un autre setup, à copier sur le Tab5 ou sur brewdb","pertenece a otro setup, cópialo en el Tab5 o en brewdb","appartiene a un altro setup, copialo sul Tab5 o su brewdb"],
-"Aufnahmen am Gerät löschen? Auf brewdb bleibt alles erhalten.":["Delete the recordings on the device? Everything on brewdb is kept.","Supprimer les enregistrements de l’appareil ? Tout reste sur brewdb.","¿Borrar las grabaciones del dispositivo? En brewdb se conserva todo.","Eliminare le registrazioni sul dispositivo? Su brewdb resta tutto."],
+"gehört zu einem anderen Setup, am Tab5 oder auf Open Coffee Lab kopieren":["belongs to another setup, copy it on the Tab5 or on Open Coffee Lab","appartient à un autre setup, à copier sur le Tab5 ou sur Open Coffee Lab","pertenece a otro setup, cópialo en el Tab5 o en Open Coffee Lab","appartiene a un altro setup, copialo sul Tab5 o su Open Coffee Lab"],
+"Aufnahmen am Gerät löschen? Auf Open Coffee Lab bleibt alles erhalten.":["Delete the recordings on the device? Everything on Open Coffee Lab is kept.","Supprimer les enregistrements de l’appareil ? Tout reste sur Open Coffee Lab.","¿Borrar las grabaciones del dispositivo? En Open Coffee Lab se conserva todo.","Eliminare le registrazioni sul dispositivo? Su Open Coffee Lab resta tutto."],
 "Ausrüstung":["Equipment","Équipement","Equipo","Attrezzatura"],
 "Werte zum Brühen":["Brew values","Valeurs d’infusion","Valores de extracción","Valori di estrazione"],
 "doppelt, bitte eins löschen":["duplicate, please delete one","en double, supprime-en un","duplicado, borra uno","doppio, eliminane uno"],
-"Ein Setup ist deine Maschine mit Mühle, das Sieb gehört zum Brühprofil. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf brewdb.coffee unter Geräte an.":["A setup is your machine with grinder, the basket belongs to the brew profile. Changing it changes detection, coffee and brew profile. Create new setups on brewdb.coffee under Devices.","Un setup est ta machine avec moulin, le panier fait partie du profil. En changer change la détection, le café et le profil. Crée de nouveaux setups sur brewdb.coffee sous Devices.","Un setup es tu máquina con molino, el filtro pertenece al perfil. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en brewdb.coffee en Devices.","Un setup è la tua macchina con macinino, il filtro fa parte del profilo. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su brewdb.coffee in Devices."],
+"Ein Setup ist deine Maschine mit Mühle, das Sieb gehört zum Brühprofil. Wer es wechselt, wechselt Erkennung, Kaffee und Brühprofil. Neue Setups legst du auf opencoffeelab.com unter Geräte an.":["A setup is your machine with grinder, the basket belongs to the brew profile. Changing it changes detection, coffee and brew profile. Create new setups on opencoffeelab.com under Devices.","Un setup est ta machine avec moulin, le panier fait partie du profil. En changer change la détection, le café et le profil. Crée de nouveaux setups sur opencoffeelab.com sous Devices.","Un setup es tu máquina con molino, el filtro pertenece al perfil. Al cambiarlo cambian detección, café y perfil. Crea setups nuevos en opencoffeelab.com en Devices.","Un setup è la tua macchina con macinino, il filtro fa parte del profilo. Cambiandolo cambiano rilevamento, caffè e profilo. Crea nuovi setup su opencoffeelab.com in Devices."],
 "Das Brühprofil bringt Mahlgrad, Mahldauer und Ziel mit. Gilt für alle neuen Bezüge. Jedes Setup merkt sich seinen eigenen Kaffee.":["The brew profile brings grind setting, grind time and target. Applies to all new shots. Each setup remembers its own coffee.","Le profil apporte mouture, durée et objectif. Valable pour toutes les nouvelles extractions. Chaque setup garde son café.","El perfil trae molienda, tiempo y objetivo. Vale para todas las extracciones nuevas. Cada setup recuerda su café.","Il profilo porta macinatura, tempo e obiettivo. Vale per tutte le nuove erogazioni. Ogni setup ricorda il suo caffè."],
 "Jedes Setup speichert Pumpe (Pegel), Mühlen, Störgeräusche, Einstellungen und die KI-Trainingsdaten. Leere nutzen die Standard-Erkennung (erkennt gleichmäßige laute Geräusche – Teach empfohlen).":["Each setup stores pump (levels), grinders, noises, settings and the AI training data. Empty ones use the default detection (detects steady loud sounds – teach recommended).","Chaque setup enregistre pompe (niveaux), moulins, bruits, réglages et données d’entraînement IA. Les setups vides utilisent la détection par défaut (détecte les bruits forts réguliers – apprentissage recommandé).","Cada setup guarda bomba (niveles), molinos, ruidos, ajustes y datos de entrenamiento de IA. Los vacíos usan la detección estándar (detecta ruidos fuertes y constantes; se recomienda aprender).","Ogni setup salva pompa (livelli), macinini, rumori, impostazioni e dati di addestramento IA. Quelli vuoti usano il rilevamento standard (rileva rumori forti e costanti – apprendimento consigliato)."],
 "Sicherung importieren in":["Import backup into","Importer une sauvegarde dans","Importar copia en","Importa backup in"],
@@ -625,7 +625,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Maschine verwenden (Bluetooth)":["Use machine (Bluetooth)","Utiliser la machine (Bluetooth)","Usar máquina (Bluetooth)","Usa macchina (Bluetooth)"],
 "Bezugszeit von der Maschine (statt Mikrofon/Vibration)":["Shot time from the machine (instead of microphone/vibration)","Durée d’extraction depuis la machine (au lieu du micro/vibration)","Tiempo de extracción de la máquina (en vez de micrófono/vibración)","Tempo di erogazione dalla macchina (invece di microfono/vibrazione)"],
 "Der Timer startet und stoppt exakt mit dem Brühventil. Spülen und Rückspülen landen nicht in der Historie. Ist die Maschine nicht verbunden, gilt automatisch wieder die Erkennung über Mikrofon/Vibration.":["The timer starts and stops exactly with the brew valve. Flushing and backflushing are not stored in the history. If the machine is not connected, detection via microphone/vibration applies again automatically.","Le minuteur démarre et s’arrête exactement avec la valve d’infusion. Rinçages et rétrolavages ne vont pas dans l’historique. Si la machine n’est pas connectée, la détection par micro/vibration reprend automatiquement.","El temporizador arranca y para exactamente con la válvula de extracción. Purgas y retrolavados no van al historial. Si la máquina no está conectada, vuelve a usarse la detección por micrófono/vibración.","Il timer parte e si ferma esattamente con la valvola di erogazione. Flussaggi e controlavaggi non finiscono nella cronologia. Se la macchina non è collegata torna automaticamente il rilevamento tramite microfono/vibrazione."],
-"Verbindung zu brewdb.coffee":["Connection to brewdb.coffee","Connexion à brewdb.coffee","Conexión con brewdb.coffee","Connessione a brewdb.coffee"],
+"Verbindung zu opencoffeelab.com":["Connection to opencoffeelab.com","Connexion à opencoffeelab.com","Conexión con opencoffeelab.com","Connessione a opencoffeelab.com"],
 "Eingeschaltet":["Switched on","Activée","Activada","Attiva"],
 "Ausgeschaltet sendet und holt das Gerät nichts, der Schlüssel bleibt gespeichert. Neue Bezüge werden dann nicht vorgemerkt.":["When switched off, the device sends and fetches nothing; the key stays saved. New shots are not queued.","Désactivée, l’appareil n’envoie et ne récupère rien ; la clé reste enregistrée. Les nouvelles extractions ne sont pas mises en attente.","Desactivada, el dispositivo no envía ni recibe nada; la clave sigue guardada. Las nuevas extracciones no se ponen en cola.","Se disattivata, il dispositivo non invia né riceve nulla; la chiave resta salvata. Le nuove erogazioni non vengono messe in coda."],
 "Schlüssel":["Key","Clé","Clave","Chiave"],
@@ -636,8 +636,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Hochladen anhalten":["Stop upload","Arrêter l’envoi","Detener la subida","Interrompi caricamento"],
 "Von der SD-Karte":["From the SD card","Depuis la carte SD","Desde la tarjeta SD","Dalla scheda SD"],
 "ohne Uhrzeit übersprungen":["skipped (no time)","ignorées (sans heure)","omitidas (sin hora)","saltate (senza ora)"],
-"Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Upload all shots from the SD card? Coffee and setup are those selected on brewdb at the time. Older shots get the current ones, without a grind setting.","Envoyer toutes les extractions de la carte SD ? Café et setup sont ceux choisis sur brewdb à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","¿Subir todas las extracciones de la tarjeta SD? Café y setup son los elegidos en brewdb en ese momento. Las más antiguas reciben los actuales, sin molienda.","Caricare tutte le estrazioni della scheda SD? Caffè e setup sono quelli scelti su brewdb in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
-"Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Uploads all shots from the SD card; existing ones are not duplicated. Coffee and setup are those selected on brewdb at the time. Older shots get the current ones, without a grind setting.","Envoie toutes les extractions de la carte SD, sans doublons. Café et setup sont ceux choisis sur brewdb à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Café y setup son los elegidos en brewdb en ese momento. Las más antiguas reciben los actuales, sin molienda.","Carica tutte le erogazioni della scheda SD, senza duplicati. Caffè e setup sono quelli scelti su brewdb in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
+"Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf Open Coffee Lab eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Upload all shots from the SD card? Coffee and setup are those selected on Open Coffee Lab at the time. Older shots get the current ones, without a grind setting.","Envoyer toutes les extractions de la carte SD ? Café et setup sont ceux choisis sur Open Coffee Lab à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","¿Subir todas las extracciones de la tarjeta SD? Café y setup son los elegidos en Open Coffee Lab en ese momento. Las más antiguas reciben los actuales, sin molienda.","Caricare tutte le estrazioni della scheda SD? Caffè e setup sono quelli scelti su Open Coffee Lab in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
+"Lädt alle Bezüge der SD-Karte hoch, schon vorhandene werden nicht doppelt angelegt. Kaffee und Setup kommen von dem, was zu ihrer Zeit auf Open Coffee Lab eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.":["Uploads all shots from the SD card; existing ones are not duplicated. Coffee and setup are those selected on Open Coffee Lab at the time. Older shots get the current ones, without a grind setting.","Envoie toutes les extractions de la carte SD, sans doublons. Café et setup sont ceux choisis sur Open Coffee Lab à ce moment-là. Les plus anciennes reçoivent ceux d’aujourd’hui, sans mouture.","Sube todas las extracciones de la tarjeta SD, sin duplicados. Café y setup son los elegidos en Open Coffee Lab en ese momento. Las más antiguas reciben los actuales, sin molienda.","Carica tutte le erogazioni della scheda SD, senza duplicati. Caffè e setup sono quelli scelti su Open Coffee Lab in quel momento. Le più vecchie ricevono quelli attuali, senza macinatura."],
 "Brühprofil":["Brew profile","Profil d’infusion","Perfil de extracción","Profilo di estrazione"],
 "Mahlgrad":["Grind setting","Mouture","Molienda","Macinatura"],
 "Suchen":["Search","Chercher","Buscar","Cerca"],
@@ -658,10 +658,10 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "lädt …":["loading …","chargement …","cargando …","caricamento …"],
 "Nichts gefunden":["Nothing found","Aucun résultat","Sin resultados","Nessun risultato"],
 "Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.":["Search for a coffee. Your recently used ones will be listed here later.","Cherche un café. Tes derniers cafés apparaîtront ensuite ici.","Busca un café. Después aparecerán aquí los más recientes.","Cerca un caffè. Poi qui compariranno quelli usati di recente."],
-"Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.":["No brew profiles yet. Create or save one on brewdb.coffee.","Aucun profil. Crées-en un ou ajoute un favori sur brewdb.coffee.","Aún no hay perfiles. Crea o guarda uno en brewdb.coffee.","Ancora nessun profilo. Creane o salvane uno su brewdb.coffee."],
+"Noch keine Brühprofile. Lege auf opencoffeelab.com eines an oder merke dir eines.":["No brew profiles yet. Create or save one on opencoffeelab.com.","Aucun profil. Crées-en un ou ajoute un favori sur opencoffeelab.com.","Aún no hay perfiles. Crea o guarda uno en opencoffeelab.com.","Ancora nessun profilo. Creane o salvane uno su opencoffeelab.com."],
 "Mahlgrad für alle neuen Bezüge":["Grind setting for all new shots","Mouture pour toutes les nouvelles extractions","Molienda para todas las extracciones nuevas","Macinatura per tutte le nuove erogazioni"],
 "Warten auf Versand":["Waiting to be sent","En attente d’envoi","Pendientes de envío","In attesa di invio"],
-"Den Schlüssel erzeugst du auf brewdb.coffee unter Geräte. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on brewdb.coffee under Devices. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur brewdb.coffee sous Devices. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en brewdb.coffee en Devices. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su brewdb.coffee in Devices. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
+"Den Schlüssel erzeugst du auf opencoffeelab.com unter Geräte. Die Bezüge sind privat, bis du einen veröffentlichst. Ohne WLAN warten sie hier und werden nachgereicht.":["Create the key on opencoffeelab.com under Devices. Shots stay private until you publish one. Without Wi-Fi they wait here and are sent later.","Crée la clé sur opencoffeelab.com sous Devices. Les extractions restent privées jusqu’à publication. Sans Wi-Fi, elles attendent ici et sont envoyées plus tard.","Crea la clave en opencoffeelab.com en Devices. Las extracciones son privadas hasta que publiques una. Sin Wi-Fi esperan aquí y se envían después.","Crea la chiave su opencoffeelab.com in Devices. Le erogazioni restano private finché non ne pubblichi una. Senza Wi-Fi aspettano qui e vengono inviate dopo."],
 "La-Marzocco-Konto":["La Marzocco account","Compte La Marzocco","Cuenta La Marzocco","Account La Marzocco"],
 "E-Mail der La-Marzocco-App":["Email of the La Marzocco app","E-mail de l’app La Marzocco","Correo de la app La Marzocco","E-mail dell’app La Marzocco"],
 "Passwort – nur zum Ändern eintragen":["Password – only enter to change it","Mot de passe – seulement pour le modifier","Contraseña – solo para cambiarla","Password – solo per modificarla"],
@@ -769,15 +769,15 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Laden":["Load","Charger","Cargar","Carica"],
 "Sichern":["Save","Sauver","Guardar","Salva"],
 "Ersetzen":["Replace","Remplacer","Reemplazar","Sostituisci"],
-"auf brewdb gesichert":["saved on brewdb","sauvegardé sur brewdb","guardado en brewdb","salvato su brewdb"],
-"noch nicht auf brewdb gesichert":["not saved on brewdb yet","pas encore sauvegardé sur brewdb","aún no guardado en brewdb","non ancora salvato su brewdb"],
-"auf brewdb liegen neuere Aufnahmen":["newer recordings on brewdb","enregistrements plus récents sur brewdb","hay grabaciones más nuevas en brewdb","registrazioni più recenti su brewdb"],
-"auf brewdb liegen andere: Welche sollen gelten?":["brewdb has different ones: which should apply?","brewdb en a d’autres : lesquels garder ?","brewdb tiene otras: ¿cuáles valen?","su brewdb ce ne sono altre: quali valgono?"],
-"eingelernt auf brewdb, Wählen lädt es":["learned on brewdb, Select loads it","appris sur brewdb, Choisir le charge","aprendido en brewdb, Elegir lo carga","appreso su brewdb, Scegli lo carica"],
-"Aufnahmen am Gerät durch die von brewdb ersetzen?":["Replace the recordings on the device with those from brewdb?","Remplacer les enregistrements de l’appareil par ceux de brewdb ?","¿Reemplazar las grabaciones del dispositivo por las de brewdb?","Sostituire le registrazioni del dispositivo con quelle di brewdb?"],
-"Aufnahmen auf brewdb durch die von diesem Gerät ersetzen?":["Replace the recordings on brewdb with those from this device?","Remplacer les enregistrements de brewdb par ceux de cet appareil ?","¿Reemplazar las grabaciones de brewdb por las de este dispositivo?","Sostituire le registrazioni su brewdb con quelle di questo dispositivo?"],
-"Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf brewdb bleibt es.":["All places are in use. Which setup should leave the device for “{0}”? It stays on brewdb.","Tous les emplacements sont pris. Quel setup retirer pour « {0} » ? Il reste sur brewdb.","Todos los espacios están ocupados. ¿Qué setup sale del dispositivo para «{0}»? En brewdb se queda.","Tutti i posti sono occupati. Quale setup togliere per «{0}»? Su brewdb resta."],
-"„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf brewdb gesichert und gehen verloren.":["Remove “{0}” from the device? Its recordings are not saved on brewdb and will be lost.","Retirer « {0} » de l’appareil ? Ses enregistrements ne sont pas sauvegardés sur brewdb et seront perdus.","¿Quitar «{0}» del dispositivo? Sus grabaciones no están guardadas en brewdb y se perderán.","Togliere «{0}» dal dispositivo? Le sue registrazioni non sono salvate su brewdb e andranno perse."],
+"auf Open Coffee Lab gesichert":["saved on Open Coffee Lab","sauvegardé sur Open Coffee Lab","guardado en Open Coffee Lab","salvato su Open Coffee Lab"],
+"noch nicht auf Open Coffee Lab gesichert":["not saved on Open Coffee Lab yet","pas encore sauvegardé sur Open Coffee Lab","aún no guardado en Open Coffee Lab","non ancora salvato su Open Coffee Lab"],
+"auf Open Coffee Lab liegen neuere Aufnahmen":["newer recordings on Open Coffee Lab","enregistrements plus récents sur Open Coffee Lab","hay grabaciones más nuevas en Open Coffee Lab","registrazioni più recenti su Open Coffee Lab"],
+"auf Open Coffee Lab liegen andere: Welche sollen gelten?":["Open Coffee Lab has different ones: which should apply?","Open Coffee Lab en a d’autres : lesquels garder ?","Open Coffee Lab tiene otras: ¿cuáles valen?","su Open Coffee Lab ce ne sono altre: quali valgono?"],
+"eingelernt auf Open Coffee Lab, Wählen lädt es":["learned on Open Coffee Lab, Select loads it","appris sur Open Coffee Lab, Choisir le charge","aprendido en Open Coffee Lab, Elegir lo carga","appreso su Open Coffee Lab, Scegli lo carica"],
+"Aufnahmen am Gerät durch die von Open Coffee Lab ersetzen?":["Replace the recordings on the device with those from Open Coffee Lab?","Remplacer les enregistrements de l’appareil par ceux d’Open Coffee Lab ?","¿Reemplazar las grabaciones del dispositivo por las de Open Coffee Lab?","Sostituire le registrazioni del dispositivo con quelle di Open Coffee Lab?"],
+"Aufnahmen auf Open Coffee Lab durch die von diesem Gerät ersetzen?":["Replace the recordings on Open Coffee Lab with those from this device?","Remplacer les enregistrements d’Open Coffee Lab par ceux de cet appareil ?","¿Reemplazar las grabaciones de Open Coffee Lab por las de este dispositivo?","Sostituire le registrazioni su Open Coffee Lab con quelle di questo dispositivo?"],
+"Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf Open Coffee Lab bleibt es.":["All places are in use. Which setup should leave the device for “{0}”? It stays on Open Coffee Lab.","Tous les emplacements sont pris. Quel setup retirer pour « {0} » ? Il reste sur Open Coffee Lab.","Todos los espacios están ocupados. ¿Qué setup sale del dispositivo para «{0}»? En Open Coffee Lab se queda.","Tutti i posti sono occupati. Quale setup togliere per «{0}»? Su Open Coffee Lab resta."],
+"„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf Open Coffee Lab gesichert und gehen verloren.":["Remove “{0}” from the device? Its recordings are not saved on Open Coffee Lab and will be lost.","Retirer « {0} » de l’appareil ? Ses enregistrements ne sont pas sauvegardés sur Open Coffee Lab et seront perdus.","¿Quitar «{0}» del dispositivo? Sus grabaciones no están guardadas en Open Coffee Lab y se perderán.","Togliere «{0}» dal dispositivo? Le sue registrazioni non sono salvate su Open Coffee Lab e andranno perse."],
 "„{0}“ vom Gerät nehmen?":["Remove “{0}” from the device?","Retirer « {0} » de l’appareil ?","¿Quitar «{0}» del dispositivo?","Togliere «{0}» dal dispositivo?"],
 "Netz":["Network","Réseau","Red","Rete"],
 "IP":["IP","IP","IP","IP"],
@@ -888,7 +888,7 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Ziel erreicht, Zeit um, fertig":["target reached, time up, done", "objectif atteint, temps écoulé, terminé", "objetivo, tiempo, listo", "obiettivo, tempo scaduto, fatto"],
 "Beim geführten Brühen gibt es nichts einzulernen.":["Guided brewing needs no teaching.", "Rien à apprendre pour la préparation guidée.", "La preparación guiada no necesita aprendizaje.", "La preparazione guidata non richiede apprendimento."],
 "Laufenden Kaffee verwerfen?":["Discard the current brew?", "Annuler le café en cours ?", "¿Descartar el café en curso?", "Scartare il caffè in corso?"],
-"vom Setup auf brewdb":["from the setup on brewdb", "selon le setup sur brewdb", "del setup en brewdb", "dal setup su brewdb"],
+"vom Setup auf Open Coffee Lab":["from the setup on Open Coffee Lab", "selon le setup sur Open Coffee Lab", "del setup en Open Coffee Lab", "dal setup su Open Coffee Lab"],
 "Bezug wird erkannt":["shots are detected", "extraction détectée", "se detecta la extracción", "erogazione rilevata"],
 "geführt mit der Waage, ohne Erkennung":["guided with the scale, no detection", "guidé avec la balance, sans détection", "guiado con la báscula, sin detección", "guidato con la bilancia, senza rilevamento"],
 "geführt nur nach Zeit, ohne Waage":["guided by time only, no scale", "guidé au temps seul, sans balance", "guiado solo por tiempo, sin báscula", "guidato solo a tempo, senza bilancia"],
@@ -1024,7 +1024,7 @@ function renderGuide(s) {
   // Reiter "Kaffee": Art, Töne, Rezept
   if (document.activeElement !== $('kindSel')) $('kindSel').value = s.kind;
   $('kindSel').disabled = s.kindFixed;
-  $('kindInfo').textContent = s.kindFixed ? t('vom Setup auf brewdb') : t({ espresso: 'Bezug wird erkannt', filter: 'geführt mit der Waage, ohne Erkennung', aeropress: 'geführt nur nach Zeit, ohne Waage' }[s.kind]);
+  $('kindInfo').textContent = s.kindFixed ? t('vom Setup auf Open Coffee Lab') : t({ espresso: 'Bezug wird erkannt', filter: 'geführt mit der Waage, ohne Erkennung', aeropress: 'geführt nur nach Zeit, ohne Waage' }[s.kind]);
   $('soundRow').classList.toggle('hidden', !g);
   $('noTeach').classList.toggle('hidden', !g);
   renderRecipe(s);
@@ -1503,17 +1503,17 @@ function takeSetup(id) {
 }
 async function replaceSlot(i) {
   const s = profiles.slots[i], safe = !learnedAny(s) || s.sound === 'saved' || s.sound === 'newer';
-  if (!confirm(t(safe ? '„{0}“ vom Gerät nehmen?' : '„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf brewdb gesichert und gehen verloren.', s.name))) return;
+  if (!confirm(t(safe ? '„{0}“ vom Gerät nehmen?' : '„{0}“ vom Gerät nehmen? Seine Aufnahmen sind nicht auf Open Coffee Lab gesichert und gehen verloren.', s.name))) return;
   if (!await bdPost({ setup: replaceFor, slot: i })) return;
   replaceFor = 0;
   loadProfiles();
   leaveSetups();
 }
 function loadSounds(id, ask) {
-  if (!ask || confirm(t('Aufnahmen am Gerät durch die von brewdb ersetzen?'))) bdPost({ loadSounds: id });
+  if (!ask || confirm(t('Aufnahmen am Gerät durch die von Open Coffee Lab ersetzen?'))) bdPost({ loadSounds: id });
 }
 function saveSounds(id) {
-  if (confirm(t('Aufnahmen auf brewdb durch die von diesem Gerät ersetzen?'))) bdPost({ saveSounds: id });
+  if (confirm(t('Aufnahmen auf Open Coffee Lab durch die von diesem Gerät ersetzen?'))) bdPost({ saveSounds: id });
 }
 async function loadProfiles() {
   try {
@@ -1530,15 +1530,15 @@ async function loadProfiles() {
         (active ? `<button ${small} onclick="startTeach('${grinder ? 'grinder' : 'pump'}')">${t('Einlernen')}</button> ` : '') +
         (learned ? `<button ${small} title="${t('Löschen')}" onclick="forgetGear(${id},${grinder})">🗑</button>` : '') + '</td></tr>';
     };
-    const sounds = { saved: 'auf brewdb gesichert', upload: 'noch nicht auf brewdb gesichert', newer: 'auf brewdb liegen neuere Aufnahmen', conflict: 'auf brewdb liegen andere: Welche sollen gelten?' };
+    const sounds = { saved: 'auf Open Coffee Lab gesichert', upload: 'noch nicht auf Open Coffee Lab gesichert', newer: 'auf Open Coffee Lab liegen neuere Aufnahmen', conflict: 'auf Open Coffee Lab liegen andere: Welche sollen gelten?' };
     const soundRow = s => !sounds[s.sound] ? '' : `<tr><td>${t('Aufnahmen')}<br><small style="color:var(--muted)">${t(sounds[s.sound])}</small></td><td style="white-space:nowrap">` +
       (s.sound === 'newer' || s.sound === 'conflict' ? `<button ${small} onclick="loadSounds(${s.setup},${s.sound === 'conflict'})">${t('Laden')}</button> ` : '') +
       (s.sound === 'conflict' ? `<button ${small} onclick="saveSounds(${s.setup})">${t('Sichern')}</button>` : '') + '</td></tr>';
     profiles = p;
     const target = p.setups.find(g => g.id === replaceFor);
     if (target) {  // alle Plätze belegt: Welcher wird frei?
-      $('slotTable').innerHTML = `<p>${t('Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf brewdb bleibt es.', esc(target.name))}</p>` + p.slots.map((s, i) =>
-        `<table class="setup"><tr><td><b>${esc(s.name)}</b><br><small style="color:var(--muted)">${t(sounds[s.sound] || (learnedAny(s) ? 'noch nicht auf brewdb gesichert' : 'noch nicht eingelernt'))}</small></td><td><button ${small} onclick="replaceSlot(${i})">${t('Ersetzen')}</button></td></tr></table>`).join('') +
+      $('slotTable').innerHTML = `<p>${t('Alle Plätze sind belegt. Welches Setup soll für „{0}“ vom Gerät? Auf Open Coffee Lab bleibt es.', esc(target.name))}</p>` + p.slots.map((s, i) =>
+        `<table class="setup"><tr><td><b>${esc(s.name)}</b><br><small style="color:var(--muted)">${t(sounds[s.sound] || (learnedAny(s) ? 'noch nicht auf Open Coffee Lab gesichert' : 'noch nicht eingelernt'))}</small></td><td><button ${small} onclick="replaceSlot(${i})">${t('Ersetzen')}</button></td></tr></table>`).join('') +
         `<div class="row"><button onclick="replaceFor = 0;loadProfiles()">${t('Abbrechen')}</button></div>`;
       return;
     }
@@ -1568,7 +1568,7 @@ async function loadProfiles() {
     for (const g of first(p.setups, g => g.id === on.setup)) {
       const mine = all.filter(i => p.slots[i].setup === g.id);
       first(mine, i => i === p.active).forEach(i => { const k = mine.indexOf(i); shown.add(i); out.push(row(p.slots[i], i, g.name + (mine.length > 1 ? ` (${k + 1})` : ''), false, mine.length > 1)); });
-      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t(isGuided(g.kind) ? KINDS[g.kind] : g.online ? 'eingelernt auf brewdb, Wählen lädt es' : 'noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
+      if (!mine.length) out.push(`<table class="setup"><tr><td><b>${esc(g.name)}</b><br><small style="color:var(--muted)">${t(isGuided(g.kind) ? KINDS[g.kind] : g.online ? 'eingelernt auf Open Coffee Lab, Wählen lädt es' : 'noch nicht eingelernt')}${g.sub ? ' · ' + esc(g.sub) : ''}</small></td>` +
         `<td><button style="min-width:0;padding:6px 10px" onclick="takeSetup(${g.id})">${t('Wählen')}</button></td></tr></table>`);
     }
     all.forEach(i => { if (!shown.has(i) && (!linked || p.slots[i].stored)) plain(i); });
@@ -1593,7 +1593,7 @@ function renameSlot(i) {
   if (name) slotAction('rename', i, { name });
 }
 function deleteSlot(i) {
-  if (confirm(t('Aufnahmen am Gerät löschen? Auf brewdb bleibt alles erhalten.'))) slotAction('delete', i);
+  if (confirm(t('Aufnahmen am Gerät löschen? Auf Open Coffee Lab bleibt alles erhalten.'))) slotAction('delete', i);
 }
 let pendingImport = null;  // gelesene Sicherung
 /** Datei lesen und anzeigen, welche Teile sie enthält. */
@@ -1781,7 +1781,7 @@ function renderBrewdbSetup(b) {
   if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
   $('bdRowTarget').classList.toggle('hidden', isGuided(brewKind) || !bdTarget(s));
   const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
-  const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf brewdb kopieren') : s.basket), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf Open Coffee Lab kopieren') : s.basket), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
   const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = mineHere ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
   html.bdGrindTime = cell(gt, [rt && (gt === rt ? t('wie im Brühprofil') : t('im Brühprofil: {0}', rt)), mt && t('zuletzt gemessen: {0}', mt)].filter(Boolean).join(' · '));
   $('bdGrindTimeSave').classList.toggle('hidden', !(mineHere && s.recipeMine && gt && gt !== rt));
@@ -1796,7 +1796,7 @@ async function loadBrewdbList() {
   try {
     const l = await (await fetch('/api/brewdb/choices', { cache: 'no-store' })).json();
     if (l.kind !== bdPickKind) return;
-    const empty = l.loading ? 'lädt …' : bdPickKind === 'recipe' ? 'Noch keine Brühprofile. Lege auf brewdb.coffee eines an oder merke dir eines.'
+    const empty = l.loading ? 'lädt …' : bdPickKind === 'recipe' ? 'Noch keine Brühprofile. Lege auf opencoffeelab.com eines an oder merke dir eines.'
       : $('bdSearch').value.trim() ? 'Nichts gefunden' : 'Suche nach einem Kaffee. Danach stehen hier deine zuletzt verwendeten.';
     const cur = o => o.id === (bdPickKind === 'recipe' ? bdNow.recipeId : bdNow.coffeeId);
     const here = o => cur(o) ? 0 : o.coffeeId && o.coffeeId === bdNow.coffeeId ? 1 : 2;  // das eingestellte oben, dann die desselben Kaffees
@@ -1853,7 +1853,7 @@ async function saveBrewdb() {
 }
 function importBrewdb() {
   if (brewdbImporting) return post('/api/brewdb/import', { stop: true });
-  if (confirm(t('Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf brewdb eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.'))) post('/api/brewdb/import');
+  if (confirm(t('Alle Bezüge der SD-Karte hochladen? Kaffee und Setup kommen von dem, was zu ihrer Zeit auf Open Coffee Lab eingestellt war. Für ältere gelten die von jetzt, ohne Mahlgrad.'))) post('/api/brewdb/import');
 }
 function removeBrewdbKey() {
   if (confirm(t('Schlüssel entfernen? Neue Bezüge werden dann nicht mehr hochgeladen.'))) post('/api/brewdb', { enabled: false, key: '' });
