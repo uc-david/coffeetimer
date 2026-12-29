@@ -8,6 +8,7 @@
 #include "i18n.h"
 
 #include <M5Unified.h>
+#include <esp_attr.h>
 #include <esp_core_dump.h>
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>
@@ -623,6 +624,16 @@ void App::countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]) {
 
 namespace {
 
+/// Marke im RAM: übersteht jeden Neustart, auch durch den Watchdog, aber nicht Strom aus.
+__NOINIT_ATTR uint32_t bootMarker;
+constexpr uint32_t kBooted = 0xC0FFEE71;
+/// War das Gerät stromlos? Beim Anlegen der globalen Variablen bestimmt, also noch vor setup().
+const bool wasPowerless = [] {
+  const bool lost = bootMarker != kBooted;
+  bootMarker = kBooted;
+  return lost;
+}();
+
 /// Letzter Absturz aus dem Core-Dump im Flash (bleibt dort bis zum nächsten Absturz, auch über
 /// Updates). Die Adressen übersetzt addr2line mit der firmware.elf desselben Builds.
 void addCrash(String& out) {
@@ -686,8 +697,9 @@ void App::diagnosticsText(String& out) {
       case ESP_RST_SW:       why = "Neustart durch Software (Update, WLAN, ESP-Hosted)"; break;
       case ESP_RST_PANIC:    why = "ABSTURZ (Panic)"; break;
       case ESP_RST_INT_WDT:
-      case ESP_RST_TASK_WDT:
-      case ESP_RST_WDT:      why = "ABSTURZ (Watchdog)"; break;
+      case ESP_RST_TASK_WDT: why = "ABSTURZ (Watchdog)"; break;
+      // Der Tab5 meldet das auch nach dem normalen Einschalten
+      case ESP_RST_WDT:      why = wasPowerless ? "Einschalten" : "ABSTURZ (Watchdog)"; break;
       case ESP_RST_BROWNOUT: why = "Spannungseinbruch"; break;
       case ESP_RST_DEEPSLEEP: why = "Aufwachen"; break;
       case ESP_RST_EXT:      why = "Reset-Taste"; break;
