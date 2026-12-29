@@ -1088,11 +1088,11 @@ void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::poi
 
 String recipeTarget(float dose, float yield, float timeS);
 
-/// Über der großen Zahl: Brühprofil rechts neben dem Status (ab nameLeft, falls dort Platz ist),
+/// Über der großen Zahl: Zubereitungsart rechts neben dem Status (ab kindLeft, falls dort Platz ist),
 /// darunter Kaffee und Brühwerte, dann Maschine, Mühle und Sieb. Das Setup steht in der Kopfzeile,
 /// passt es dort nicht hin, vor Maschine und Mühle.
-void drawSetupInfo(int nameLeft, int statusY) {
-  static String recipe, gear, brew;
+void drawSetupInfo(int kindLeft, int statusY) {
+  static String gear, brew;
   static bool elsewhere = false;
   static uint32_t readMs = 0;
   static uint8_t slot = 0xFF;
@@ -1100,7 +1100,6 @@ void drawSetupInfo(int nameLeft, int statusY) {
     readMs = millis();
     slot = snap.activeSlot;
     const brewdb::Setup bd = brewdb::setup();
-    recipe = bd.recipe;
     elsewhere = bd.recipeElsewhere;
     gear = snap.setupId && bd.setupId == snap.setupId ? bd.setupSub : String();
     // Das Sieb kommt mit dem Brühprofil. Von einem fremden oder für ein anderes Setup steckt es hier nicht
@@ -1119,12 +1118,13 @@ void drawSetupInfo(int nameLeft, int statusY) {
     }
   }
   const int right = kMargin + leftW;
-  if (recipe.length() && nameLeft < right - 120) {
+  if (kindLeft < right - 120 && !(snap.pumpRunning && snap.filterOn)) {  // dann steht die Zubereitung schon im Status
+    const char* kind = kindName(snap.kind);
     font(fTitle);
-    SmoothFont& f = canvas.textWidth(recipe) <= right - nameLeft ? fTitle : fBold;
+    SmoothFont& f = canvas.textWidth(kind) <= right - kindLeft ? fTitle : fBold;
     font(f);
-    // Gehört es zu einem anderen Setup, warnt die Farbe wie im Menü
-    text(fit(recipe, right - nameLeft), right, statusY, f, elsewhere ? C.warn : C.text, textdatum_t::middle_right);
+    // Gehört das Brühprofil zu einem anderen Setup, warnt die Farbe wie im Menü
+    text(fit(kind, right - kindLeft), right, statusY, f, elsewhere ? C.warn : C.text, textdatum_t::middle_right);
   }
   // Zu lange Zeilen (hochkant) zuerst kleiner, dann gekürzt
   const auto line = [&](const String& t, int y, uint16_t col) {

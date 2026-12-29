@@ -101,7 +101,7 @@ löst keinen Button aus.
 
 Gleiche Funktionen wie am CoreS3, aufgeteilt für das große Display (quer, 1280×720):
 
-- **Hauptseite:** oben neben der Uhrzeit das Setup (hochkant bei Maschine und Mühle) und rechts das WLAN (Balken = Empfang, grün = Heimnetz, orange = eigener Access-Point), links Status, das Brühprofil, Kaffee mit Mahlgrad und Ziel, Maschine, Mühle und Sieb, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
+- **Hauptseite:** oben neben der Uhrzeit das Setup (hochkant bei Maschine und Mühle) und rechts das WLAN (Balken = Empfang, grün = Heimnetz, orange = eigener Access-Point), links Status, die Zubereitungsart, Kaffee mit Mahlgrad und Ziel, Maschine, Mühle und Sieb, darunter die große Zahl (Timer bzw. beim Mahlen das Gewicht,
   **antippen** zum Umschalten), während und nach dem Bezug die **Brühkurve**. Rechts Karten für die **Maschine**
   (Betriebsart, Kaffee- und Dampftemperatur, Wassertank, Schalter **Ein / Standby**), die **Waage** (Gewicht,
   Durchfluss, Dosis, ggf. Taste **SIEBTRÄGER TARIEREN**), die **Erkennung** (Messbalken) und die **letzten Bezüge**
