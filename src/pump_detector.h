@@ -36,6 +36,7 @@ struct FrameScores {
   uint8_t clsIndex = 0;
   float clsProb = 0.0f;          ///< Wahrscheinlichkeit der erkannten Klasse
   float clsPump = 0.0f;          ///< Wahrscheinlichkeit "Pumpe"
+  float clsStrange = 0.0f;       ///< Mühle: Abstand zu ihren Aufnahmen, über 1 = unbekanntes Geräusch
 };
 
 /**

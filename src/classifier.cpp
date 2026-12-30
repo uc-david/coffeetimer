@@ -18,15 +18,17 @@ namespace {
 
 constexpr size_t B = cfg::kNumBands;
 /// Schrumpfung der Kovarianz Richtung Diagonale: stabil auch mit wenigen
-/// Klangbildern (sonst würde die 40×40-Matrix leicht singulär).
-constexpr double kShrinkage = 0.15;
+/// Klangbildern (sonst würde die 40×40-Matrix leicht singulär). Schwächer merkt sich
+/// die KI Eigenheiten einzelner Aufnahmen und erkennt die Pumpe beim nächsten Mal nicht;
+/// noch stärker hält sie Ruhe für die Pumpe.
+constexpr double kShrinkage = 0.5;
 
 bool sameClass(const Record& r, Kind kind, uint8_t index) {
   return r.kind == kind && (kind == Kind::Pump || kind == Kind::Background || r.index == index);
 }
 
-/// Löst A·x = b für eine symmetrisch positiv definite Matrix (Cholesky, in place).
-bool choleskySolve(double* a, const double* b, double* x, size_t n) {
+/// Cholesky-Zerlegung A = L·Lᵀ einer symmetrisch positiv definiten Matrix (in place, untere Hälfte).
+bool choleskyFactor(double* a, size_t n) {
   for (size_t j = 0; j < n; ++j) {
     double d = a[j * n + j];
     for (size_t k = 0; k < j; ++k) d -= a[j * n + k] * a[j * n + k];
@@ -38,18 +40,56 @@ bool choleskySolve(double* a, const double* b, double* x, size_t n) {
       a[i * n + j] = s / a[j * n + j];
     }
   }
-  // L·y = b, dann Lᵀ·x = y
+  return true;
+}
+
+/// Löst L·Lᵀ·x = b.
+void choleskySolve(const double* l, const double* b, double* x, size_t n) {
   for (size_t i = 0; i < n; ++i) {
     double s = b[i];
-    for (size_t k = 0; k < i; ++k) s -= a[i * n + k] * x[k];
-    x[i] = s / a[i * n + i];
+    for (size_t k = 0; k < i; ++k) s -= l[i * n + k] * x[k];
+    x[i] = s / l[i * n + i];
   }
   for (size_t i = n; i-- > 0;) {
     double s = x[i];
-    for (size_t k = i + 1; k < n; ++k) s -= a[k * n + i] * x[k];
-    x[i] = s / a[i * n + i];
+    for (size_t k = i + 1; k < n; ++k) s -= l[k * n + i] * x[k];
+    x[i] = s / l[i * n + i];
   }
-  return true;
+}
+
+/// Mittleres Klangbild einer Aufnahme in dB.
+void recordMean(const Record& r, float* mean) {
+  int32_t sum[B] = {};
+  for (size_t i = 0; i < r.count(); ++i) {
+    for (size_t b = 0; b < B; ++b) sum[b] += r.frames[i * B + b];
+  }
+  for (size_t b = 0; b < B; ++b) mean[b] = sum[b] * kQuantStep / r.count();
+}
+
+/// Streuung einer Aufnahme um center zu scatter addieren (sign = -1: abziehen), nur untere Hälfte.
+/// In part (float) summieren – der ESP32-S3 rechnet float in Hardware, double nur in Software.
+void addScatter(const Record& r, const float* center, double sign, float* part, double* scatter) {
+  std::fill(part, part + B * B, 0.0f);
+  float x[B];
+  for (size_t i = 0; i < r.count(); ++i) {
+    const int8_t* f = &r.frames[i * B];
+    for (size_t b = 0; b < B; ++b) x[b] = f[b] * kQuantStep - center[b];
+    for (size_t p = 0; p < B; ++p) {
+      const float xp = x[p];
+      float* row = &part[p * B];
+      for (size_t q = 0; q <= p; ++q) row[q] += xp * x[q];
+    }
+  }
+  for (size_t p = 0; p < B; ++p) {
+    for (size_t q = 0; q <= p; ++q) scatter[p * B + q] += sign * part[p * B + q];
+  }
+}
+
+/// Mittlere Abweichung (RMS über alle Bänder) in dB.
+float shapeDistance(const float* a, const float* b) {
+  float s = 0.0f;
+  for (size_t i = 0; i < B; ++i) s += (a[i] - b[i]) * (a[i] - b[i]);
+  return sqrtf(s / B);
 }
 
 }  // namespace
@@ -81,6 +121,12 @@ void TrainingSet::add(Record&& r, size_t maxPerClass) {
   records.push_back(std::move(r));
 }
 
+size_t TrainingSet::count(Kind kind, uint8_t index) const {
+  size_t n = 0;
+  for (const Record& r : records) n += r.count() && sameClass(r, kind, index);
+  return n;
+}
+
 void TrainingSet::removeKind(Kind kind) {
   records.erase(std::remove_if(records.begin(), records.end(), [&](const Record& x) { return x.kind == kind; }),
                 records.end());
@@ -109,124 +155,190 @@ void quantizeShape(const float* bandDb, int8_t* out) {
 // Training (LDA): Klassenmittel, gemeinsame Kovarianz, Gewichte Σ⁻¹·μ
 // ---------------------------------------------------------------------------
 
+/// Klassenmittel und Anzahl der Klangbilder.
+struct Classifier::Stats {
+  Kind kind;
+  uint8_t index;
+  size_t records;
+  size_t n;
+  double mean[B];
+};
+
 bool Classifier::train(const TrainingSet& set) {
   ready_ = false;
   classCount_ = 0;
+  refCount_ = 0;
   frames_ = 0;
-  accuracy_ = 0.0f;
+  accuracy_ = -1.0f;
 
-  // Klassen bestimmen
-  struct Acc {
-    Kind kind;
-    uint8_t index;
-    double sum[B];
-    size_t n;
-  };
-  std::unique_ptr<Acc[]> acc(new Acc[kMaxClasses]);
+  // Klassen bestimmen und Klassenmittel
+  std::unique_ptr<Stats[]> stats(new Stats[kMaxClasses]);
   size_t nc = 0;
-  auto classOf = [&](const Record& r) -> int {
+  auto statsOf = [&](const Record& r) -> Stats* {
     for (size_t c = 0; c < nc; ++c) {
-      if (acc[c].kind == r.kind && (r.kind == Kind::Pump || r.kind == Kind::Background || acc[c].index == r.index)) {
-        return static_cast<int>(c);
-      }
+      if (sameClass(r, stats[c].kind, stats[c].index)) return &stats[c];
     }
-    return -1;
+    return nullptr;
   };
+  float mean[B];
   for (const Record& r : set.records) {
-    if (!r.count() || classOf(r) >= 0 || nc >= kMaxClasses) continue;
-    acc[nc] = Acc{r.kind, r.index, {}, 0};
-    ++nc;
+    if (!r.count()) continue;
+    Stats* st = statsOf(r);
+    if (!st) {
+      if (nc >= kMaxClasses) continue;
+      st = &stats[nc++];
+      *st = Stats{r.kind, r.index, 0, 0, {}};
+    }
+    recordMean(r, mean);
+    for (size_t b = 0; b < B; ++b) st->mean[b] += static_cast<double>(mean[b]) * r.count();
+    st->n += r.count();
+    ++st->records;
   }
   if (nc < 2) return false;
-
-  // Klassenmittel
-  for (const Record& r : set.records) {
-    const int c = classOf(r);
-    if (c < 0) continue;
-    for (size_t i = 0; i < r.count(); ++i) {
-      const int8_t* f = &r.frames[i * B];
-      for (size_t b = 0; b < B; ++b) acc[c].sum[b] += f[b] * kQuantStep;
-    }
-    acc[c].n += r.count();
-  }
   size_t total = 0;
   for (size_t c = 0; c < nc; ++c) {
-    for (size_t b = 0; b < B; ++b) acc[c].sum[b] /= std::max<size_t>(acc[c].n, 1);
-    total += acc[c].n;
+    for (size_t b = 0; b < B; ++b) stats[c].mean[b] /= stats[c].n;
+    total += stats[c].n;
   }
   if (total <= nc) return false;
 
-  // Gemeinsame Kovarianz innerhalb der Klassen. Je Aufnahme (≤ 200 Klangbilder)
-  // in float summieren – der ESP32-S3 rechnet float in Hardware, double nur in
-  // Software – und nur die Zwischensummen in double übernehmen.
-  std::unique_ptr<double[]> cov(new double[B * B]());
-  std::unique_ptr<float[]> part(new float[B * B]);
-  float x[B];
-  for (const Record& r : set.records) {
-    const int c = classOf(r);
-    if (c < 0) continue;
-    std::fill(part.get(), part.get() + B * B, 0.0f);
-    for (size_t i = 0; i < r.count(); ++i) {
-      const int8_t* f = &r.frames[i * B];
-      for (size_t b = 0; b < B; ++b) x[b] = f[b] * kQuantStep - static_cast<float>(acc[c].sum[b]);
-      for (size_t p = 0; p < B; ++p) {
-        const float xp = x[p];
-        float* row = &part[p * B];
-        for (size_t q = 0; q <= p; ++q) row[q] += xp * x[q];
-      }
-    }
-    for (size_t p = 0; p < B; ++p) {
-      for (size_t q = 0; q <= p; ++q) cov[p * B + q] += part[p * B + q];
+  // Gemeinsame Streuung innerhalb der Klassen
+  std::unique_ptr<double[]> scatter(new double[B * B]());
+  std::unique_ptr<double[]> work(new double[B * B]);
+  {
+    std::unique_ptr<float[]> part(new float[B * B]);
+    for (const Record& r : set.records) {
+      const Stats* st = r.count() ? statsOf(r) : nullptr;
+      if (!st) continue;
+      for (size_t b = 0; b < B; ++b) mean[b] = static_cast<float>(st->mean[b]);
+      addScatter(r, mean, 1.0, part.get(), scatter.get());
     }
   }
+  if (!solve(stats.get(), nc, scatter.get(), work.get())) return false;
+  frames_ = total;
+  for (size_t j = 0; j < set.records.size(); ++j) {
+    if (set.records[j].kind == Kind::Grinder && set.records[j].count()) addReference(set.records[j], static_cast<uint8_t>(j));
+  }
+  ready_ = true;
+  crossValidate(set, stats.get(), scatter.get(), work.get());
+  return true;
+}
+
+bool Classifier::solve(const Stats* stats, size_t nc, const double* scatter, double* work) {
+  size_t total = 0;
+  for (size_t c = 0; c < nc; ++c) total += stats[c].n;
+  if (total <= nc) return false;
+  const double norm = 1.0 / static_cast<double>(total - nc);
   double avgVar = 0.0;
-  for (size_t p = 0; p < B; ++p) {
-    for (size_t q = 0; q <= p; ++q) {
-      cov[p * B + q] /= static_cast<double>(total - nc);
-      cov[q * B + p] = cov[p * B + q];
-    }
-    avgVar += cov[p * B + p];
-  }
+  for (size_t p = 0; p < B; ++p) avgVar += scatter[p * B + p] * norm;
   avgVar = std::max(avgVar / B, 1e-3);
   // Schrumpfung: (1-λ)·Σ + λ·mittlere Varianz·I
   for (size_t p = 0; p < B; ++p) {
-    for (size_t q = 0; q < B; ++q) cov[p * B + q] *= (1.0 - kShrinkage);
-    cov[p * B + p] += kShrinkage * avgVar;
+    for (size_t q = 0; q <= p; ++q) work[p * B + q] = scatter[p * B + q] * norm * (1.0 - kShrinkage);
+    work[p * B + p] += kShrinkage * avgVar;
   }
+  if (!choleskyFactor(work, B)) return false;
 
-  // Gewichte je Klasse: w = Σ⁻¹·μ, b = -½·μᵀ·w (Cholesky-Zerlegung je Klasse neu)
-  std::unique_ptr<double[]> work(new double[B * B]);
+  // Gewichte je Klasse: w = Σ⁻¹·μ, b = -½·μᵀ·w
   double w[B];
   for (size_t c = 0; c < nc; ++c) {
-    memcpy(work.get(), cov.get(), sizeof(double) * B * B);
-    if (!choleskySolve(work.get(), acc[c].sum, w, B)) return false;
+    choleskySolve(work, stats[c].mean, w, B);
     ClassInfo& ci = classes_[c];
-    ci.kind = acc[c].kind;
-    ci.index = acc[c].index;
+    ci.kind = stats[c].kind;
+    ci.index = stats[c].index;
+    ci.accuracy = -1.0f;
     double bias = 0.0;
     for (size_t b = 0; b < B; ++b) {
       ci.w[b] = static_cast<float>(w[b]);
-      bias += acc[c].sum[b] * w[b];
+      bias += stats[c].mean[b] * w[b];
     }
     ci.b = static_cast<float>(-0.5 * bias);
   }
   classCount_ = nc;
-  frames_ = total;
-  ready_ = true;
+  return true;
+}
 
-  // Trefferquote auf den eigenen Trainingsdaten
-  size_t correct = 0;
-  float xf[B], score[kMaxClasses];
-  for (const Record& r : set.records) {
+void Classifier::addReference(const Record& r, uint8_t record) {
+  if (refCount_ >= sizeof(refs_) / sizeof(refs_[0])) return;
+  Reference& ref = refs_[refCount_++];
+  ref.index = r.index;
+  ref.record = record;
+  float mean[B], x[B];
+  recordMean(r, mean);
+  for (size_t b = 0; b < B; ++b) {
+    ref.mean[b] = static_cast<int8_t>(lroundf(mean[b] / kQuantStep));
+    mean[b] = ref.mean[b] * kQuantStep;
+  }
+  std::vector<float> d(r.count());
+  for (size_t i = 0; i < d.size(); ++i) {
+    for (size_t b = 0; b < B; ++b) x[b] = r.frames[i * B + b] * kQuantStep;
+    d[i] = shapeDistance(x, mean);
+  }
+  const size_t p90 = d.size() * 9 / 10;
+  std::nth_element(d.begin(), d.begin() + p90, d.end());
+  ref.limitDb = std::min(std::max(d[p90] + cfg::kClsStrangeMarginDb, cfg::kClsStrangeDb), cfg::kClsStrangeMaxDb);
+}
+
+void Classifier::crossValidate(const TrainingSet& set, const Stats* stats, const double* scatter, double* work) {
+  std::unique_ptr<Stats[]> rest(new Stats[kMaxClasses]);
+  std::unique_ptr<double[]> restScatter(new double[B * B]);
+  std::unique_ptr<float[]> part(new float[B * B]);
+  std::unique_ptr<Classifier> cls(new Classifier(*this));
+  size_t hits[kMaxClasses] = {}, tested[kMaxClasses] = {};
+  float mean[B], x[B];
+  for (size_t j = 0; j < set.records.size(); ++j) {
+    const Record& r = set.records[j];
+    // Ruhe scheidet im Betrieb schon am Pegel aus: nicht prüfen
+    if (!r.count() || r.kind == Kind::Background) continue;
+    size_t c = 0;
+    while (c < classCount_ && !sameClass(r, stats[c].kind, stats[c].index)) ++c;
+    if (c == classCount_ || stats[c].records < 2) continue;
+
+    // Aufnahme aus Mittel und Streuung ihrer Klasse herausrechnen
+    recordMean(r, mean);
+    std::copy(stats, stats + classCount_, rest.get());
+    memcpy(restScatter.get(), scatter, sizeof(double) * B * B);
+    addScatter(r, mean, -1.0, part.get(), restScatter.get());
+    Stats& own = rest[c];
+    const double n = stats[c].n, k = r.count();
+    own.n -= r.count();
+    for (size_t p = 0; p < B; ++p) {
+      const double dp = stats[c].mean[p] - mean[p];
+      for (size_t q = 0; q <= p; ++q) restScatter[p * B + q] -= n * k / (n - k) * dp * (stats[c].mean[q] - mean[q]);
+      own.mean[p] = (stats[c].mean[p] * n - mean[p] * k) / (n - k);
+    }
+    if (!cls->solve(rest.get(), classCount_, restScatter.get(), work)) continue;
+
     for (size_t i = 0; i < r.count(); ++i) {
-      for (size_t b = 0; b < B; ++b) xf[b] = r.frames[i * B + b] * kQuantStep;
-      scores(xf, score);
-      const Result res = pick(score);
-      correct += res.kind == r.kind && (r.kind == Kind::Pump || r.kind == Kind::Background || res.index == r.index);
+      for (size_t b = 0; b < B; ++b) x[b] = r.frames[i * B + b] * kQuantStep;
+      const Result res = cls->classifyShape(x, static_cast<int>(j));
+      const bool sure = res.probability >= cfg::kClsMinProb;
+      const bool pump = sure && res.kind == Kind::Pump;
+      const bool grinder = sure && res.kind == Kind::Grinder && res.known();
+      hits[c] += r.kind == Kind::Pump ? pump : r.kind == Kind::Grinder ? grinder && res.index == r.index : !pump && !grinder;
+    }
+    tested[c] += r.count();
+  }
+  float sum = 0.0f;
+  size_t n = 0;
+  bool wanted = false;  // Pumpe oder eine Mühle ist prüfbar
+  for (size_t c = 0; c < classCount_; ++c) {
+    if (!tested[c]) continue;
+    classes_[c].accuracy = static_cast<float>(hits[c]) / tested[c];
+    sum += classes_[c].accuracy;
+    ++n;
+    wanted = wanted || classes_[c].kind == Kind::Pump || classes_[c].kind == Kind::Grinder;
+  }
+  accuracy_ = wanted ? sum / n : -1.0f;
+}
+
+float Classifier::accuracy(Kind kind, uint8_t index) const {
+  for (size_t c = 0; c < classCount_; ++c) {
+    if (classes_[c].kind == kind && (kind == Kind::Pump || kind == Kind::Background || classes_[c].index == index)) {
+      return classes_[c].accuracy;
     }
   }
-  accuracy_ = static_cast<float>(correct) / total;
-  return true;
+  return -1.0f;
 }
 
 void Classifier::scores(const float* x, float* out) const {
@@ -270,10 +382,24 @@ Result Classifier::classify(const float* bandDb) const {
   if (!ready_) return Result{};
   int8_t q[B];
   quantizeShape(bandDb, q);  // gleiche Aufbereitung wie beim Training
-  float x[B], score[kMaxClasses];
+  float x[B];
   for (size_t b = 0; b < B; ++b) x[b] = q[b] * kQuantStep;
+  return classifyShape(x, -1);
+}
+
+Result Classifier::classifyShape(const float* x, int skipRecord) const {
+  float score[kMaxClasses], mean[B];
   scores(x, score);
-  return pick(score);
+  Result r = pick(score);
+  if (r.kind != Kind::Grinder) return r;
+  r.strangeness = 99.0f;
+  for (size_t i = 0; i < refCount_; ++i) {
+    const Reference& ref = refs_[i];
+    if (ref.index != r.index || ref.record == skipRecord) continue;
+    for (size_t b = 0; b < B; ++b) mean[b] = ref.mean[b] * kQuantStep;
+    r.strangeness = std::min(r.strangeness, shapeDistance(x, mean) / ref.limitDb);
+  }
+  return r;
 }
 
 }  // namespace classifier

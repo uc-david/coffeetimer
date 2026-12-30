@@ -782,14 +782,30 @@ void App::diagnosticsText(String& out) {
   {
     size_t perKind[4];
     countFrames(training_, perKind);
-    add("KI-Erkennung: %s, %u Klassen, Trefferquote %.0f%%, Aufnahmen %u, Klangbilder: Pumpe %u, Muehlen %u, Stoer %u, Ruhe %u", classifier_.ready() ? "trainiert" : "nicht trainiert (Standardprofil)",
-        (unsigned)classifier_.classCount(), classifier_.trainingAccuracy() * 100.0f,
+    add("KI-Erkennung: %s, %u Klassen, Trefferquote an unbekannten Aufnahmen %.0f%% (-100 = nicht pruefbar), Aufnahmen %u, Klangbilder: Pumpe %u, Muehlen %u, Stoer %u, Ruhe %u", classifier_.ready() ? "trainiert" : "nicht trainiert (Standardprofil)",
+        (unsigned)classifier_.classCount(), classifier_.accuracy() * 100.0f,
         (unsigned)training_.records.size(), (unsigned)perKind[0], (unsigned)perKind[1], (unsigned)perKind[2],
         (unsigned)perKind[3]);
+    if (classifier_.ready()) {
+      String rates = "  je Klasse:";
+      auto rate = [&](classifier::Kind kind, uint8_t index) {
+        const size_t n = training_.count(kind, index);
+        if (!n) return;
+        const float a = classifier_.accuracy(kind, index);
+        char b[64], pct[8] = "-";
+        if (a >= 0.0f) snprintf(pct, sizeof(pct), "%.0f%%", a * 100.0f);
+        snprintf(b, sizeof(b), " %s %u: %s (%u Aufn.)", classifier::kindName(kind), index + 1, pct, (unsigned)n);
+        rates += b;
+      };
+      rate(classifier::Kind::Pump, 0);
+      for (uint8_t i = 0; i < cfg::kMaxGrinders; ++i) rate(classifier::Kind::Grinder, i);
+      for (uint8_t i = 0; i < cfg::kMaxNoises; ++i) rate(classifier::Kind::Noise, i);
+      add("%s", rates.c_str());
+    }
     const FrameScores& sc = detector_.status().scores;
     if (sc.clsActive) {
-      add("  live: %s %u (%.0f%%), Pumpe %.0f%%", classifier::kindName(sc.clsKind), sc.clsIndex + 1,
-          sc.clsProb * 100.0f, sc.clsPump * 100.0f);
+      add("  live: %s %u (%.0f%%), Pumpe %.0f%%, Abstand zur Muehle %.2f (ab 1 unbekannt)", classifier::kindName(sc.clsKind), sc.clsIndex + 1,
+          sc.clsProb * 100.0f, sc.clsPump * 100.0f, sc.clsStrange);
     }
   }
 
@@ -859,7 +875,7 @@ void App::snapshot(StatusSnapshot& out) {
   out.clsPumpKnown = classifier_.hasKind(classifier::Kind::Pump);
   out.clsClasses = classifier_.classCount();
   out.clsFrames = classifier_.frameCount();
-  out.clsAccuracy = classifier_.trainingAccuracy();
+  out.clsAccuracy = classifier_.accuracy();
   out.clipRatio = clipPeak_;
   {
     const vibration::Status v = vibration::status();
@@ -946,6 +962,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
   String msg;
   uint8_t parts = 0;
   bool firstGrinder = false;
+  size_t learned = 0;  // Aufnahmen dieser Pumpe / Mühle nach dem Speichern
 
   // Kennwerte für den Diagnosebericht merken.
   char info[220];
@@ -970,12 +987,14 @@ bool App::cmdSaveTeach(bool add, String* note) {
       const uint8_t target = r.grinderMatch >= 0 && r.grinderMatch < g.count ? r.grinderMatch : 0;
       PumpDetector::mergeNoise(g.entries[target], r.noise);
       learnFromTeachLocked(classifier::Kind::Grinder, target, false);
+      learned = training_.count(classifier::Kind::Grinder, target);
       msg = String(grinderNameLocked(target)) + TR(" ergänzt", " extended", " complété", " ampliado", " integrato") + (full && !add ? TR(" – Liste voll", " – list full", " – liste pleine", " – lista llena", " – elenco pieno") : "");
     } else {
       const uint8_t i = g.count++;
       g.entries[i] = r.noise;
       snprintf(g.names[i], GrinderProfile::kNameLen, TR("Mühle %u", "Grinder %u", "Moulin %u", "Molino %u", "Macinino %u"), (unsigned)(i + 1));
       learnFromTeachLocked(classifier::Kind::Grinder, i, false);
+      learned = training_.count(classifier::Kind::Grinder, i);
       firstGrinder = i == 0;
       msg = String(firstGrinder && summaries_[activeSlot_].gear.grinderId ? summaries_[activeSlot_].gear.grinder : g.names[i]) + TR(" gespeichert", " saved", " enregistré", " guardado", " salvato");
     }
@@ -1018,6 +1037,7 @@ bool App::cmdSaveTeach(bool add, String* note) {
       learnFromTeachLocked(classifier::Kind::Pump, 0, true);
       msg = TR("Aufnahme gespeichert", "Recording saved", "Enregistrement sauvegardé", "Grabación guardada", "Registrazione salvata");
     }
+    learned = training_.count(classifier::Kind::Pump, 0);
     // Ausschaltverzögerung nur verlängern (Pause in der Aufnahme) – und melden.
     if (r.suggestedOffDelayMs > settings_.offDelayMs) settings_.offDelayMs = r.suggestedOffDelayMs;
     settings::clamp(settings_);
@@ -1038,10 +1058,14 @@ bool App::cmdSaveTeach(bool add, String* note) {
     loadSlotLocked(activeSlot_);
     refreshSummariesLocked();
   }
-  // Ergebnis der neu trainierten KI anhängen
+  // Zu wenige Aufnahmen? Sonst das Ergebnis der neu trainierten KI anhängen
   if (classifier_.ready()) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), TR(" – KI neu trainiert (Trefferquote %.0f %%)", " – AI retrained (accuracy %.0f %%)", " – IA réentraînée (précision %.0f %%)", " – IA reentrenada (acierto %.0f %%)", " – IA riaddestrata (precisione %.0f %%)"), classifier_.trainingAccuracy() * 100.0f);
+    char buf[96] = "";
+    if (learned && learned < cfg::kClsGoodRecords) {
+      snprintf(buf, sizeof(buf), TR(" – erst %u von %u Aufnahmen, bitte ergänzen", " – only %u of %u recordings, please add more", " – seulement %u enregistrements sur %u, à compléter", " – solo %u de %u grabaciones, añade más", " – solo %u registrazioni su %u, aggiungine altre"), (unsigned)learned, (unsigned)cfg::kClsGoodRecords);
+    } else if (classifier_.accuracy() >= 0.0f) {
+      snprintf(buf, sizeof(buf), TR(" – KI neu trainiert (Trefferquote %.0f %%)", " – AI retrained (accuracy %.0f %%)", " – IA réentraînée (précision %.0f %%)", " – IA reentrenada (acierto %.0f %%)", " – IA riaddestrata (precisione %.0f %%)"), classifier_.accuracy() * 100.0f);
+    }
     msg += buf;
   }
   detector_.reset();
@@ -1576,7 +1600,7 @@ void App::retrainLocked(bool save) {
   detector_.reset();
   Serial.printf("[ki] %s: %u Klassen, %u Klangbilder, Trefferquote %.0f %% (%lu ms)\n",
                 classifier_.ready() ? "trainiert" : "nicht einsatzbereit", (unsigned)classifier_.classCount(),
-                (unsigned)classifier_.frameCount(), classifier_.trainingAccuracy() * 100.0f,
+                (unsigned)classifier_.frameCount(), classifier_.accuracy() * 100.0f,
                 (unsigned long)(millis() - t0));
 }
 

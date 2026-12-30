@@ -66,6 +66,9 @@ struct TeachResult {
   float grinderMatchShare = 0.0f;///< Anteil der Klangbilder, die dieser Mühle zugeordnet werden
   int8_t noiseMatch = -1;        ///< Störgeräusch: dito
   float noiseMatchShare = 0.0f;
+  classifier::Kind otherKind = classifier::Kind::Background;  ///< häufigste Klasse anderer Art als die Aufnahme
+  uint8_t otherIndex = 0;
+  float otherShare = 0.0f;       ///< deren Anteil
 
   // Aus der Aufnahme berechnete Einstellungen (werden beim Speichern übernommen)
   uint16_t suggestedOffDelayMs = 700;
@@ -154,6 +157,8 @@ class TeachController {
   void analyzeNoise();
   /// Was hört die bisherige KI in den hörbaren Frames? (füllt clsReady, Treffer je Mühle/Störgeräusch)
   void classifyRecording(const std::vector<size_t>& active);
+  /// Klingt die Aufnahme überwiegend wie etwas anderes, schon Eingelerntes? Dann Meldung und true.
+  bool warnSimilar();
   void fail(const char* fmt, ...);
   void clearResult();
 

@@ -80,6 +80,7 @@ FrameScores PumpDetector::score(const float* bandDb, float rmsDb, float steadine
     s.clsIndex = r.index;
     s.clsProb = r.probability;
     s.clsPump = r.pumpProbability;
+    s.clsStrange = r.strangeness;
   }
   return s;
 }
@@ -163,13 +164,13 @@ void PumpDetector::updateGrinder(uint32_t now, float rawRmsDb) {
   const FrameScores& s = status_.scores;
   const bool on = status_.grinderOn;
   bool raw = false;
-  // Die KI sagt "Mühle k" – und sie ist laut genug, gemessen an ihrer eigenen Aufnahme.
+  // Die KI sagt "Mühle k", es klingt auch wirklich wie deren Aufnahmen – und ist laut genug, gemessen daran.
   if (s.clsActive && s.clsKind == classifier::Kind::Grinder && grinders_ && s.clsIndex < grinders_->count &&
       !status_.rawActive && !status_.pumpOn) {
     const NoiseProfile::Entry& e = grinders_->entries[s.clsIndex];
     const float lvl = (rawRmsDb + gainOffsetDb(e.micGain, gain_) - e.bgRmsDb) / fmaxf(e.levelDb - e.bgRmsDb, 3.0f);
     raw = lvl >= kGrinderLevel * (on ? kHystLevel : 1.0f) &&
-          s.clsProb >= (on ? cfg::kClsHoldProb : cfg::kClsMinProb);
+          s.clsProb >= (on ? cfg::kClsHoldProb : cfg::kClsMinProb) && s.clsStrange <= (on ? cfg::kClsStrangeHold : 1.0f);
   }
   // Knapp eingelernt hält die KI auch Stille für die Mühle: Im Lauf zählt zusätzlich sein eigener Pegel
   if (on && rawRmsDb < grinderQuietDb_) raw = false;

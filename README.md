@@ -319,7 +319,10 @@ Einstellbar unter *EINST. → Erkennung* (CoreS3), *Menü → Teach-in → Teach
   Ruhe in der Klangfarbe unterscheiden, und entscheidet damit, was gerade zu hören ist (Start ab 60 %
   Wahrscheinlichkeit, halten ab 45 %). Hört sie eine **Mühle** oder ein **Störgeräusch**, wird es ignoriert.
   Trainiert wird automatisch nach jedem Teach; die Webseite zeigt Trainingsstand, Trefferquote und live die
-  erkannte Klasse.
+  erkannte Klasse. Die Trefferquote gilt für Aufnahmen, die die KI nicht kennt (jede wird einmal weggelassen und
+  mit dem Rest beurteilt), und erscheint ab zwei Aufnahmen der Pumpe oder einer Mühle.
+- **Unbekannte Geräusche** – weicht ein Klang im Mittel mehr als 7 dB von den Aufnahmen der Mühle ab (bei stark
+  schwankenden Aufnahmen bis 10 dB), gilt er als unbekannt und nicht als Mühle.
 - Ist die Pumpe noch nicht eingelernt, genügt ein lautes, gleichmäßiges Geräusch – außer die KI erkennt darin eine
   gelernte Mühle bzw. ein Störgeräusch.
 - **Mühle** – gilt als laufend, wenn die KI sie erkennt (ab 60 %, halten ab 45 %), sie mindestens halb so laut wie

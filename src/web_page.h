@@ -754,6 +754,8 @@ const TX = /*TX*/{"Antippen: Timer / Gewicht":["Tap: timer / weight","Toucher : 
 "Pumpe (leise)":["Pump (quiet)","Pompe (faible)","Bomba (suave)","Pompa (debole)"],
 "Max. Schwankung":["Max. fluctuation","Variation max.","Variación máx.","Oscillazione max."],
 "noch nicht trainiert":["not trained yet","pas encore entraînée","aún sin entrenar","non ancora addestrata"],
+"trainiert":["trained","entraînée","entrenada","addestrata"],
+"unbekanntes Geräusch":["unknown sound","bruit inconnu","ruido desconocido","rumore sconosciuto"],
 "trainiert · Trefferquote {0} %":["trained · accuracy {0} %","entraînée · précision {0} %","entrenada · acierto {0} %","addestrata · precisione {0} %"],
 "Klassen":["Classes","Classes","Clases","Classi"],
 "Klangbilder":["Sound frames","Empreintes","Muestras","Campioni"],
@@ -1221,7 +1223,7 @@ function render(s) {
   $('noiseClearBtn').disabled = !p.noiseCount;
   renderParts(p);
   // KI-Erkennung
-  $('clsState').textContent = !c.ready ? t('noch nicht trainiert') : t('trainiert · Trefferquote {0} %', (c.accuracy * 100).toFixed(0));
+  $('clsState').textContent = !c.ready ? t('noch nicht trainiert') : c.accuracy == null ? t('trainiert') : t('trainiert · Trefferquote {0} %', (c.accuracy * 100).toFixed(0));
   $('clsInfo').innerHTML = c.ready
     ? kvs('Klassen', c.classes) + kvs('Klangbilder', c.frames) +
       (c.kind ? kvs('Jetzt', `${esc(clsName(c))} (${(c.prob * 100).toFixed(0)} %)`) : '') +
@@ -1456,6 +1458,7 @@ function renderSetupLine(s) {
 }
 /** Name der von der KI erkannten Klasse. */
 function clsName(c) {
+  if (c.unknown) return t('unbekanntes Geräusch');
   if (c.kind === 'Muehle') return grinderNames[c.index] || t('Mühle') + ' ' + (c.index + 1);
   if (c.kind === 'Stoergeraeusch') return t('Störgeräusch') + ' ' + (c.index + 1);
   return { Pumpe: t('Pumpe'), Ruhe: t('Ruhe') }[c.kind] || c.kind;

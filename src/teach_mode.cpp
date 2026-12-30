@@ -321,10 +321,12 @@ void TeachController::classifyRecording(const std::vector<size_t>& active) {
   if (!r.clsReady) return;
 
   // Welche Mühle / welches Störgeräusch hört die KI am häufigsten?
-  size_t grinderHits[cfg::kMaxGrinders] = {}, noiseHits[cfg::kMaxNoises] = {};
+  size_t grinderHits[cfg::kMaxGrinders] = {}, noiseHits[cfg::kMaxNoises] = {}, pumpHits = 0, quietHits = 0;
   for (size_t i : active) {
     const classifier::Result c = cls->classify(pumpFrames_[i].bandDb);
-    if (c.kind == classifier::Kind::Grinder && c.index < cfg::kMaxGrinders) ++grinderHits[c.index];
+    if (c.kind == classifier::Kind::Pump) ++pumpHits;
+    if (c.kind == classifier::Kind::Background) ++quietHits;
+    if (c.kind == classifier::Kind::Grinder && c.known() && c.index < cfg::kMaxGrinders) ++grinderHits[c.index];
     if (c.kind == classifier::Kind::Noise && c.index < cfg::kMaxNoises) ++noiseHits[c.index];
   }
   auto best = [&](const size_t* hits, size_t count, int8_t& match, float& share) {
@@ -340,6 +342,45 @@ void TeachController::classifyRecording(const std::vector<size_t>& active) {
   };
   best(grinderHits, grinders_ ? grinders_->count : 0, r.grinderMatch, r.grinderMatchShare);
   best(noiseHits, noiseCount_, r.noiseMatch, r.noiseMatchShare);
+
+  // Und was anderer Art als diese Aufnahme?
+  auto other = [&](classifier::Kind kind, uint8_t index, size_t hits) {
+    const float share = static_cast<float>(hits) / active.size();
+    if (share <= r.otherShare) return;
+    r.otherKind = kind;
+    r.otherIndex = index;
+    r.otherShare = share;
+  };
+  other(classifier::Kind::Background, 0, quietHits);
+  if (mode_ != TeachMode::Pump) other(classifier::Kind::Pump, 0, pumpHits);
+  if (mode_ != TeachMode::Grinder) {
+    for (uint8_t k = 0; k < cfg::kMaxGrinders; ++k) other(classifier::Kind::Grinder, k, grinderHits[k]);
+  }
+  if (mode_ != TeachMode::Noise) {
+    for (uint8_t k = 0; k < cfg::kMaxNoises; ++k) other(classifier::Kind::Noise, k, noiseHits[k]);
+  }
+}
+
+bool TeachController::warnSimilar() {
+  TeachResult& r = result_;
+  if (!r.clsReady || r.otherShare < cfg::kTeachSimilarShare) return false;
+  const float share = r.otherShare * 100.0f;
+  switch (r.otherKind) {
+    case classifier::Kind::Background:
+      r.addMessage(TR("Klingt zu %.0f %% wie Ruhe – das Geräusch hebt sich kaum ab. Näher herangehen und wiederholen.", "Sounds %.0f %% like silence – the sound barely stands out. Move closer and repeat.", "Ressemble à %.0f %% au silence – le bruit ressort à peine. Se rapprocher et recommencer.", "Suena al %.0f %% como silencio – apenas destaca. Acércate y repite.", "Suona al %.0f %% come silenzio – si distingue appena. Avvicinati e ripeti."), share);
+      break;
+    case classifier::Kind::Pump:
+      r.addMessage(TR("Klingt zu %.0f %% wie die Pumpe – nur speichern, wenn sie gerade sicher nicht lief.", "Sounds %.0f %% like the pump – only save if it was definitely not running.", "Ressemble à %.0f %% à la pompe – n’enregistrer que si elle ne tournait vraiment pas.", "Suena al %.0f %% como la bomba – guarda solo si seguro que no funcionaba.", "Suona al %.0f %% come la pompa – salva solo se di sicuro non era in funzione."), share);
+      break;
+    case classifier::Kind::Grinder:
+      r.addMessage(TR("Klingt zu %.0f %% wie „%s“ – nur speichern, wenn die Mühle gerade sicher nicht lief.", "Sounds %.0f %% like “%s” – only save if the grinder was definitely not running.", "Ressemble à %.0f %% à « %s » – n’enregistrer que si le moulin ne tournait vraiment pas.", "Suena al %.0f %% como «%s» – guarda solo si seguro que el molino no funcionaba.", "Suona al %.0f %% come «%s» – salva solo se il macinino di sicuro non era in funzione."), share,
+                   grinders_ && r.otherIndex < grinders_->count ? grinders_->names[r.otherIndex] : "?");
+      break;
+    case classifier::Kind::Noise:
+      r.addMessage(TR("Klingt zu %.0f %% wie Störgeräusch %d – ist das falsch eingelernt, besser löschen.", "Sounds %.0f %% like noise %d – if that was taught wrongly, better delete it.", "Ressemble à %.0f %% au bruit %d – s’il a été mal appris, mieux vaut le supprimer.", "Suena al %.0f %% como el ruido %d – si se aprendió mal, mejor bórralo.", "Suona al %.0f %% come il rumore %d – se appreso male, meglio eliminarlo."), share, r.otherIndex + 1);
+      break;
+  }
+  return true;
 }
 
 namespace {
@@ -456,6 +497,7 @@ void TeachController::analyzePump() {
     warning = true;
     r.addMessage(TR("Hintergrund war unruhig (±%.1f dB). Teach am besten in ruhiger Umgebung wiederholen.", "Background was unsteady (±%.1f dB). Best repeat the teach in a quiet place.", "Le fond était instable (±%.1f dB). Recommencer de préférence au calme.", "El fondo era inestable (±%.1f dB). Mejor repetir en un lugar tranquilo.", "Il fondo era instabile (±%.1f dB). Meglio ripetere in un ambiente tranquillo."), r.bgStdDb);
   }
+  if (!error && warnSimilar()) warning = true;
   if (!error) {
     r.addMessage(TR("Pumpe läuft gleichmäßig (±%.1f dB) – unruhigere Geräusche über ±%.1f dB (Niesen, Sprechen, Klappern) werden ignoriert.", "Pump runs steadily (±%.1f dB) – less steady sounds above ±%.1f dB (sneezing, talking, clattering) are ignored.", "La pompe est régulière (±%.1f dB) – les bruits plus irréguliers au-delà de ±%.1f dB (éternuements, paroles, cliquetis) sont ignorés.", "La bomba es estable (±%.1f dB) – los ruidos más irregulares de ±%.1f dB (estornudos, voces, golpes) se ignoran.", "La pompa è costante (±%.1f dB) – i rumori più irregolari oltre ±%.1f dB (starnuti, voci, rumori) vengono ignorati."), r.pumpSteadiness, p.steadyThreshold);
     if (pumpKnown) {
@@ -552,6 +594,11 @@ void TeachController::analyzeNoise() {
     warning = true;
     r.addMessage(TR("Hintergrund war unruhig (±%.1f dB) – Schritt 1 am besten in Ruhe wiederholen.", "Background was unsteady (±%.1f dB) – best repeat step 1 in silence.", "Le fond était instable (±%.1f dB) – refaire l’étape 1 au calme.", "El fondo era inestable (±%.1f dB) – mejor repetir el paso 1 en silencio.", "Il fondo era instabile (±%.1f dB) – meglio ripetere il passo 1 in silenzio."), r.bgStdDb);
   }
+  if (!error && r.snrDb < cfg::kQualGoodSnrDb) {
+    warning = true;
+    r.addMessage(TR("Nur %.1f dB über dem Hintergrund – so leise lernt die KI eher Ruhe. Näher herangehen oder nicht speichern.", "Only %.1f dB above background – this quiet, the AI rather learns silence. Move closer or do not save.", "Seulement %.1f dB au-dessus du fond – l’IA apprend plutôt le silence. Se rapprocher ou ne pas enregistrer.", "Solo %.1f dB sobre el fondo – así la IA aprende más bien silencio. Acércate o no lo guardes.", "Solo %.1f dB sopra il fondo – così l’IA impara piuttosto il silenzio. Avvicinati o non salvare."), r.snrDb);
+  }
+  if (!error && warnSimilar()) warning = true;
   if (!error) {
     r.addMessage(TR("Bisher zu %.0f %% als Pumpe erkannt%s", "So far recognised as pump at %.0f %%%s", "Jusqu’ici reconnu comme pompe à %.0f %%%s", "Hasta ahora reconocido como bomba al %.0f %%%s", "Finora riconosciuto come pompa al %.0f %%%s"), r.clsAsPump * 100.0f,
                  !pumpKnown ? TR(" (Pumpe noch nicht eingelernt).", " (pump not learned yet).", " (pompe pas encore apprise).", " (bomba aún no aprendida).", " (pompa non ancora appresa).") : ".");

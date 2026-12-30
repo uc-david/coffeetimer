@@ -394,12 +394,13 @@ void handleStatus() {
   cls["minProb"] = cfg::kClsMinProb;
   cls["classes"] = s.clsClasses;
   cls["frames"] = s.clsFrames;
-  cls["accuracy"] = s.clsAccuracy;
+  if (s.clsAccuracy >= 0.0f) cls["accuracy"] = s.clsAccuracy;  // fehlt, solange nicht prüfbar
   if (s.detector.scores.clsActive) {
     cls["kind"] = classifier::kindName(s.detector.scores.clsKind);
     cls["index"] = s.detector.scores.clsIndex;
     cls["prob"] = s.detector.scores.clsProb;
     cls["pump"] = s.detector.scores.clsPump;
+    cls["unknown"] = s.detector.scores.clsStrange > 1.0f;  // klingt anders als die Aufnahmen der Mühle
   }
 
   JsonObject vib = doc["vibration"].to<JsonObject>();

@@ -144,7 +144,7 @@ struct StatusSnapshot {
   bool clsPumpKnown = false;      ///< Pumpe ist eingelernt
   uint8_t clsClasses = 0;
   uint32_t clsFrames = 0;         ///< Klangbilder im Training
-  float clsAccuracy = 0.0f;       ///< Trefferquote auf den Trainingsdaten 0..1
+  float clsAccuracy = 0.0f;       ///< Trefferquote an unbekannten Aufnahmen 0..1, -1 = noch nicht prüfbar
 
   // Mikrofon
   uint8_t micGain = cfg::kMicGainDefault;

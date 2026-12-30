@@ -786,7 +786,8 @@ void drawInfo() {
     line(TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), buf);
   }
   if (snap.clsReady) {
-    snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig", "%u classes, %.0f %% correct", "%u classes, %.0f %% correct", "%u clases, %.0f %% acierto", "%u classi, %.0f %% corretto"), snap.clsClasses, snap.clsAccuracy * 100.0f);
+    if (snap.clsAccuracy < 0.0f) snprintf(buf, sizeof(buf), TR("%u Klassen", "%u classes", "%u classes", "%u clases", "%u classi"), snap.clsClasses);
+    else snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig", "%u classes, %.0f %% correct", "%u classes, %.0f %% correct", "%u clases, %.0f %% acierto", "%u classi, %.0f %% corretto"), snap.clsClasses, snap.clsAccuracy * 100.0f);
     line(TR("KI", "AI", "IA", "IA", "IA"), buf, kColOk);
   } else {
     line(TR("KI", "AI", "IA", "IA", "IA"), TR("noch nicht trainiert", "not trained yet", "pas encore entraînée", "aún sin entrenar", "non ancora addestrata"), kColWarn);

@@ -2283,7 +2283,8 @@ void drawLearned(int& y) {
   }
   char hint[112], value[40];
   if (snap.clsReady) {
-    snprintf(value, sizeof(value), TR("%.0f %% richtig", "%.0f %% correct", "%.0f %% correct", "%.0f %% acierto", "%.0f %% corretto"), snap.clsAccuracy * 100.0f);
+    if (snap.clsAccuracy < 0.0f) snprintf(value, sizeof(value), "%s", TR("trainiert", "trained", "entraînée", "entrenada", "addestrata"));
+    else snprintf(value, sizeof(value), TR("%.0f %% richtig", "%.0f %% correct", "%.0f %% correct", "%.0f %% acierto", "%.0f %% corretto"), snap.clsAccuracy * 100.0f);
     snprintf(hint, sizeof(hint), TR("%u Klassen, %lu Klangbilder%s", "%u classes, %lu sound frames%s", "%u classes, %lu empreintes%s", "%u clases, %lu muestras%s", "%u classi, %lu campioni%s"), snap.clsClasses, (unsigned long)snap.clsFrames,
              snap.clsPumpKnown ? "" : TR(" – Pumpe noch nicht eingelernt", " – pump not learned yet", " – pompe pas encore apprise", " – bomba aún no aprendida", " – pompa non ancora appresa"));
   } else {
@@ -2398,7 +2399,8 @@ int drawOverview(int y) {
     lines[n++] = {TR("Pumpe", "Pump", "Pompe", "Bomba", "Pompa"), buf, C.text};
   }
   if (snap.clsReady) {
-    snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig erkannt", "%u classes, %.0f %% recognised correctly", "%u classes, %.0f %% bien reconnus", "%u clases, %.0f %% reconocido correctamente", "%u classi, %.0f %% riconosciuti correttamente"), snap.clsClasses, snap.clsAccuracy * 100.0f);
+    if (snap.clsAccuracy < 0.0f) snprintf(buf, sizeof(buf), TR("%u Klassen", "%u classes", "%u classes", "%u clases", "%u classi"), snap.clsClasses);
+    else snprintf(buf, sizeof(buf), TR("%u Klassen, %.0f %% richtig erkannt", "%u classes, %.0f %% recognised correctly", "%u classes, %.0f %% bien reconnus", "%u clases, %.0f %% reconocido correctamente", "%u classi, %.0f %% riconosciuti correttamente"), snap.clsClasses, snap.clsAccuracy * 100.0f);
     lines[n++] = {TR("KI", "AI", "IA", "IA", "IA"), buf, C.ok};
   } else {
     lines[n++] = {TR("KI", "AI", "IA", "IA", "IA"), TR("noch nicht trainiert", "not trained yet", "pas encore entraînée", "aún sin entrenar", "non ancora addestrata"), C.warn};

@@ -205,6 +205,20 @@ constexpr float kClsHoldProb = 0.45f;
 constexpr size_t kClsMaxRecords = 5;
 constexpr size_t kClsMaxBackground = 10;
 
+/// KI-Erkennung: So weit (dB, mittlere Abweichung über alle Bänder) darf ein Klang von
+/// den Aufnahmen einer Mühle abweichen; darüber ist es etwas Unbekanntes, keine Mühle.
+/// Streut die Aufnahme selbst stärker, gilt deren 90-%-Wert plus Zuschlag, höchstens das Maximum.
+constexpr float kClsStrangeDb = 7.0f;
+constexpr float kClsStrangeMarginDb = 3.0f;
+constexpr float kClsStrangeMaxDb = 10.0f;
+/// Läuft die Mühle schon, darf der Klang um diesen Faktor weiter abweichen (Hysterese).
+constexpr float kClsStrangeHold = 1.3f;
+
+/// So viele Aufnahmen je Pumpe und Mühle sollten es sein – darunter rät das Gerät zum Ergänzen.
+constexpr size_t kClsGoodRecords = 3;
+/// Ab diesem Anteil klingt eine Teach-Aufnahme wie etwas anderes, schon Eingelerntes: Warnung.
+constexpr float kTeachSimilarShare = 0.5f;
+
 /// Anzahl der gespeicherten Bezüge in der Historie.
 constexpr size_t kHistorySize = 10;
 
