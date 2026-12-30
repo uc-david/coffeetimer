@@ -26,7 +26,9 @@
 #include "net_manager.h"
 #include "portafilter_sync.h"
 #include "scale.h"
+#include "settings_sync.h"
 #include "slot_pick.h"
+#include "ui.h"
 
 namespace {
 
@@ -40,6 +42,7 @@ constexpr uint32_t kStack = 12288;
 constexpr uint32_t kSoundQuietMs = 10000;  ///< so lange nach der letzten Änderung wartet das Sichern des Eingelernten
 constexpr uint32_t kPortafilterQuietMs = 2000;    ///< Siebträgergewicht erst senden, wenn nicht mehr daran gedreht wird
 constexpr uint32_t kPortafilterRetryMs = 300000;  ///< … und noch einmal, wenn es nicht im Profil ankam
+constexpr uint32_t kSettingsQuietMs = 5000;       ///< Einstellungen erst sichern, wenn niemand mehr daran dreht
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
 
@@ -103,6 +106,16 @@ struct SoundJob {
 };
 SoundJob soundJob;                     ///< geschützt durch mtx
 std::atomic<bool> soundsWanted{false};
+/// Einstellungen sichern oder holen (settings_sync.h): loop() gibt den Auftrag, der Versand-Task legt das Ergebnis ab.
+struct SettingsJob {
+  enum class Step : uint8_t { None, Load, Send, Loaded, Sent, Refused } step = Step::None;
+  cfgsync::Settings data;  ///< Send: Stand am Gerät. Loaded: der gesicherte
+  bool found = false;      ///< Loaded: es war etwas gesichert
+  uint32_t hash = 0;       ///< Prüfsumme des gesendeten Stands
+  bool done() const { return step == Step::Loaded || step == Step::Sent || step == Step::Refused; }
+};
+SettingsJob settingsJob;               ///< geschützt durch mtx
+std::atomic<bool> settingsWanted{false};
 std::atomic<uint8_t> soundStates[cfg::kProfileSlots] = {};  ///< soundsync::State je Platz
 bool adoptClear = false;               ///< geschützt durch mtx; adoptSlot vorher ganz leeren
 brewdb::Import imp;                  ///< Hochladen von der SD-Karte, nur im loop-Task
@@ -409,6 +422,97 @@ void askFirmware(Link& link, const char* key) {
   }
 }
 
+/// Einstellungen als JSON, wie sie auf brewdb liegen. Zugangsdaten gehören nicht hinein.
+void writeSettings(const cfgsync::Settings& s, JsonDocument& d) {
+  const auto bound = [](JsonObject o, const cfgsync::Bound& b) {
+    o["addr"] = b.addr;
+    o["name"] = b.name;
+  };
+  JsonObject sc = d["scale"].to<JsonObject>();
+  sc["on"] = s.scaleOn;
+  sc["auto_tare"] = s.autoTare;
+  sc["timer"] = s.scaleTimer;
+  sc["grind_tare"] = s.grindTare;
+  bound(sc, s.scale);
+  JsonObject ma = d["machine"].to<JsonObject>();
+  ma["on"] = s.machineOn;
+  ma["shot"] = s.machineShot;
+  bound(ma, s.machine);
+  JsonObject de = d["device"].to<JsonObject>();
+  de["lang"] = i18n::code(static_cast<i18n::Lang>(s.lang));
+  de["screen_off"] = s.screenOffMin;
+  de["mic_gain"] = s.micGain;
+}
+
+/// Gesicherte Einstellungen lesen. Was fehlt oder nicht passt, bleibt wie ab Werk.
+cfgsync::Settings readSettings(JsonObjectConst d, const cfgsync::Settings& factory) {
+  cfgsync::Settings s = factory;
+  JsonObjectConst sc = d["scale"], ma = d["machine"], de = d["device"];
+  s.scaleOn = sc["on"] | s.scaleOn;
+  s.autoTare = sc["auto_tare"] | s.autoTare;
+  s.scaleTimer = sc["timer"] | s.scaleTimer;
+  s.grindTare = sc["grind_tare"] | s.grindTare;
+  s.scale = cfgsync::bound(sc["addr"] | "", sc["name"] | "");
+  s.machineOn = ma["on"] | s.machineOn;
+  s.machineShot = ma["shot"] | s.machineShot;
+  s.machine = cfgsync::bound(ma["addr"] | "", ma["name"] | "");
+  if (de["lang"].is<const char*>()) s.lang = static_cast<uint8_t>(i18n::fromCode(de["lang"]));
+  s.screenOffMin = de["screen_off"] | s.screenOffMin;
+  const uint8_t gain = de["mic_gain"] | s.micGain;
+  if (gain >= cfg::kMicGainMin && gain <= cfg::kMicGainMax) s.micGain = gain;
+  return s;
+}
+
+cfgsync::Settings factorySettings() {
+  const scale::Config sc;
+  const machine::Config ma;
+  cfgsync::Settings s;
+  s.scaleOn = sc.enabled;
+  s.autoTare = sc.autoTare;
+  s.scaleTimer = sc.syncTimer;
+  s.grindTare = sc.grindTare;
+  s.machineOn = ma.enabled;
+  s.machineShot = ma.shotSource;
+  s.lang = static_cast<uint8_t>(i18n::Lang::De);
+  s.screenOffMin = cfg::kScreenOffMinDefault;
+  s.micGain = cfg::kMicGainDefault;
+  return s;
+}
+
+/// Einstellungen sichern oder holen. @return 0 = erledigt, sonst HTTP-Code des Fehlers
+int transferSettings(Link& link, const char* key, uint32_t gen) {
+  using Step = SettingsJob::Step;
+  SettingsJob todo;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    todo = settingsJob;
+  }
+  if (todo.step != Step::Load && todo.step != Step::Send) return 0;
+  JsonDocument a;
+  String body;
+  if (todo.step == Step::Send) {
+    JsonDocument d;
+    writeSettings(todo.data, d);
+    serializeJson(d, body);
+  }
+  const int code = request(link, key, "/settings", todo.step == Step::Send ? &body : nullptr, a);
+  SettingsJob done;
+  done.hash = todo.hash;
+  if (code == 200 && (a["ok"] | false)) {
+    done.step = todo.step == Step::Send ? Step::Sent : Step::Loaded;
+    done.found = a["settings"].is<JsonObjectConst>();
+    if (done.found) done.data = readSettings(a["settings"], factorySettings());
+  } else if (todo.step == Step::Send && fromApi(a) && code == 400) {
+    done.step = Step::Refused;
+    Serial.println("[brewdb] Einstellungen nicht angenommen");
+  } else {
+    return code == 200 ? 500 : code ? code : -1;
+  }
+  std::lock_guard<std::mutex> lock(mtx);
+  if (gen == generation) settingsJob = done;
+  return 0;
+}
+
 /// Ein Teil des Eingelernten, das am Gerät liegen kann.
 struct SoundUnit {
   soundsync::Kind kind = soundsync::Kind::Setup;
@@ -699,6 +803,13 @@ void work(Link& link) {
     const int code = syncSounds(link, c.key, gen);
     if (code) {
       soundsWanted = true;  // nach der Pause noch einmal
+      return fail(code < 0 ? State::Network : code == 401 ? State::BadKey : code == 403 ? State::Blocked : State::Server, code);
+    }
+  }
+  if (gen == generation && !jobWaiting && settingsWanted.exchange(false)) {
+    const int code = transferSettings(link, c.key, gen);
+    if (code) {
+      settingsWanted = true;  // nach der Pause noch einmal
       return fail(code < 0 ? State::Network : code == 401 ? State::BadKey : code == 403 ? State::Blocked : State::Server, code);
     }
   }
@@ -1096,6 +1207,108 @@ void syncPortafilter(const StatusSnapshot& snap) {
   sentMs = millis() | 1;
 }
 
+cfgsync::Settings deviceSettings(const StatusSnapshot& snap) {
+  const scale::Config sc = scale::config();
+  const machine::Config ma = machine::config();
+  cfgsync::Settings s;
+  s.scaleOn = sc.enabled;
+  s.autoTare = sc.autoTare;
+  s.scaleTimer = sc.syncTimer;
+  s.grindTare = sc.grindTare;
+  s.scale = cfgsync::bound(sc.boundAddr, sc.boundName);
+  s.machineOn = ma.enabled;
+  s.machineShot = ma.shotSource;
+  s.machine = cfgsync::bound(ma.boundAddr, ma.boundName);
+  s.lang = static_cast<uint8_t>(i18n::lang());
+  s.screenOffMin = ui::screenOffMin();
+  s.micGain = snap.micGain;
+  return s;
+}
+
+/// Zurückgeholte Einstellungen anwenden und damit auch im Gerät speichern.
+void applySettings(const cfgsync::Settings& s) {
+  scale::Config sc = scale::config();
+  sc.enabled = s.scaleOn;
+  sc.autoTare = s.autoTare;
+  sc.syncTimer = s.scaleTimer;
+  sc.grindTare = s.grindTare;
+  strlcpy(sc.boundAddr, s.scale.addr, sizeof(sc.boundAddr));
+  strlcpy(sc.boundName, s.scale.name, sizeof(sc.boundName));
+  scale::setConfig(sc);
+  machine::Config ma = machine::config();
+  ma.enabled = s.machineOn;
+  ma.shotSource = s.machineShot;
+  strlcpy(ma.boundAddr, s.machine.addr, sizeof(ma.boundAddr));
+  strlcpy(ma.boundName, s.machine.name, sizeof(ma.boundName));
+  machine::setConfig(ma);
+  i18n::setLang(static_cast<i18n::Lang>(s.lang));
+  ui::setScreenOffMin(s.screenOffMin);
+  app().cmdSetMicGain(s.micGain);
+}
+
+/// Einstellungen sichern, nach dem Löschen zurückholen (settings_sync.h). Alle 500 ms aus loop().
+void syncSettings(const StatusSnapshot& snap) {
+  using Step = SettingsJob::Step;
+  static bool loaded = false;
+  static uint32_t synced = cfgsync::kNever, refused = 0, lastHash = 0, stableMs = 0;
+  if (snap.timerRunning || snap.teachPhase != TeachPhase::Idle) return;
+  char key[sizeof(brewdb::Config::key)];
+  SettingsJob result;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!cfg_.enabled || !cfg_.key[0]) return;
+    strlcpy(key, cfg_.key, sizeof(key));
+    if (settingsJob.done()) {
+      result = settingsJob;
+      settingsJob = SettingsJob{};
+    }
+  }
+  Preferences p;
+  if (!loaded) {
+    loaded = true;
+    if (p.begin("brewdb", true)) {
+      synced = p.getUInt("cfgSync", cfgsync::kNever);
+      p.end();
+    }
+  }
+  cfgsync::Settings now = deviceSettings(snap);
+  if (result.step == Step::Refused) refused = result.hash;
+  if (result.step == Step::Loaded || result.step == Step::Sent) {
+    if (result.found && result.step == Step::Loaded) {
+      const cfgsync::Settings merged = cfgsync::merge(now, result.data, factorySettings());
+      if (cfgsync::hashOf(merged, key) != cfgsync::hashOf(now, key)) {
+        applySettings(merged);
+        now = merged;
+        Serial.println("[brewdb] Einstellungen zurückgeholt");
+        std::lock_guard<std::mutex> lock(mtx);
+        jobResult = TR("Einstellungen von Open Coffee Lab zurückgeholt", "Settings restored from Open Coffee Lab", "Réglages restaurés depuis Open Coffee Lab", "Ajustes recuperados de Open Coffee Lab", "Impostazioni ripristinate da Open Coffee Lab");
+        jobOk = true;
+        ++jobSeq;
+      }
+    }
+    synced = result.step == Step::Sent ? result.hash : cfgsync::kLoaded;  // erst anwenden, dann merken: Fällt dazwischen der Strom aus, holt das Gerät sie noch einmal
+    p.begin("brewdb", false);
+    p.putUInt("cfgSync", synced);
+    p.end();
+  }
+  const uint32_t hash = cfgsync::hashOf(now, key);
+  if (hash != lastHash) {
+    lastHash = hash;
+    stableMs = millis();
+  }
+  const cfgsync::Do todo = cfgsync::decide(synced, hash, refused);
+  if (todo == cfgsync::Do::Send && millis() - stableMs < kSettingsQuietMs) return;
+  std::lock_guard<std::mutex> lock(mtx);
+  if (strcmp(key, cfg_.key) != 0 || settingsJob.done()) return;  // Schlüssel geändert oder gerade fertig geworden: nächste Runde
+  settingsJob = SettingsJob{};
+  if (todo != cfgsync::Do::Nothing) {
+    settingsJob.step = todo == cfgsync::Do::Load ? Step::Load : Step::Send;
+    settingsJob.data = now;
+    settingsJob.hash = hash;
+  }
+  settingsWanted = todo != cfgsync::Do::Nothing;
+}
+
 }  // namespace
 
 namespace brewdb {
@@ -1131,6 +1344,7 @@ void loop() {
     syncSlots(snap);
     syncGuide(snap);
     syncPortafilter(snap);
+    syncSettings(snap);
     quiet = !snap.timerRunning && snap.teachPhase == TeachPhase::Idle;
     app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
@@ -1156,7 +1370,7 @@ void loop() {
       setup_.setupName = snap.setupId ? snap.profileName : "";
     }
   }
-  const bool sounds = soundsWanted && quiet;
+  const bool sounds = (soundsWanted || settingsWanted) && quiet;
   if (running || (!waiting && !testWanted && !setupWanted && !jobWaiting && !imp.running && !firmwareWanted && !sounds)) return;
   {
     std::lock_guard<std::mutex> lock(mtx);
@@ -1202,6 +1416,7 @@ void setConfig(const Config& c) {
     setup_ = Setup{};
     adoptSlot = 0;
     soundJob = SoundJob{};
+    settingsJob = SettingsJob{};
     ++generation;
   }
   goneSlots = 0;

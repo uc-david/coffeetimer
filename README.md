@@ -209,7 +209,11 @@ Gewicht in der Tasse, eingestellte Temperatur, Maschine, gemessene Mahldauer und
   wechselt nie von selbst mit dem WLAN.
 - **Woanders neu eingelernt:** Dann steht beim Setup *neuere Aufnahmen auf Open Coffee Lab*, *LADEN* holt sie. Wurde an zwei Geräten
   Verschiedenes eingelernt, entscheidest du: *LADEN* nimmt die von Open Coffee Lab, *SICHERN* die vom Gerät.
-- **Nur am Gerät** bleiben WLAN-Passwörter, der Zugang zur La Marzocco und die gekoppelte Waage.
+- **Einstellungen:** Waage (Kopplung, Auto-Tara, Timer, Mühlen-Tara), Maschine (Bluetooth, Kopplung, Bezug von der Maschine) und Gerät
+  (Sprache, Display dimmen, Mikrofon-Verstärkung) sichert das Gerät einige Sekunden nach jeder Änderung, für jedes Gerät getrennt. Wurde beim
+  Flashen alles gelöscht, holt es sie zurück, sobald WLAN und Geräteschlüssel da sind. Der Schlüssel muss zum selben Gerät auf Open Coffee Lab
+  gehören. Was du davor schon eingestellt hast, bleibt. Sonst gilt immer der Stand am Gerät, *Geräte → Gerät* zeigt ihn nur an.
+- **Nur am Gerät** bleiben WLAN-Passwörter und der Zugang zur La Marzocco (Konto und Token).
 
 Änderst du etwas auf Open Coffee Lab, übernimmt es der Tab5 innerhalb einer Minute, solange das Display an ist, sonst kurz nach
 dem Aufwecken. Während eines Bezugs oder beim Mahlen fragt er nicht nach.
@@ -529,6 +533,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/grind_timer.h` | gemessene Mahldauer für den nächsten Bezug |
 | `src/late_dose.h` | Dosis aus dem vollen Siebträger, wenn die Waage beim Mahlen aus war (ohne Hardware, Test in `test/late_dose.cpp`) |
 | `src/portafilter_sync.h` | Siebträgergewicht zwischen Gerät und Brühprofil abgleichen (ohne Hardware, Test in `test/portafilter_sync.cpp`) |
+| `src/settings_sync.h` | Einstellungen von Waage, Maschine und Gerät sichern und zurückholen (ohne Hardware, Test in `test/settings_sync.cpp`) |
 | `src/filter_guide.h` | Ablauf beim geführten Brühen (ohne Hardware, Test in `test/filter_guide.cpp`) |
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
