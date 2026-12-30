@@ -175,7 +175,7 @@ enum class Act : uint8_t {
   LearnPump, LearnGrinder, LearnNoise,
   ResetAll, ResetTimer, ResetTare, ResetScale,
   TeachFinish, TeachSave, TeachAdd, TeachRetry, TeachCancel,
-  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme, PortafilterTare,
+  Tab, ItemMinus, ItemPlus, ItemToggle, ItemAction, Rotate, Theme, PortafilterTare, TakeDose,
   // Profile, Gelerntes, Konto, WLAN, Diagnose (Tab5-eigene Zeilen)
   SlotSelect, SlotRename, SlotText, SlotDelete, GearForget, GrinderLink, GrinderRename, GrinderDelete, NoiseDelete, NoiseClear,
   AccountEdit, WifiOpen, DiagOpen, TextReload, SdCheck,
@@ -830,7 +830,8 @@ int cardScale(int x, int y, int w) {
   // Leerer Siebträger liegt auf (±5 g vom gespeicherten Gewicht): vor dem Mahlen tarieren
   const bool pfOn = !snap.timerRunning && scale::portafilterOnScale(5.0f);
   constexpr int h = 132;
-  card(x, y, w, pfOn ? h + 80 : h);
+  const bool offer = !pfOn && !isnan(snap.lateDoseG);  // voller Siebträger, aber keine Mühle gehört
+  card(x, y, w, pfOn || offer ? h + 80 : h);
   text(bigShowsWeight ? TR("Bezugszeit", "Shot time", "Durée d’extraction", "Tiempo de extracción", "Tempo di erogazione") : snap.scaleDoseMode ? TR("Kaffeemehl", "Ground coffee", "Mouture", "Café molido", "Macinato") : TR("Waage", "Scale", "Balance", "Báscula", "Bilancia"), x + 20, y + 30, fBold, C.muted, textdatum_t::middle_left);
   if (snap.scaleBattery >= 0) {
     char b[24];
@@ -861,6 +862,11 @@ int cardScale(int x, int y, int w) {
     button(x + 16, y + h, w - 32, 64,
            TR("SIEBTRÄGER TARIEREN", "TARE PORTAFILTER", "TARER PORTE-FILTRE", "TARAR PORTAFILTRO", "TARA PORTAFILTRO"),
            C.accent, C.dark, Act::PortafilterTare);
+    return h + 80;
+  }
+  if (offer) {
+    snprintf(buf, sizeof(buf), TR("%.1f g ALS DOSIS", "USE %.1f g DOSE", "DOSE : %.1f g", "DOSIS: %.1f g", "DOSE: %.1f g"), snap.lateDoseG);
+    button(x + 16, y + h, w - 32, 64, buf, C.accent, C.dark, Act::TakeDose);
     return h + 80;
   }
   return h;
@@ -3638,6 +3644,7 @@ void handleAct(const Zone& z) {
       }
       break;
     }
+    case Act::TakeDose: app().cmdTakeDose(); break;  // die Meldung kommt als scale::notice()
     case Act::GuideButton: {
       const filter::Button b = static_cast<filter::Button>(z.arg);
       if (app().cmdFilterButton(b) && b == filter::Button::Restart) recorder::clear();

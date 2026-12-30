@@ -39,6 +39,8 @@ void loop();
 Config config();
 /// Speichert die Einstellungen; ein neuer Schlüssel löst sofort einen Versuch aus.
 void setConfig(const Config& c);
+/// Nur dauerhaft speichern, gilt ab begin().
+void saveConfig(const Config& c);
 /// Sieht der Text wie ein Schlüssel von brewdb aus?
 bool validKey(const char* key);
 
@@ -115,6 +117,7 @@ struct Setup {
   bool recipeMine = false;  ///< eigenes Brühprofil, darf geändert werden
   bool recipeElsewhere = false;  ///< eigenes Brühprofil, gehört aber zu einem anderen Setup
   uint32_t recipeSetupId = 0;    ///< Setup des eigenen Brühprofils
+  float portafilterG = NAN;      ///< leerer Siebträger mit Sieb laut eigenem Brühprofil
   String slotCoffee[cfg::kProfileSlots];  ///< Kaffee je Erkennungsprofil
   uint32_t slotSetup[cfg::kProfileSlots] = {};  ///< Setup je Erkennungsprofil laut brewdb (am Gerät zählt SlotSummary::setupId)
   std::vector<Gear> setups;   ///< alle eigenen Setups (leer: brewdb kennt keine oder ist noch alt)

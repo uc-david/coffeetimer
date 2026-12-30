@@ -286,6 +286,8 @@ float lastWeight = NAN;   ///< Rohgewicht der Waage
 float plateauG = NAN;       ///< letztes ruhiges Gewicht (roh)
 bool pfPlaced = false;      ///< letzter Sprung entsprach dem Siebträger
 float pfBaseG = NAN;        ///< ruhiges Gewicht vor dem Auflegen (roh)
+latedose::Weighed filled;   ///< zuletzt gewogener voller Siebträger
+std::atomic<uint32_t> pfWeighed{0};  ///< siehe portafilterWeighed()
 
 /// Letzte Taras für den Diagnosebericht (wer, wann, Gewicht davor).
 struct TareEvent {
@@ -444,6 +446,7 @@ void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
         grindTareUntilMs = 0;
         pfPlaced = false;
         plateauG = NAN;
+        filled.clear();
       }
     }
     lastWeight = r.g;
@@ -475,10 +478,13 @@ void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
         pfPlaced = false;
         scaleTared = true;
       }
+      const bool canFill = conf.portafilterG >= kMinPortafilterG;
       if (isnan(plateauG)) {
         plateauG = r.g;
+        if (canFill) filled.settled(NAN, r.g, conf.portafilterG, now);
       } else if (fabsf(r.g - plateauG) > kPlateauStepG) {
         pfPlaced = conf.portafilterG >= kMinPortafilterG && fabsf(r.g - plateauG - conf.portafilterG) <= 5.0f;
+        if (canFill) filled.settled(r.g - plateauG, r.g, conf.portafilterG, now);
         pfBaseG = plateauG;
         plateauG = r.g;
       }
@@ -523,6 +529,7 @@ void forgetPlateau() {
   portENTER_CRITICAL(&mux);
   plateauG = NAN;
   pfPlaced = false;
+  filled.clear();
   portEXIT_CRITICAL(&mux);
 }
 
@@ -1203,11 +1210,31 @@ float storePortafilterOnScale(float tolG) {
 
 void savePortafilter(float g) {
   Config c = config();
-  if (isnan(g) || fabsf(g - c.portafilterG) < 0.05f) return;
-  c.portafilterG = g;
-  setConfig(c);
-  Serial.printf("[scale] Siebträger: %.1f g (beim Tarieren übernommen)\n", g);
+  if (isnan(g)) return;
+  if (fabsf(g - c.portafilterG) >= 0.05f) {
+    c.portafilterG = g;
+    setConfig(c);
+    Serial.printf("[scale] Siebträger: %.1f g (beim Tarieren übernommen)\n", g);
+  }
+  ++pfWeighed;  // erst nach dem Speichern: Der Abgleich mit dem Brühprofil läuft in einem anderen Aufruf
 }
+
+void setPortafilter(float g) {
+  portENTER_CRITICAL(&mux);
+  const float before = conf.portafilterG;
+  conf.portafilterG = g;
+  // Leer tariert, der Siebträger wird abgezogen: ab jetzt der andere
+  if (before >= kMinPortafilterG) {
+    if (doseActive && !offsetPending && fabsf(doseOffset + before) <= 1.0f) doseOffset = -g;
+    if (offsetPending && fabsf(pendingOffset + before) <= 1.0f) pendingOffset = -g;
+  }
+  filled.portafilter(g, millis());
+  portEXIT_CRITICAL(&mux);
+  prefs.putFloat("pfG", g);
+  Serial.printf("[scale] Siebträger: %.1f g (aus dem Brühprofil)\n", g);
+}
+
+uint32_t portafilterWeighed() { return pfWeighed; }
 
 bool portafilterOnScale(float tolG) {
   const float pf = config().portafilterG;  // conf nur unter mux lesen
@@ -1234,7 +1261,15 @@ void clearDoseOffset() {
   doseOffset = 0.0f;
   offsetPending = false;
   doseActive = false;
+  filled.clear();
   portEXIT_CRITICAL(&mux);
+}
+
+latedose::Weighed filledPortafilter() {
+  portENTER_CRITICAL(&mux);
+  const latedose::Weighed w = filled;
+  portEXIT_CRITICAL(&mux);
+  return connected() ? w : latedose::Weighed{};
 }
 
 bool doseMode() {
@@ -1250,11 +1285,13 @@ bool learnPortafilter() {
   if (!stable()) return false;
   portENTER_CRITICAL(&mux);
   const float raw = lastWeight;
+  filled.clear();  // galt für das alte Siebträgergewicht
   portEXIT_CRITICAL(&mux);
   if (isnan(raw) || raw < kMinPortafilterG) return false;
   Config c = config();
   c.portafilterG = roundf(raw * 10.0f) / 10.0f;
   setConfig(c);
+  ++pfWeighed;
   Serial.printf("[scale] Siebträger: %.1f g\n", c.portafilterG);
   return true;
 }

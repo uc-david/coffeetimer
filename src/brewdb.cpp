@@ -24,6 +24,8 @@
 #include "lm_cloud.h"
 #include "machine.h"
 #include "net_manager.h"
+#include "portafilter_sync.h"
+#include "scale.h"
 #include "slot_pick.h"
 
 namespace {
@@ -36,6 +38,8 @@ constexpr size_t kMaxPoints = 300;         ///< mehr Punkte speichert brewdb nic
 constexpr uint32_t kKeepWarmMs = 20000;    ///< Verbindung nach der letzten Nutzung noch offen halten
 constexpr uint32_t kStack = 12288;
 constexpr uint32_t kSoundQuietMs = 10000;  ///< so lange nach der letzten Änderung wartet das Sichern des Eingelernten
+constexpr uint32_t kPortafilterQuietMs = 2000;    ///< Siebträgergewicht erst senden, wenn nicht mehr daran gedreht wird
+constexpr uint32_t kPortafilterRetryMs = 300000;  ///< … und noch einmal, wenn es nicht im Profil ankam
 constexpr uint32_t kRetryMinMs = 60000;    ///< Pause nach einem Fehler, verdoppelt sich …
 constexpr uint32_t kRetryMaxMs = 1800000;  ///< … bis höchstens 30 min
 
@@ -285,6 +289,7 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.recipeGrindTimeS = r["grind_time"] | NAN;
   s.recipeMine = r["mine"] | false;
   s.recipeElsewhere = s.recipeMine && !(r["fits"] | true);
+  s.portafilterG = r["portafilter"] | NAN;
   s.doseG = r["dose"] | NAN;
   s.yieldG = r[s.kind == filter::Kind::Espresso ? "yield" : "water"] | NAN;
   s.timeS = r["time"] | NAN;
@@ -1041,6 +1046,56 @@ void syncGuide(const StatusSnapshot& snap) {
   if (guided) app().cmdFilterRecipe(snap.activeSlot, guide);
 }
 
+/// Gewicht des leeren Siebträgers mit dem eigenen Brühprofil abgleichen (portafilter_sync.h). Alle 500 ms aus loop().
+void syncPortafilter(const StatusSnapshot& snap) {
+  static pfsync::Sync sync;
+  static bool loaded = false;
+  static uint32_t weighedBefore = 0, stableMs = 0, sentMs = 0;
+  static float lastG = NAN;
+  if (snap.timerRunning || snap.teachPhase != TeachPhase::Idle || !snap.setupId) return;
+  uint32_t recipe = 0;
+  float profileG;
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!cfg_.enabled || !setup_.known || setup_.setupId != snap.setupId || slot != snap.activeSlot + 1) return;
+    if (setup_.kind == filter::Kind::Espresso && setup_.recipeMine && !setup_.recipeElsewhere) recipe = setup_.recipeId;
+    profileG = setup_.portafilterG;
+  }
+  if (!loaded) {
+    loaded = true;
+    Preferences p;
+    if (p.begin("brewdb", true)) {
+      pfsync::State s;
+      if (p.getBytes("pfSync", &s, sizeof(s)) == sizeof(s)) sync.s = s;
+      p.end();
+    }
+  }
+  const uint32_t weighed = scale::portafilterWeighed();  // vor dem Gewicht lesen, es wird davor gespeichert
+  const float deviceG = scale::config().portafilterG;
+  if (!pfsync::same(deviceG, lastG)) {
+    lastG = deviceG;
+    stableMs = millis();
+    sentMs = 0;
+  }
+  bool changed;
+  const pfsync::Do todo = sync.step(recipe, profileG, deviceG, weighed != weighedBefore, changed);
+  weighedBefore = weighed;
+  if (changed) {
+    Preferences p;
+    p.begin("brewdb", false);
+    p.putBytes("pfSync", &sync.s, sizeof(sync.s));
+    p.end();
+  }
+  if (todo == pfsync::Do::Take) scale::setPortafilter(round1(profileG));
+  if (todo != pfsync::Do::Send || millis() - stableMs < kPortafilterQuietMs || (sentMs && millis() - sentMs < kPortafilterRetryMs)) return;
+  JsonDocument d;
+  d["portafilter"] = round1(deviceG);
+  d["of"] = recipe;
+  if (!change(d, "/setup", 0, String(), true)) return;  // kein WLAN oder gerade beschäftigt: gleich noch einmal
+  sync.sentG = round1(deviceG);
+  sentMs = millis() | 1;
+}
+
 }  // namespace
 
 namespace brewdb {
@@ -1075,6 +1130,7 @@ void loop() {
     if (!snap.timerRunning && millis() - firmwareMs >= firmwareEveryMs) firmwareWanted = true;
     syncSlots(snap);
     syncGuide(snap);
+    syncPortafilter(snap);
     quiet = !snap.timerRunning && snap.teachPhase == TeachPhase::Idle;
     app().snapshot(snap);  // Platz und Name können sich gerade geändert haben
     std::lock_guard<std::mutex> lock(mtx);
@@ -1153,6 +1209,10 @@ void setConfig(const Config& c) {
   setupWanted = true;
   state = State::Idle;
   retryMs = 0;
+  saveConfig(c);
+}
+
+void saveConfig(const Config& c) {
   Preferences p;
   p.begin("brewdb", false);
   p.putBool("on", c.enabled);

@@ -51,6 +51,8 @@ class GrindTimer {
   uint32_t pendingMs() const { return cur_.ms; }
   /// Zeit seit dem Ende des letzten offenen Mühlenlaufs.
   uint32_t sinceEndMs(uint32_t nowMs) const { return nowMs - cur_.endMs; }
+  /// Ende des letzten offenen Mühlenlaufs.
+  uint32_t endMs() const { return cur_.endMs; }
   /// Letzter Mahlvorgang, bleibt auch nach dem Bezug stehen (0 = noch keiner).
   uint32_t lastMs() const { return lastMs_; }
 

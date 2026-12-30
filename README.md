@@ -41,6 +41,9 @@ beim Mahlen automatisch den **gemahlenen Kaffee** ab. Bedienung am Touch-Display
 
 ## Installation
 
+Am einfachsten geht es beim Tab5 ohne weitere Programme auf [opencoffeelab.com/flash](https://opencoffeelab.com/flash) (Chrome oder Edge am Computer).
+WLAN und Geräteschlüssel lassen sich dort gleich mitgeben. Selbst bauen:
+
 1. [PlatformIO](https://platformio.org/) installieren (z. B. als Erweiterung für VS Code).
 2. Repository klonen und das Gerät per USB anschließen.
 3. Bauen und flashen:
@@ -354,6 +357,13 @@ automatisch gefunden und bei Abbruch neu verbunden. Ausgeschaltet wird Bluetooth
      nächsten Bezug, wenn der innerhalb von 15 min folgt. Wird die Mühle weniger als 5 s vor einem Bezugsstart
      erkannt, war das der Pumpenstart (klingt kurz wie die Mühle) – die Dosis von vorher bleibt dem Bezug.
      Bis die Waage eine Dosier-Tara ausgeführt hat, steht groß „tariere …“ statt des Gewichts.
+- **Dosis nachträglich wiegen:** War die Waage beim Mahlen aus, einfach einschalten und den vollen Siebträger auflegen.
+  Lag er beim Einschalten schon darauf, zählt das Gewicht beim Abnehmen; die Waage muss danach kurz ruhig und leer stehen.
+  Dosis = Gewicht minus gespeicherter Siebträger, gültig von 5,5 bis 40 g. Hat das Gerät in den letzten 15 min davor die Mühle gehört,
+  übernimmt es sie von selbst, sonst bietet der Tab5 sie auf der Karte *Waage* als Taste an. Eine beim Mahlen gewogene Dosis bleibt.
+- **Siebträger je Brühprofil:** Einer-, Zweiersieb und bodenloser Siebträger wiegen verschieden. Das Gewicht steht deshalb im eigenen
+  Brühprofil auf opencoffeelab.com (*Siebträger leer, mit Sieb*) und gilt am Gerät, sobald das Profil gewählt ist. Wiegen oder Verstellen am
+  Gerät ändert es auch dort. Ohne Verbindung wird es nachgereicht. Nennt das Profil keins, gilt das am Gerät gespeicherte, bis man wiegt.
 - **Mahldauer messen** (auch ohne Waage, mit eingelernter Mühle): Das Gerät stoppt, wie lange die Mühle zu hören ist,
   ab etwa 1 s Laufzeit. Die Zeit läuft in der Statuszeile mit und gehört wie die Dosis zum nächsten Bezug innerhalb von
   15 min. Sie steht dann bei den Bezügen, auf der SD-Karte und auf opencoffeelab.com. Nachmahlen wird addiert:
@@ -517,6 +527,8 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/shot_timer.*` | Timer und Historie |
 | `src/grind_trace.h` | Mahldauer aus dem Pegelverlauf |
 | `src/grind_timer.h` | gemessene Mahldauer für den nächsten Bezug |
+| `src/late_dose.h` | Dosis aus dem vollen Siebträger, wenn die Waage beim Mahlen aus war (ohne Hardware, Test in `test/late_dose.cpp`) |
+| `src/portafilter_sync.h` | Siebträgergewicht zwischen Gerät und Brühprofil abgleichen (ohne Hardware, Test in `test/portafilter_sync.cpp`) |
 | `src/filter_guide.h` | Ablauf beim geführten Brühen (ohne Hardware, Test in `test/filter_guide.cpp`) |
 | `src/app.*` | Audio-Task, zentrale Logik, Mühlen-Tara, Mutex |
 | `src/scale.*` | Bluetooth-Waagen (Protokolle, Verbindung, Tara) |
@@ -537,6 +549,7 @@ Für die Nachfrage verbindet sich das Gerät mit GitHub, GitHub sieht dabei sein
 | `src/net_manager.*` | WLAN, Access-Point, mDNS, NTP |
 | `src/datetime.*` | Uhrzeit und RTC |
 | `src/ota.*` | Firmware-Update über WLAN (PlatformIO) |
+| `src/flash_setup.h` | WLAN und Geräteschlüssel, die beim Flashen über die Webseite mitkommen (ohne Hardware, Test in `test/flash_setup.cpp`) |
 | `src/fw_update.*`, `src/fw_manifest.h` | Online-Update: neue Version von GitHub laden, prüfen, installieren |
 | `src/update_key.h` | öffentlicher Schlüssel für Online-Updates |
 | `tools/release.py` | Firmware bauen, signieren und veröffentlichen |

@@ -179,6 +179,8 @@ constexpr float kMinDoseG = 3.0f;
 /// Mehr Kaffeemehl gibt es nicht – größere Werte stammen aus einer noch nicht
 /// ausgeführten Tara (z. B. der Siebträger selbst) und werden nicht als Dosis genommen.
 constexpr float kMaxDoseG = 40.0f;
+/// Nachträglich gewogene Dosis (late_dose.h): Darunter ist es der leere Siebträger, der auf ±5 g erkannt wird.
+constexpr float kMinLateDoseG = 5.5f;
 /// So lange nach einer Dosier-Tara wird noch keine Dosis übernommen (Tara läuft noch).
 constexpr uint32_t kDoseSettleMs = 2000;
 /// ... und wird höchstens so lange danach dem nächsten Bezug zugeordnet.

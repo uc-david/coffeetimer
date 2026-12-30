@@ -24,6 +24,7 @@
 #include "classifier.h"
 #include "filter_guide.h"
 #include "grind_timer.h"
+#include "late_dose.h"
 #include "machine.h"
 #include "pump_detector.h"
 #include "settings.h"
@@ -105,6 +106,7 @@ struct StatusSnapshot {
   bool scaleDoseMode = false;     ///< Dosier-Tara aktiv (Gewicht = Kaffeemehl)
   bool scaleTarePending = false;  ///< Dosier-Tara angefordert, Waage hat noch nicht tariert
   float doseG = NAN;              ///< zuletzt gewogene Dosis (für den nächsten Bezug)
+  float lateDoseG = NAN;          ///< voller Siebträger gewogen, Dosis nur angeboten (cmdTakeDose)
 
   // Filterkaffee (nur Waage) und AeroPress (nur Zeit)
   filter::Kind kind = filter::Kind::Espresso;  ///< Art des aktiven Setups
@@ -264,6 +266,8 @@ class App {
   /// storedG: dabei übernommenes Siebträgergewicht (NAN = keins)
   /// waiting: Tara wartet noch auf ruhiges Gewicht (Ergebnis kommt als scale::notice()).
   bool cmdTarePortafilter(float* storedG = nullptr, bool* waiting = nullptr);
+  /// Angebotene Dosis (StatusSnapshot::lateDoseG) für den nächsten Bezug übernehmen. false = keine mehr da.
+  bool cmdTakeDose();
   /// Übernimmt Einstellungen sofort; gespeichert wird erst, wenn sie
   /// cfg::kSettingsSaveDelayMs lang unverändert bleiben (schont den Flash).
   void cmdApplySettings(DetectorSettings s);
@@ -345,6 +349,9 @@ class App {
   void retrainLocked(bool save);
   /// Klangbilder je Art (Pumpe, Mühle, Störgeräusch, Ruhe) eines Trainingssatzes.
   static void countFrames(const classifier::TrainingSet& t, size_t (&perKind)[4]);
+  /// Voller Siebträger gewogen, der noch keine Dosis hat: übernehmen, anbieten oder nichts.
+  latedose::Use lateDose(latedose::Weighed& w, uint32_t nowMs) const;
+  void takeDose(const latedose::Weighed& w);
   bool grinderWasOn_ = false;
   GrindTimer grind_;            ///< gemessene Mahldauer
   bool grindTopUp_ = false;     ///< der laufende Mühlenlauf ist Nachmahlen
@@ -353,6 +360,7 @@ class App {
   bool shotFromMachine_ = false;  ///< Timer folgt der Maschine (im Audio-Task gesetzt)
   float doseG_ = NAN;           ///< zuletzt gewogene Dosis
   uint32_t doseAtMs_ = 0;       ///< Zeitpunkt der Dosis
+  bool doseLate_ = false;       ///< Dosis erst nach dem Mahlen gewogen (late_dose.h)
   float prevDoseG_ = NAN;       ///< Dosis vor dem letzten Mühlenstart (falls der eine Fehlerkennung war)
   uint32_t prevDoseAtMs_ = 0;
   uint32_t grinderTareMs_ = 0;  ///< letzter Mühlenstart, der die Dosis verworfen hat (0 = keiner)

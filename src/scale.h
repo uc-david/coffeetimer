@@ -31,6 +31,8 @@
 
 #include <vector>
 
+#include "late_dose.h"
+
 namespace scale {
 
 constexpr size_t kAddrLen = 18;  ///< "aa:bb:cc:dd:ee:ff" + '\0'
@@ -136,6 +138,10 @@ bool portafilterOnScale(float tolG = 5.0f);
 float storePortafilterOnScale(float tolG);
 /// Siebträgergewicht dauerhaft speichern (nur bei Änderung).
 void savePortafilter(float g);
+/// Anderer Siebträger (Gewicht aus dem Brühprofil): Dosier-Tara und nachträgliche Dosis rechnen sofort damit.
+void setPortafilter(float g);
+/// Zählt, wie oft der leere Siebträger gewogen wurde, auch wenn dasselbe herauskam.
+uint32_t portafilterWeighed();
 /**
  * Wie tareWithPortafilter(), aber erst tarieren, wenn das Gewicht ruhig ist
  * (höchstens 3 s): dann wird auch das Siebträgergewicht gemessen – abholen mit
@@ -153,6 +159,8 @@ void notify(const char* text);
 void clearDoseOffset();
 /// true, solange die Dosier-Tara aktiv ist.
 bool doseMode();
+/// Voller Siebträger, der zuletzt gewogen wurde (seit der letzten Tara). doseG = NAN: keiner.
+latedose::Weighed filledPortafilter();
 /// Zählt jede angeforderte Tara (tare/tareForDose) – zum Erkennen, dass das
 /// Gewicht seit einem Zeitpunkt auf 0 gesetzt wurde.
 uint32_t tareCount();

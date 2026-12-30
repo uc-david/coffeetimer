@@ -32,11 +32,13 @@
  *   settings        Persistenz (Profile im LittleFS, kleine Werte im NVS)
  */
 #include <M5Unified.h>
+#include <esp_ota_ops.h>
 
 #include "app.h"
 #include "battery.h"
 #include "brewdb.h"
 #include "datetime.h"
+#include "flash_setup.h"
 #include "fw_update.h"
 #include "machine.h"
 #include "net_manager.h"
@@ -57,6 +59,27 @@
 SET_LOOP_TASK_STACK_SIZE(80 * 1024);
 #endif
 
+/// Beim Flashen über die Webseite mitgegebene Zugangsdaten übernehmen und an der Ablage löschen (flash_setup.h).
+void takeFlashSetup() {
+  flashsetup::Data d;
+  const esp_partition_t* slot = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
+  if (!slot || slot == esp_ota_get_running_partition()) return;
+  static uint8_t buf[flashsetup::kMaxLen];
+  if (esp_partition_read(slot, 0, buf, sizeof(buf)) != ESP_OK || !flashsetup::present(buf, sizeof(buf))) return;
+  if (!flashsetup::parse(buf, sizeof(buf), d)) Serial.println("[setup] mitgeflashte Einstellungen beschädigt, verworfen");
+  memset(buf, 0, sizeof(buf));
+  if (d.ssid[0]) settings::saveNetwork({d.ssid, d.password});
+  if (brewdb::validKey(d.key)) {
+    brewdb::Config c;
+    c.enabled = true;
+    strlcpy(c.key, d.key, sizeof(c.key));
+    brewdb::saveConfig(c);
+  }
+  // Erst speichern, dann löschen: Fällt dazwischen der Strom aus, klappt es beim nächsten Start
+  if (esp_partition_erase_range(slot, 0, slot->erase_size) != ESP_OK) Serial.println("[setup] Ablage nicht gelöscht");
+  Serial.printf("[setup] mitgeflasht:%s%s\n", d.ssid[0] ? " WLAN" : "", d.key[0] ? " Geräteschlüssel" : "");
+}
+
 void setup() {
   auto m5cfg = M5.config();
   m5cfg.serial_baudrate = 115200;
@@ -68,6 +91,7 @@ void setup() {
 
   datetime::begin();  // Zeitzone, RTC-Zeit wurde von M5.begin() übernommen
   settings::begin();
+  takeFlashSetup();
   i18n::begin();
   shotlog::begin();  // microSD (Tab5): Bezüge mit Brühkurve speichern
   ui::begin();

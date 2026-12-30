@@ -445,8 +445,36 @@ void App::handleGrinder(const AudioFrame& f) {
     if (!isnan(w) && w >= cfg::kMinDoseG && w <= cfg::kMaxDoseG) {
       doseG_ = w;
       doseAtMs_ = f.timestampMs;
+      doseLate_ = false;
     }
   }
+  // Waage beim Mahlen aus oder ohne Mühlen-Tara: Der volle Siebträger wird erst danach gewogen
+  latedose::Weighed w;
+  if (lateDose(w, f.timestampMs) == latedose::Use::Take) takeDose(w);
+}
+
+latedose::Use App::lateDose(latedose::Weighed& w, uint32_t nowMs) const {
+  if (filter_.on() || timer_.running() || scale::doseMode()) return latedose::Use::None;
+  w = scale::filledPortafilter();
+  return latedose::use(w, {doseG_, doseAtMs_, doseLate_}, grind_.pendingMs() > 0, grind_.endMs(), nowMs);
+}
+
+void App::takeDose(const latedose::Weighed& w) {
+  doseG_ = w.doseG;
+  doseAtMs_ = w.atMs;
+  doseLate_ = true;
+  char buf[64];
+  snprintf(buf, sizeof(buf), TR("Dosis %.1f g übernommen", "Dose %.1f g saved", "Dose %.1f g enregistrée", "Dosis %.1f g guardada", "Dose %.1f g salvata"), w.doseG);
+  scale::notify(buf);
+  Serial.printf("[scale] Dosis nachträglich gewogen: %.1f g\n", w.doseG);
+}
+
+bool App::cmdTakeDose() {
+  Lock lock(mutex_);
+  latedose::Weighed w;
+  if (lateDose(w, millis()) == latedose::Use::None) return false;
+  takeDose(w);
+  return true;
 }
 
 void App::handleFilter(uint32_t nowMs) {
@@ -806,6 +834,8 @@ void App::snapshot(StatusSnapshot& out) {
   out.scaleDoseMode = scale::doseMode();
   out.scaleTarePending = scale::tarePending();
   out.doseG = filter_.on() ? guide_.doseG() : doseG_;
+  latedose::Weighed filled;
+  out.lateDoseG = lateDose(filled, now) == latedose::Use::Ask ? filled.doseG : NAN;
   out.kind = filter_.kind;
   out.filterOn = filter_.on();
   out.filter = guide_.view(now);
