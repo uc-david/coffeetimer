@@ -64,7 +64,8 @@ struct Choice {
   Pour pour;
   // nur Brühprofile:
   uint32_t coffeeId = 0;
-  String coffee, grind, basket;
+  String coffee, grind;
+  String basket;         ///< Sieb, beim eigenen Siebträger mit dessen Namen davor
   float grindTimeS = NAN;
   bool mine = false;
   uint32_t setupId = 0;  ///< Setup des eigenen Brühprofils (0 = unbekannt)
@@ -109,6 +110,7 @@ struct Setup {
   uint32_t recipeId = 0;
   String recipe;        ///< Name des Brühprofils ("" = keins)
   String recipeBasket;  ///< Sieb des Brühprofils ("" = unbekannt)
+  String portafilter;   ///< eigener Siebträger des Brühprofils mit Sieb, zur Anzeige ("" = keiner eingetragen)
   float doseG = NAN, yieldG = NAN, timeS = NAN;  ///< Ziel aus dem Brühprofil, yieldG wie bei Choice
   String grinder, grind;
   float grindTimeS = NAN;        ///< an der Mühle eingestellte Mahldauer

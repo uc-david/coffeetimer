@@ -1444,12 +1444,12 @@ function saveSettings() {
   post('/api/settings', body).then(() => toast(t('Einstellungen gespeichert')));
 }
 function startTeach(mode) { post('/api/teach/start', { mode }); scrollTo(0, 0); }
-/** Über dem Timer wie am Tab5: Setup, Kaffee mit Brühwerten, Maschine mit Mühle und Sieb. */
+/** Über dem Timer wie am Tab5: Setup, Kaffee mit Brühwerten, Maschine mit Mühle, Siebträger und Sieb. */
 function renderSetupLine(s) {
   const b = s.brewdb, u = b && b.enabled && b.hasKey ? b.setup : {}, sec = u.grindTime === undefined ? '' : bdSec(u.grindTime) + ' s';
   profileName = s.profile.name;
   const brew = u.coffee ? [u.coffee, u.grind ? t('Mahlgrad') + ' ' + u.grind + (sec ? ` (${sec})` : '') : sec, bdTarget(u)].filter(Boolean).join(' · ') : '';
-  const gear = [u.setupSub, u.recipeMine && !u.recipeElsewhere && u.basket].filter(Boolean).join('  ·  ');
+  const gear = [u.setupSub, u.recipeMine && !u.recipeElsewhere && (u.portafilter || u.basket)].filter(Boolean).join('  ·  ');
   const html = `<b>${esc(profileName)}${s.profile.isDefault && !s.guide ? esc(t(' (Standard-Erkennung – Teach empfohlen)')) : ''}</b>` +
     (brew ? `<i>${esc(brew)}</i>` : '') + (gear ? `<span>${esc(gear)}</span>` : '');
   if ($('profileLine')._html !== html) $('profileLine').innerHTML = $('profileLine')._html = html;
@@ -1781,7 +1781,7 @@ function renderBrewdbSetup(b) {
   if (s.setupsKey !== bdSetupsKey) { bdSetupsKey = s.setupsKey; loadProfiles(); }
   $('bdRowTarget').classList.toggle('hidden', isGuided(brewKind) || !bdTarget(s));
   const mineHere = s.recipe && !s.recipeElsewhere;  // Mahlgrade gelten nur für ihre Mühle
-  const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf Open Coffee Lab kopieren') : s.basket), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
+  const html = { bdRig: cell(!off && s.setupName || profileName, off ? '' : s.setupSub), bdGoal: `<b>${bdTarget(s)}</b>`, bdCoffee: cell(s.coffee, s.roaster), bdRecipe: cell(s.recipe, s.recipeElsewhere ? t('gehört zu einem anderen Setup, am Tab5 oder auf Open Coffee Lab kopieren') : s.portafilter || s.basket), bdGrind: cell(s.grind, mineHere && s.grind && s.grind === s.recipeGrind ? t('wie im Brühprofil') : mineHere && s.recipeGrind ? t('im Brühprofil: {0}', s.recipeGrind) : s.grinder) };
   const sec = v => v === undefined ? '' : bdSec(v) + ' s', gt = sec(s.grindTime), rt = mineHere ? sec(s.recipeGrindTime) : '', mt = sec(s.measuredGrind);
   html.bdGrindTime = cell(gt, [rt && (gt === rt ? t('wie im Brühprofil') : t('im Brühprofil: {0}', rt)), mt && t('zuletzt gemessen: {0}', mt)].filter(Boolean).join(' · '));
   $('bdGrindTimeSave').classList.toggle('hidden', !(mineHere && s.recipeMine && gt && gt !== rt));

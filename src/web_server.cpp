@@ -454,6 +454,7 @@ void handleStatus() {
     su["coffeeId"] = st.coffeeId;
     su["recipeGrind"] = st.recipeGrind;
     if (st.recipeBasket.length()) su["basket"] = st.recipeBasket;
+    if (st.portafilter.length()) su["portafilter"] = st.portafilter;
     if (st.recipeId) su["recipeId"] = st.recipeId;
     su["recipeMine"] = st.recipeMine;
     if (!isnan(st.grindTimeS)) su["grindTime"] = st.grindTimeS;

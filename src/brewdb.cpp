@@ -298,6 +298,7 @@ void takeSetup(const JsonDocument& a, uint8_t forSlot) {
   s.recipe = r["title"] | "";
   if (r && s.recipe.isEmpty()) s.recipe = TR("ohne Titel", "untitled", "sans titre", "sin título", "senza titolo");
   s.recipeBasket = r["basket"] | "";
+  s.portafilter = r["mounted"] | "";
   s.recipeGrind = brewdb::commaGrind(r["grind"] | "");
   s.recipeGrindTimeS = r["grind_time"] | NAN;
   s.recipeMine = r["mine"] | false;
@@ -380,7 +381,7 @@ void runJob(Link& link, const char* key, uint32_t gen) {
         ch.coffee = cof;
         ch.grind = brewdb::commaGrind(o["grind"] | "");
         ch.grindTimeS = o["grind_time"] | NAN;
-        ch.basket = o["basket"] | "";
+        ch.basket = o["mounted"] | (o["basket"] | "");
         ch.mine = o["mine"] | false;
         ch.setupId = o["setup"] | 0u;
       }

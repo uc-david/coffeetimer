@@ -1095,10 +1095,10 @@ void cardCurve(int x, int y, int w, int h) { drawCurve(x, y, w, h, recorder::poi
 String recipeTarget(float dose, float yield, float timeS);
 
 /// Über der großen Zahl: Zubereitungsart rechts neben dem Status (ab kindLeft, falls dort Platz ist),
-/// darunter Kaffee und Brühwerte, dann Maschine, Mühle und Sieb. Das Setup steht in der Kopfzeile,
-/// passt es dort nicht hin, vor Maschine und Mühle.
-void drawSetupInfo(int kindLeft, int statusY) {
-  static String gear, brew;
+/// darunter Kaffee und Brühwerte, dann Maschine und Mühle, dann Siebträger mit Sieb. Das Setup steht in der
+/// Kopfzeile, passt es dort nicht hin, vor Maschine und Mühle. @return Unterkante der letzten Zeile
+int drawSetupInfo(int kindLeft, int statusY) {
+  static String gear, brew, holder;
   static bool elsewhere = false;
   static uint32_t readMs = 0;
   static uint8_t slot = 0xFF;
@@ -1108,8 +1108,10 @@ void drawSetupInfo(int kindLeft, int statusY) {
     const brewdb::Setup bd = brewdb::setup();
     elsewhere = bd.recipeElsewhere;
     gear = snap.setupId && bd.setupId == snap.setupId ? bd.setupSub : String();
-    // Das Sieb kommt mit dem Brühprofil. Von einem fremden oder für ein anderes Setup steckt es hier nicht
-    if (bd.recipeMine && !bd.recipeElsewhere && bd.recipeBasket.length()) gear += (gear.length() ? "  ·  " : "") + bd.recipeBasket;
+    // Siebträger und Sieb kommen mit dem Brühprofil. Von einem fremden oder für ein anderes Setup stecken sie hier nicht
+    const bool here = bd.recipeMine && !bd.recipeElsewhere;
+    holder = here ? bd.portafilter : String();
+    if (here && holder.isEmpty() && bd.recipeBasket.length()) gear += (gear.length() ? "  ·  " : "") + bd.recipeBasket;
     brew = "";
     if (bd.coffee.length()) {
       brew = bd.coffee;
@@ -1133,16 +1135,20 @@ void drawSetupInfo(int kindLeft, int statusY) {
     text(fit(kind, right - kindLeft), right, statusY, f, elsewhere ? C.warn : C.text, textdatum_t::middle_right);
   }
   // Zu lange Zeilen (hochkant) zuerst kleiner, dann gekürzt
-  const auto line = [&](const String& t, int y, uint16_t col) {
+  int y = kContentTop + 68;
+  const auto line = [&](const String& t, uint16_t col) {
     if (!t.length()) return;
     font(fText);
     SmoothFont& f = canvas.textWidth(t) <= leftW ? fText : fSmall;
     font(f);
     text(fit(t, leftW), kMargin, y, f, col, textdatum_t::middle_left);
+    y += 33;
   };
-  line(brew, kContentTop + 68, C.accent);
+  line(brew, C.accent);
   const String setup = setupInHeader ? String() : setupTitle();
-  line(setup + (setup.length() && gear.length() ? "  ·  " : "") + gear, kContentTop + (brew.length() ? 101 : 68), C.muted);
+  line(setup + (setup.length() && gear.length() ? "  ·  " : "") + gear, C.muted);
+  line(holder, C.muted);
+  return y - 33 + 14;
 }
 
 /// Karte mit den Schritten des Rezepts; der laufende ist hervorgehoben. @return Höhe
@@ -1310,7 +1316,7 @@ void drawMain() {
   font(fTitle);
   const String status = fit(statusTxt, leftW - 34);  // Meldungen können lang sein
   text(status, kMargin + 34, sy, fTitle, statusCol, textdatum_t::middle_left);
-  drawSetupInfo(kMargin + 34 + canvas.textWidth(status) + 24, sy);
+  const int infoBottom = drawSetupInfo(kMargin + 34 + canvas.textWidth(status) + 24, sy);
   const BarButton b[] = {{TR("KAFFEE", "COFFEE", "CAFÉ", "CAFÉ", "CAFFÈ"), C.accent, C.dark, Act::Brew},
                          {pending(Act::Reset, 0) ? TR("SICHER?", "SURE?", "SÛR ?", "¿SEGURO?", "SICURO?") : "RESET", pending(Act::Reset, 0) ? C.err : C.raised, C.text, Act::Reset},
                          {TR("MENÜ", "MENU", "MENU", "MENÚ", "MENU"), C.raised, C.text, Act::Menu}};
@@ -1333,7 +1339,8 @@ void drawMain() {
   // --- große Zahl; mit Brühkurve kleiner, die Kurve steht darunter ----------------------
   const int cx = kMargin + leftW / 2;
   const bool withCurve = curveVisible();
-  const int baseline = kContentTop + (withCurve ? 290 : 396);
+  // Steht der Siebträger mit dabei, rückt die Zahl um den Platz der dritten Zeile nach unten
+  const int baseline = kContentTop + (withCurve ? 290 : 396) + (infoBottom > kContentTop + 120 ? 26 : 0);
   if (bigShowsWeight && snap.scaleDoseMode && snap.scaleTarePending) {
     // Waage hat die Dosier-Tara noch nicht ausgeführt: alter Wert wäre irreführend
     text(TR("tariere …", "taring …", "tarage …", "tarando …", "taratura …"), cx, baseline - 60, fTitle, C.accent, textdatum_t::middle_center);
@@ -1345,7 +1352,7 @@ void drawMain() {
     drawBigNumber(formatSeconds(snap.timerMs).c_str(), "s", cx, baseline, leftW,
                   snap.timerRunning ? C.run : C.text, withCurve);
   }
-  if (weightKnown) addZone(kMargin, kContentTop + 120, leftW, baseline - kContentTop - 80, Act::BigToggle);
+  if (weightKnown) addZone(kMargin, infoBottom + 5, leftW, baseline + 35 - infoBottom, Act::BigToggle);
 
   int below = baseline + 16;  // Unterkante des Bereichs unter der Zahl
   if (withCurve) {
@@ -1943,7 +1950,7 @@ void drawBrew(int& y) {
                   s.coffee.length() ? s.coffee : String(s.known ? TR("nicht gewählt", "not selected", "non choisi", "sin elegir", "non scelto") : loading), coffeeBtn, 1, s.coffee.length() ? C.accent : C.muted);
     y += rowH;
     const RowBtn recipeBtn[] = {{TR("WÄHLEN", "SELECT", "CHOISIR", "ELEGIR", "SCEGLI"), Act::BdRecipes, 0, Style::Accent}};
-    drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), s.recipeBasket.c_str(),
+    drawButtonRow(y, TR("Brühprofil", "Brew profile", "Profil d’infusion", "Perfil de extracción", "Profilo di estrazione"), (s.portafilter.length() ? s.portafilter : s.recipeBasket).c_str(),
                   s.recipe.length() ? s.recipe : String(s.known ? TR("keins", "none", "aucun", "ninguno", "nessuno") : loading),
                   recipeBtn, 1, s.recipeElsewhere ? C.warn : s.recipe.length() ? C.accent : C.muted);
     y += rowH;
