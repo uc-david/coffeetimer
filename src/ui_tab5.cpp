@@ -1339,8 +1339,10 @@ void drawMain() {
   // --- große Zahl; mit Brühkurve kleiner, die Kurve steht darunter ----------------------
   const int cx = kMargin + leftW / 2;
   const bool withCurve = curveVisible();
-  // Steht der Siebträger mit dabei, rückt die Zahl um den Platz der dritten Zeile nach unten
-  const int baseline = kContentTop + (withCurve ? 290 : 396) + (infoBottom > kContentTop + 120 ? 26 : 0);
+  // Über und unter der Zahl bleibt gleich viel frei, egal wie viele Zeilen darüber stehen. Der Hinweis passt in den Platz darunter.
+  constexpr int kHugeH = 248, kBigH = 166;  // Höhe der Ziffern in huge.vlw und big.vlw
+  const int space = withCurve ? 10 : portrait ? 58 : std::max(44, (contentBottom - infoBottom - kHugeH) / 2);
+  const int baseline = infoBottom + space + (withCurve ? kBigH : kHugeH);
   if (bigShowsWeight && snap.scaleDoseMode && snap.scaleTarePending) {
     // Waage hat die Dosier-Tara noch nicht ausgeführt: alter Wert wäre irreführend
     text(TR("tariere …", "taring …", "tarage …", "tarando …", "taratura …"), cx, baseline - 60, fTitle, C.accent, textdatum_t::middle_center);
@@ -1352,27 +1354,24 @@ void drawMain() {
     drawBigNumber(formatSeconds(snap.timerMs).c_str(), "s", cx, baseline, leftW,
                   snap.timerRunning ? C.run : C.text, withCurve);
   }
-  if (weightKnown) addZone(kMargin, infoBottom + 5, leftW, baseline + 35 - infoBottom, Act::BigToggle);
+  if (weightKnown) addZone(kMargin, infoBottom + 5, leftW, baseline + 47 - infoBottom, Act::BigToggle);
 
-  int below = baseline + 16;  // Unterkante des Bereichs unter der Zahl
+  int below = baseline + space;  // Unterkante des Bereichs unter der Zahl
   if (withCurve) {
     const int h = portrait ? 360 : contentBottom - below;
     cardCurve(kMargin, below, leftW, h);
     below += h + 16;
   } else {
+    constexpr int kHintY = 34;
+    char buf[48];
     if (weightKnown) {
-      text(bigShowsWeight ? TR("Antippen: Bezugszeit", "Tap: shot time", "Toucher : durée", "Tocar: tiempo", "Tocca: tempo") : TR("Antippen: Gewicht", "Tap: weight", "Toucher : poids", "Tocar: peso", "Tocca: peso"), cx, baseline + 40, fSmall, C.faint,
-           textdatum_t::middle_center);
-    }
-    // Hinweis beim Mahlen bzw. (ohne Waage) der letzte Bezug
-    char buf[48] = "";
-    if (bigShowsWeight && snap.scaleDoseMode) {
-      snprintf(buf, sizeof(buf), TR("Kaffee gemahlen", "Coffee ground", "Café moulu", "Café molido", "Caffè macinato"));
+      String hint = bigShowsWeight ? TR("Antippen: Bezugszeit", "Tap: shot time", "Toucher : durée", "Tocar: tiempo", "Tocca: tempo") : TR("Antippen: Gewicht", "Tap: weight", "Toucher : poids", "Tocar: peso", "Tocca: peso");
+      if (bigShowsWeight && snap.scaleDoseMode) hint = String(TR("Kaffee gemahlen", "Coffee ground", "Café moulu", "Café molido", "Caffè macinato")) + "  ·  " + hint;
+      text(hint, cx, baseline + kHintY, fText, C.muted, textdatum_t::middle_center);
     } else if (!snap.scaleEnabled && snap.historyCount > 0 && !snap.timerRunning) {
       snprintf(buf, sizeof(buf), TR("Letzter Bezug %s s", "Last shot %s s", "Dernière extraction %s s", "Última extracción %s s", "Ultima erogazione %s s"), formatSeconds(snap.history[0].durationMs).c_str());
+      text(buf, cx, baseline + kHintY, fTitle, C.muted, textdatum_t::middle_center);
     }
-    if (buf[0]) text(buf, cx, baseline + 90, fTitle, C.muted, textdatum_t::middle_center);
-    below = baseline + 122;
   }
 
   // --- Karten: quer rechts daneben, hochkant unter der Zahl -----------------------------
